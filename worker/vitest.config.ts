@@ -8,7 +8,7 @@ export default defineConfig({
       const migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
 
       return {
-        wrangler: { configPath: "./wrangler.jsonc" },
+        config: "./cloudflare.config.ts",
         miniflare: {
           // Fixed values so a local .dev.vars cannot change test results.
           bindings: {
@@ -20,6 +20,7 @@ export default defineConfig({
     }),
   ],
   test: {
+    maxWorkers: 2,
     setupFiles: ["./test/setup.ts"],
   },
 });

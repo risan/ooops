@@ -1,17 +1,21 @@
-// End-to-end smoke test against a running `wrangler dev`.
+// End-to-end smoke test against a running `cf dev` or live instance.
 //
-//   SNAG_URL      default http://localhost:8787
-//   SNAG_PASSWORD the ADMIN_PASSWORD in worker/.dev.vars
+//   SNAG_URL           default http://localhost:8787
+//   SNAG_PASSWORD      the ADMIN_PASSWORD (or use SNAG_PASSWORD_FILE)
+//   SNAG_PASSWORD_FILE path to a file containing ADMIN_PASSWORD
 //
 // It logs in, creates a project, sends an error with the built client
 // (npm run build -w client), and reads the issue back through the admin API.
+import { readFileSync } from "node:fs";
 import { Client } from "../client/dist/index.js";
 
 const base = (process.env.SNAG_URL ?? "http://localhost:8787").replace(/\/$/, "");
-const password = process.env.SNAG_PASSWORD;
+const password =
+  process.env.SNAG_PASSWORD ??
+  (process.env.SNAG_PASSWORD_FILE ? readFileSync(process.env.SNAG_PASSWORD_FILE, "utf8").trim() : "");
 
 if (!password) {
-  console.error("Set SNAG_PASSWORD to the ADMIN_PASSWORD in worker/.dev.vars");
+  console.error("Set SNAG_PASSWORD or SNAG_PASSWORD_FILE to the ADMIN_PASSWORD");
   process.exit(2);
 }
 

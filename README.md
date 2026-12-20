@@ -15,7 +15,7 @@ up the quota your other D1 apps share.
 snag/
   worker/   the Worker: ingest API, admin API, cleanup cron, dashboard (public/)
   client/   snag-client
-  scripts/  smoke.mjs, the end-to-end check against `wrangler dev`
+  scripts/  smoke.mjs, the end-to-end check against `cf dev` or a live instance
 ```
 
 ## How it saves D1 writes
@@ -159,15 +159,15 @@ deleted by the cron.
 
 ## Deploy
 
-Deploys use the `cf` CLI with `worker/cloudflare.config.ts` (the account is
-pinned there). `worker/wrangler.jsonc` stays only for the local Vitest
-runtime. Run these in `worker/`, with the `risan` auth profile:
+Deploys and local tests use the `cf` CLI and `worker/cloudflare.config.ts`
+(the account is pinned there). Run these in `worker/`, with the `risan` auth
+profile:
 
 ```sh
 npm ci
 cd worker
 
-# 1. Create the database and put its id into cloudflare.config.ts and wrangler.jsonc
+# 1. Create the database and put its id into cloudflare.config.ts
 cf d1 create --name snag --profile risan
 
 # 2. Apply the schema
@@ -185,9 +185,10 @@ Live instance: https://snag.risanb.com (custom domain; setting `domains` turns o
 Open the Worker's URL, log in, and create a project. The dashboard shows the
 client setup snippet with the endpoint and the project's public key.
 
-Settings live in `worker/wrangler.jsonc` under `vars`: `DAILY_WRITE_BUDGET`,
-`STORAGE_SOFT_BYTES`, `RETENTION_DAYS`, `ISSUE_RETENTION_DAYS`,
-`CLEANUP_MAX_ROWS`. Per-project caps are set in the dashboard.
+Settings live in `worker/cloudflare.config.ts` under `worker.env`:
+`DAILY_WRITE_BUDGET`, `STORAGE_SOFT_BYTES`, `RETENTION_DAYS`,
+`ISSUE_RETENTION_DAYS`, `CLEANUP_MAX_ROWS`. Per-project caps are set in the
+dashboard.
 
 ## Client
 
@@ -285,17 +286,20 @@ npm run typecheck
 npm run build -w client
 cd worker
 cp .dev.vars.example .dev.vars          # set ADMIN_PASSWORD (16+ characters)
-npx wrangler d1 migrations apply snag --local
-npx wrangler dev                        # http://localhost:8787
+npx cf d1 migrations apply 83d41b0a-81df-4dc3-9a48-f4e0ab11f88f --local
+npm run dev                             # cf dev -> http://localhost:8787
 
 # in another terminal, from the repo root:
 SNAG_URL=http://localhost:8787 SNAG_PASSWORD='<your .dev.vars password>' node scripts/smoke.mjs
 ```
 
+You can also pass `SNAG_PASSWORD_FILE=/path/to/password` instead of
+`SNAG_PASSWORD` (for example, when testing against the live URL).
+
 The smoke script checks the dashboard's security headers, logs in, creates a
 project, sends an error and a message with the built client, reads them back
 through the admin API (grouping, count, sample, daily count, usage), and
-deletes the project. Stop `wrangler dev` with Ctrl+C when done.
+deletes the project. Stop `cf dev` with Ctrl+C when done.
 
 ## API
 
