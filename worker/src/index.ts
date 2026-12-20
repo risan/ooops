@@ -1,3 +1,5 @@
+import { handleAdmin } from "./admin";
+import { handleLogin, handleLogout } from "./auth";
 import { json } from "./http";
 import { handleIngest, preflight } from "./ingest";
 
@@ -15,6 +17,18 @@ export default {
       }
 
       return handleIngest(request, env);
+    }
+
+    if (url.pathname === "/api/login") {
+      return handleLogin(request, env);
+    }
+
+    if (url.pathname === "/api/logout") {
+      return handleLogout(request);
+    }
+
+    if (url.pathname.startsWith("/api/admin/")) {
+      return handleAdmin(request, env, url.pathname.slice("/api/admin".length));
     }
 
     return json({ error: "not found" }, 404);

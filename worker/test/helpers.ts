@@ -158,3 +158,40 @@ export async function issueRow(projectId: number, fp: string) {
     .bind(projectId, fp)
     .first<Record<string, unknown> & { id: number; count: number; status: string; sample_seq: number }>();
 }
+
+export const PASSWORD = "test-password-0123456789";
+
+export function adminRequest(method: string, path: string, options: { cookie?: string; origin?: string | null; body?: unknown } = {}): Request {
+  const headers = new Headers();
+
+  if (options.cookie) {
+    headers.set("Cookie", options.cookie);
+  }
+
+  const origin = options.origin === undefined ? BASE : options.origin;
+
+  if (origin !== null) {
+    headers.set("Origin", origin);
+  }
+
+  let body: string | undefined;
+
+  if (options.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify(options.body);
+  }
+
+  return new Request(`${BASE}${path}`, { method, headers, body });
+}
+
+export async function login(envValue: Env = env, password = PASSWORD): Promise<string> {
+  const response = await call(adminRequest("POST", "/api/login", { body: { password } }), envValue);
+
+  if (response.status !== 200) {
+    throw new Error(`login failed: ${response.status}`);
+  }
+
+  const setCookie = response.headers.get("Set-Cookie") ?? "";
+
+  return setCookie.split(";")[0]!;
+}
