@@ -11,7 +11,7 @@ import { Client } from "../client/dist/index.js";
 
 const base = (process.env.SNAG_URL ?? "http://localhost:8787").replace(/\/$/, "");
 const password =
-  process.env.SNAG_PASSWORD ??
+  process.env.SNAG_PASSWORD ||
   (process.env.SNAG_PASSWORD_FILE ? readFileSync(process.env.SNAG_PASSWORD_FILE, "utf8").trim() : "");
 
 if (!password) {

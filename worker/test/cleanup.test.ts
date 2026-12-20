@@ -204,7 +204,7 @@ describe("cleanup cron", () => {
     await runCron(env, NOON);
 
     expect(await tableCounts()).toMatchObject({ issues: 0, samples: 0, issue_daily: 0 });
-    expect(await backlog()).toBe(0);
+    expect(await backlog()).toBe(2);
   });
 
   it("makes exactly one D1 query in an hourly run with no backlog", async () => {
@@ -229,7 +229,7 @@ describe("cleanup cron", () => {
     // The hourly runs continue while there is a backlog.
     await runCron(env, NOON);
     expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(0);
-    expect(await backlog()).toBe(0);
+    expect(await backlog()).toBe(2);
   });
 
   it("continues a project delete that ran out of room in the next hourly run", async () => {
@@ -250,7 +250,7 @@ describe("cleanup cron", () => {
     await runCron(env, NOON + 3600_000);
 
     expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
-    expect(await backlog()).toBe(0);
+    expect(await backlog()).toBe(2);
   });
 
   it("stays under 50 D1 queries per run with a large backlog", async () => {
@@ -365,7 +365,7 @@ describe("cleanup cron", () => {
     await runCron(env, NOON);
 
     expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
-    expect(await backlog()).toBe(0);
+    expect(await backlog()).toBe(2);
   });
 
   it("keeps the backlog when a project delete stops during an hourly backlog pass", async () => {
@@ -396,7 +396,7 @@ describe("cleanup cron", () => {
     await runCron(racingEnv, NOON);
 
     expect(triggered).toBe(true);
-    expect(await backlog()).toBe(2);
+    expect(await backlog()).toBe(3);
     expect(await count("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?", first.id)).toBe(0);
     expect(await count("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?", second.id)).toBeGreaterThan(0);
 
@@ -404,7 +404,97 @@ describe("cleanup cron", () => {
     await runCron(env, NOON + 3600_000);
 
     expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
-    expect(await backlog()).toBe(0);
+    expect(await backlog()).toBe(4);
+  });
+
+  it("keeps the backlog when overlapping cleanup runs cross a project delete", async () => {
+    const cookie = await login();
+    const first = await createProject("first");
+    const second = await createProject("second");
+    await addIssue(first.id, "a".repeat(16), NOON, [TODAY], 1);
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(first.id).run();
+    await setBacklog(1);
+
+    for (let n = 0; n < 5; n += 1) {
+      await addIssue(second.id, n.toString(16).padStart(16, "0"), NOON, [TODAY, TODAY - 1], 2);
+    }
+
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 990)").bind(TODAY).run();
+
+    let triggered = false;
+    const racingEnv = interceptDb(env, (sql) => sql.includes("DELETE FROM issue_daily") && sql.includes("JOIN issue_daily"), async () => {
+      if (triggered) {
+        return;
+      }
+
+      triggered = true;
+      await runCron(env, NOON);
+      expect(await backlog()).toBe(2);
+
+      const response = await call(adminRequest("DELETE", `/api/admin/projects/${second.id}`, { cookie }), { ...env, DAILY_WRITE_BUDGET: "1000" });
+      expect(await response.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+      expect(await backlog()).toBe(3);
+    });
+
+    await runCron(racingEnv, NOON);
+
+    expect(triggered).toBe(true);
+    expect(await backlog()).toBe(3);
+    expect(await count("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?", first.id)).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?", second.id)).toBeGreaterThan(0);
+
+    await env.DB.prepare("DELETE FROM usage_daily").run();
+    await runCron(env, NOON + 3600_000);
+
+    expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
+    expect(await backlog()).toBe(4);
+  });
+
+  it("writes zero rows for the backlog update when an already-odd backlog stays incomplete", async () => {
+    const project = await createProject("web");
+    const days = Array.from({ length: 40 }, (_, index) => TODAY - 31 - index);
+    await addIssue(project.id, "a".repeat(16), NOON, days);
+    await setBacklog(3);
+    const backlogUpdates: D1Result[] = [];
+    const realDb = env.DB;
+    const realSymbol = Symbol("real");
+
+    function wrap(sql: string, statement: D1PreparedStatement): D1PreparedStatement {
+      return {
+        [realSymbol]: statement,
+        bind: (...values: unknown[]) => wrap(sql, statement.bind(...values)),
+        first: (column?: string) => (column === undefined ? statement.first() : statement.first(column)),
+        run: async () => {
+          const result = await statement.run();
+
+          if (sql.includes("UPDATE cleanup_state")) {
+            backlogUpdates.push(result);
+          }
+
+          return result;
+        },
+        all: () => statement.all(),
+        raw: () => statement.raw(),
+      } as unknown as D1PreparedStatement;
+    }
+
+    const wrappedEnv: Env = {
+      ...env,
+      CLEANUP_MAX_ROWS: "10",
+      DB: {
+        prepare: (sql: string) => wrap(sql, realDb.prepare(sql)),
+        batch: (statements: D1PreparedStatement[]) =>
+          realDb.batch(statements.map((statement) => (statement as unknown as { [realSymbol]: D1PreparedStatement })[realSymbol])),
+        exec: (sql: string) => realDb.exec(sql),
+      } as unknown as D1Database,
+    };
+
+    await runCron(wrappedEnv, NOON);
+
+    expect(await backlog()).toBe(3);
+    expect(backlogUpdates).toHaveLength(1);
+    expect(backlogUpdates[0]!.meta.changes).toBe(0);
+    expect(backlogUpdates[0]!.meta.rows_written ?? 0).toBe(0);
   });
 });
 

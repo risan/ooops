@@ -112,11 +112,15 @@ function issuesThatFit(issues: { project_id: number }[], left: number): number {
   return take;
 }
 
-// Bumps the backlog generation so a cleanup run already in progress cannot
+// cleanup_state.backlog is a monotonic generation counter whose parity holds
+// the flag: even is clear, odd is pending. Never resetting to 0 prevents an
+// overlapping cleanup run from clearing a newer backlog (ABA).
+
+// Moves to a strictly higher odd value so any cleanup run in progress cannot
 // clear it when it finishes.
 export async function markBacklog(db: D1Database): Promise<number> {
   const result = await db
-    .prepare("UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1")
+    .prepare("UPDATE cleanup_state SET backlog = backlog + CASE WHEN backlog % 2 = 0 THEN 1 ELSE 2 END WHERE id = 1")
     .run();
 
   return rowsWrittenBy([result]);
@@ -124,16 +128,16 @@ export async function markBacklog(db: D1Database): Promise<number> {
 
 async function ensureBacklog(db: D1Database): Promise<number> {
   const result = await db
-    .prepare("UPDATE cleanup_state SET backlog = 1 WHERE id = 1 AND backlog = 0")
+    .prepare("UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1 AND backlog % 2 = 0")
     .run();
 
   return rowsWrittenBy([result]);
 }
 
-// Clears only if no markBacklog bumped the generation since this run started.
+// Clears only if backlog has not changed since this run started.
 async function clearBacklog(db: D1Database, expected: number): Promise<number> {
   const result = await db
-    .prepare("UPDATE cleanup_state SET backlog = 0 WHERE id = 1 AND backlog = ?1")
+    .prepare("UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1 AND backlog = ?1")
     .bind(expected)
     .run();
 
@@ -175,7 +179,7 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
   const state = await db.prepare("SELECT backlog FROM cleanup_state WHERE id = 1").first<{ backlog: number }>();
   const initialBacklog = state?.backlog ?? 0;
 
-  if (!dailyPass && initialBacklog === 0) {
+  if (!dailyPass && initialBacklog % 2 === 0) {
     return { skipped: true, rowsWritten: 0 };
   }
 
@@ -251,7 +255,7 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
 
   if (!complete) {
     written += await ensureBacklog(db);
-  } else if (initialBacklog > 0) {
+  } else if (initialBacklog % 2 === 1) {
     written += await clearBacklog(db, initialBacklog);
   }
 

@@ -159,9 +159,9 @@ deleted by the cron.
 
 ## Deploy
 
-Deploys and local tests use the `cf` CLI and `worker/cloudflare.config.ts`
-(the account is pinned there). Run these in `worker/`, with the `risan` auth
-profile:
+Deploys use the `cf` CLI and local tests use Vitest with
+`worker/cloudflare.config.ts` (the account is pinned there). Run these in
+`worker/`, with the `risan` auth profile:
 
 ```sh
 npm ci
@@ -286,7 +286,7 @@ npm run typecheck
 npm run build -w client
 cd worker
 cp .dev.vars.example .dev.vars          # set ADMIN_PASSWORD (16+ characters)
-npx cf d1 migrations apply 83d41b0a-81df-4dc3-9a48-f4e0ab11f88f --local
+npx cf d1 migrations apply <database id> --local
 npm run dev                             # cf dev -> http://localhost:8787
 
 # in another terminal, from the repo root:
