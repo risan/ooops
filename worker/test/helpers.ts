@@ -37,7 +37,7 @@ export async function createProject(
   return { id: row!.id, key };
 }
 
-export type CountingEnv = Env & { queries: () => number; batches: D1Result[][]; sqls: string[] };
+export type CountingEnv = Env & { queries: () => number; batches: D1Result[][]; runs: D1Result[]; sqls: string[]; rowsWritten: () => number };
 
 const REAL = Symbol("real statement");
 
@@ -47,6 +47,7 @@ export function countingEnv(overrides: Partial<Env> = {}, db: D1Database = env.D
   let queries = 0;
   const batches: D1Result[][] = [];
   const sqls: string[] = [];
+  const runs: D1Result[] = [];
 
   function wrap(statement: D1PreparedStatement): D1PreparedStatement {
     return {
@@ -57,10 +58,12 @@ export function countingEnv(overrides: Partial<Env> = {}, db: D1Database = env.D
 
         return column === undefined ? statement.first() : statement.first(column);
       },
-      run: () => {
+      run: async () => {
         queries += 1;
+        const result = await statement.run();
+        runs.push(result);
 
-        return statement.run();
+        return result;
       },
       all: () => {
         queries += 1;
@@ -96,7 +99,10 @@ export function countingEnv(overrides: Partial<Env> = {}, db: D1Database = env.D
     },
   } as unknown as D1Database;
 
-  return { ...env, ...overrides, DB: counted, queries: () => queries, batches, sqls };
+  const rowsWritten = () =>
+    [...batches.flat(), ...runs].reduce((sum, result) => sum + (result.meta.rows_written ?? 0), 0);
+
+  return { ...env, ...overrides, DB: counted, queries: () => queries, batches, runs, sqls, rowsWritten };
 }
 
 export async function call(request: Request, envValue: Env = env): Promise<Response> {

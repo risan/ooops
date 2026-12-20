@@ -1,5 +1,16 @@
 import { hasSession, sameOrigin } from "./auth";
-import { clock, dailyWriteBudget, dayOf, forgetProject, recordSystemWrites, rowsWrittenBy } from "./budget";
+import {
+  clock,
+  dailyWriteBudget,
+  dayOf,
+  forgetProject,
+  nextMidnight,
+  recordSystemWrites,
+  rowsWrittenBy,
+  secondsUntil,
+  writeRoom,
+} from "./budget";
+import { deleteIssues } from "./cleanup";
 import { json } from "./http";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -11,9 +22,9 @@ const CAP_FIELDS = ["daily_item_cap", "daily_new_issue_cap", "max_issues"] as co
 const DEFAULT_PAGE = 50;
 const MAX_PAGE = 100;
 const DAILY_DAYS = 30;
-const DELETE_CHUNK_ISSUES = 100;
 const DELETE_MAX_ROWS = 5000;
-const DELETE_MAX_ROUNDS = 20;
+// The row and its two UNIQUE index entries (name, public_key).
+const PROJECT_ROW_ROWS = 3;
 
 type Body = Record<string, unknown>;
 
@@ -212,35 +223,34 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
 
 // The project row goes first so its key stops working at once. Its issues
 // then go in bounded chunks; the dashboard repeats the call until done, and
-// the cleanup cron sweeps anything left behind.
+// the cleanup cron sweeps anything left behind. Each call writes at most
+// DELETE_MAX_ROWS rows and never past the daily write budget.
 async function deleteProject(env: Env, id: number): Promise<Response> {
   const db = env.DB;
   const now = clock.now();
-  const removed = await db.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
-  let written = rowsWrittenBy([removed]);
-  let done = false;
+  const { room, budgetBound } = await writeRoom(env, now, DELETE_MAX_ROWS);
+  const retryLater = () => json({ done: false, retry_after: secondsUntil(nextMidnight(now), now) });
 
-  forgetProject(id);
-
-  const chunk = "SELECT id FROM issues WHERE project_id = ?1 ORDER BY id LIMIT ?2";
-
-  for (let round = 0; round < DELETE_MAX_ROUNDS && written < DELETE_MAX_ROWS; round += 1) {
-    const results = await db.batch([
-      db.prepare(`DELETE FROM samples WHERE issue_id IN (${chunk})`).bind(id, DELETE_CHUNK_ISSUES),
-      db.prepare(`DELETE FROM issue_daily WHERE issue_id IN (${chunk})`).bind(id, DELETE_CHUNK_ISSUES),
-      db.prepare(`DELETE FROM issues WHERE id IN (${chunk})`).bind(id, DELETE_CHUNK_ISSUES),
-    ]);
-    written += rowsWrittenBy(results);
-
-    if (results[2]!.meta.changes < DELETE_CHUNK_ISSUES) {
-      done = true;
-      break;
-    }
+  if (room < PROJECT_ROW_ROWS) {
+    return retryLater();
   }
 
+  const removed = await db.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
+  forgetProject(id);
+  let written = rowsWrittenBy([removed]);
+  const result = await deleteIssues(db, "i.project_id = ?", [id], room - written);
+  written += result.written;
   await recordSystemWrites(db, now, written);
 
-  return json({ done });
+  if (result.finished) {
+    return json({ done: true });
+  }
+
+  if (result.outOfRoom && budgetBound) {
+    return retryLater();
+  }
+
+  return json({ done: false });
 }
 
 function escapeLike(text: string): string {

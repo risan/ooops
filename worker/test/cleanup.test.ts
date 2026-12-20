@@ -2,7 +2,7 @@ import { createExecutionContext, createScheduledController, waitOnExecutionConte
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { DAY_MS, NOON, createProject, resetAll, tableCounts } from "./helpers";
+import { DAY_MS, NOON, countingEnv, createProject, resetAll, tableCounts } from "./helpers";
 
 const TODAY = Math.floor(NOON / DAY_MS);
 
@@ -99,12 +99,14 @@ describe("cleanup cron", () => {
     const days = Array.from({ length: 40 }, (_, index) => TODAY - 31 - index);
     await addIssue(project.id, "a".repeat(16), NOON, days);
 
+    // 10 rows a run: 9 daily rows and the run's own usage record.
     await runCron({ ...env, CLEANUP_MAX_ROWS: "10" });
 
-    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(30);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(31);
 
     await runCron({ ...env, CLEANUP_MAX_ROWS: "10" });
-    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(20);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(22);
+    expect(await count("SELECT rows_written AS n FROM usage_daily WHERE project_id = 0")).toBe(20);
   });
 
   it("keeps issue deletes within CLEANUP_MAX_ROWS", async () => {
@@ -141,6 +143,32 @@ describe("cleanup cron", () => {
     await runCron();
 
     expect(await count("SELECT rows_written AS n FROM usage_daily WHERE day = ? AND project_id = 0", TODAY)).toBeGreaterThanOrEqual(4);
+  });
+
+  it("stays within the write budget", async () => {
+    const project = await createProject("web");
+    const days = Array.from({ length: 40 }, (_, index) => TODAY - 31 - index);
+    await addIssue(project.id, "a".repeat(16), NOON, days);
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 980)").bind(TODAY).run();
+
+    await runCron({ ...env, DAILY_WRITE_BUDGET: "1000" });
+
+    expect(await count("SELECT SUM(rows_written) AS n FROM usage_daily WHERE day = ?", TODAY)).toBeLessThanOrEqual(1000);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBeLessThan(40);
+  });
+
+  it("keeps old-issue deletes within the row limit when issues have samples", async () => {
+    const project = await createProject("web");
+
+    for (let n = 0; n < 10; n += 1) {
+      await addIssue(project.id, n.toString(16).padStart(16, "0"), NOON - 100 * DAY_MS, [TODAY - 95], 3);
+    }
+
+    const counted = countingEnv({ CLEANUP_MAX_ROWS: "20" });
+    await runCron(counted);
+
+    expect(counted.rowsWritten()).toBeLessThanOrEqual(20);
+    expect(await count("SELECT COUNT(*) AS n FROM issues")).toBeLessThan(10);
   });
 
   it("skips when the write budget is used up", async () => {

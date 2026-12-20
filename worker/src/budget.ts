@@ -87,6 +87,20 @@ export async function rowsWrittenToday(db: D1Database, now: number): Promise<num
   return row?.total ?? 0;
 }
 
+export type WriteRoom = { room: number; budgetBound: boolean };
+
+// Rows a delete call or cron run may write: its own limit or the budget left
+// today (holding back `reserveShare` of it), whichever is lower, less one for
+// the usage record written afterwards. budgetBound: the budget, not the own
+// limit, is what bounds it, so more room only comes after 00:00 UTC.
+export async function writeRoom(env: Env, now: number, maxRows: number, reserveShare = 0): Promise<WriteRoom> {
+  const budget = dailyWriteBudget(env);
+  const used = await rowsWrittenToday(env.DB, now);
+  const budgetLeft = Math.floor(budget * (1 - reserveShare)) - used;
+
+  return { room: Math.max(0, Math.min(maxRows, budgetLeft) - 1), budgetBound: budgetLeft <= maxRows };
+}
+
 // D1 fails every query once the account's free daily row limits are used up:
 // "Your account has exceeded D1's free tier daily row write limit ...".
 export function isDailyLimitError(error: unknown): boolean {

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DAY_MS, NOON, adminRequest, call, createProject, ingest, item, login, resetAll, setNow, tableCounts } from "./helpers";
+import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, item, login, resetAll, setNow, tableCounts } from "./helpers";
 
 const TODAY = Math.floor(NOON / DAY_MS);
 
@@ -128,21 +128,59 @@ describe("projects", () => {
       .bind(TODAY, web.id)
       .run();
 
-    const first = await admin("DELETE", `/api/admin/projects/${web.id}`);
-    expect(first.body).toEqual({ done: false });
+    async function deleteCall() {
+      const counted = countingEnv();
+      const response = await call(adminRequest("DELETE", `/api/admin/projects/${web.id}`, { cookie }), counted);
+
+      // Every row D1 wrote in this call, the usage record included.
+      expect(counted.rowsWritten()).toBeLessThanOrEqual(5000);
+
+      return (await response.json()) as { done: boolean; retry_after?: number };
+    }
+
+    const first = await deleteCall();
+    expect(first).toEqual({ done: false });
     expect((await admin("GET", "/api/admin/projects")).body.projects).toHaveLength(1);
 
     let calls = 1;
     let done = false;
 
     while (!done && calls < 10) {
-      done = (await admin("DELETE", `/api/admin/projects/${web.id}`)).body.done;
+      done = (await deleteCall()).done;
       calls += 1;
     }
 
     expect(done).toBe(true);
     const counts = await tableCounts();
     expect(counts).toMatchObject({ projects: 1, issues: 1, issue_daily: 1 });
+  });
+
+  it("stops a project delete at the write budget and says when to retry", async () => {
+    const web = await createProject("web");
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10)
+       INSERT INTO issues (project_id, fingerprint, level, message, count, first_seen, last_seen)
+       SELECT ?, printf('%016x', i), 'error', 'm', 1, ?, ? FROM n`,
+    )
+      .bind(web.id, NOON, NOON)
+      .run();
+    await env.DB.prepare("INSERT INTO issue_daily (issue_id, day, count) SELECT id, ?, 1 FROM issues").bind(TODAY).run();
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 990)").bind(TODAY).run();
+    const budgetEnv = { ...env, DAILY_WRITE_BUDGET: "1000" };
+
+    const first = await call(adminRequest("DELETE", `/api/admin/projects/${web.id}`, { cookie }), budgetEnv);
+
+    expect(await first.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+    const used = await env.DB.prepare("SELECT SUM(rows_written) AS n FROM usage_daily WHERE day = ?").bind(TODAY).first<{ n: number }>();
+    expect(used!.n).toBeLessThanOrEqual(1000);
+    expect((await tableCounts()).issues).toBeGreaterThan(0);
+
+    const counted = countingEnv({ DAILY_WRITE_BUDGET: "1000" });
+    await env.DB.prepare("UPDATE usage_daily SET rows_written = 1000 WHERE project_id = 999").run();
+    const second = await call(adminRequest("DELETE", `/api/admin/projects/${web.id}`, { cookie }), counted);
+
+    expect(await second.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+    expect(counted.rowsWritten()).toBe(0);
   });
 
   it("never reuses the id of a deleted project", async () => {

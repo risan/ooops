@@ -527,7 +527,16 @@ function projectCard(project) {
       // Large projects are deleted in bounded chunks, one call each.
       for (let calls = 0; !done && calls < 200; calls += 1) {
         message.textContent = calls > 0 ? `Deleting... (${calls})` : "Deleting...";
-        done = (await api("DELETE", `/api/admin/projects/${project.id}`)).done;
+        const result = await api("DELETE", `/api/admin/projects/${project.id}`);
+        done = result.done;
+
+        // Today's write budget is used up: the hourly cleanup removes the
+        // rest once the budget resets.
+        if (!done && result.retry_after) {
+          message.textContent = `${project.name} is deleted; its remaining issues are removed by the cleanup, which continues after 00:00 UTC.`;
+
+          return;
+        }
       }
 
       projectsPage();
