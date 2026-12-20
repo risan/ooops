@@ -37,22 +37,52 @@ export async function createProject(
   return { id: row!.id, key };
 }
 
-export type CountingEnv = Env & { queries: () => number };
+export type CountingEnv = Env & { queries: () => number; batches: D1Result[][] };
 
-// Wraps the D1 binding so a test can count every statement and batch sent.
-export function countingEnv(overrides: Partial<Env> = {}): CountingEnv {
+const REAL = Symbol("real statement");
+
+// Wraps the D1 binding so a test can count round trips (each executed
+// statement or batch) and read the results (meta) of every batch.
+export function countingEnv(overrides: Partial<Env> = {}, db: D1Database = env.DB): CountingEnv {
   let queries = 0;
-  const db = env.DB;
+  const batches: D1Result[][] = [];
+
+  function wrap(statement: D1PreparedStatement): D1PreparedStatement {
+    return {
+      [REAL]: statement,
+      bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+      first: (column?: string) => {
+        queries += 1;
+
+        return column === undefined ? statement.first() : statement.first(column);
+      },
+      run: () => {
+        queries += 1;
+
+        return statement.run();
+      },
+      all: () => {
+        queries += 1;
+
+        return statement.all();
+      },
+      raw: () => {
+        queries += 1;
+
+        return statement.raw();
+      },
+    } as unknown as D1PreparedStatement;
+  }
+
   const counted = {
-    prepare(sql: string) {
+    prepare: (sql: string) => wrap(db.prepare(sql)),
+    async batch(statements: D1PreparedStatement[]) {
       queries += 1;
+      const real = statements.map((statement) => (statement as unknown as { [REAL]: D1PreparedStatement })[REAL]);
+      const results = await db.batch(real);
+      batches.push(results);
 
-      return db.prepare(sql);
-    },
-    batch(statements: D1PreparedStatement[]) {
-      queries += 1;
-
-      return db.batch(statements);
+      return results;
     },
     exec(sql: string) {
       queries += 1;
@@ -61,7 +91,7 @@ export function countingEnv(overrides: Partial<Env> = {}): CountingEnv {
     },
   } as unknown as D1Database;
 
-  return { ...env, ...overrides, DB: counted, queries: () => queries };
+  return { ...env, ...overrides, DB: counted, queries: () => queries, batches };
 }
 
 export async function call(request: Request, envValue: Env = env): Promise<Response> {

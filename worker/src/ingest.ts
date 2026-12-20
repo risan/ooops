@@ -1,4 +1,17 @@
-import { type CachedProject, clock, dayOf, estimateWrites, memory, type WritePlan } from "./budget";
+import {
+  type CachedProject,
+  clock,
+  dailyWriteBudget,
+  dayOf,
+  estimateWrites,
+  intVar,
+  isDailyLimitError,
+  memory,
+  nextMidnight,
+  secondsUntil,
+  startOfDay,
+  type WritePlan,
+} from "./budget";
 import { json } from "./http";
 
 const KEY_PATTERN = /^[0-9a-f]{32}$/;
@@ -16,6 +29,7 @@ const SAMPLE_INTERVAL_MS = 3_600_000;
 const PROJECT_CACHE_MS = 60_000;
 const PROJECT_CACHE_SIZE = 100;
 const CLAMP_MS = 86_400_000;
+const STORAGE_RECHECK_MS = 600_000;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -73,26 +87,57 @@ export async function handleIngest(request: Request, env: Env): Promise<Response
     return reply({ error: "unknown key" }, 401);
   }
 
+  const now = clock.now();
+
+  if (memory.budgetExhaustedUntil > now) {
+    return tooMany("daily write budget used up", memory.budgetExhaustedUntil, now);
+  }
+
   const text = await readLimitedBody(request);
 
   if (text === null) {
     return reply({ error: "body too large" }, 413);
   }
 
-  const now = clock.now();
   const batch = parseBatch(text, now);
 
   if (typeof batch === "string") {
     return reply({ error: batch }, 400);
   }
 
-  const project = await findProject(env.DB, key, now);
+  try {
+    const project = await findProject(env.DB, key, now);
 
-  if (!project) {
-    return reply({ error: "unknown key" }, 401);
+    if (!project) {
+      return reply({ error: "unknown key" }, 401);
+    }
+
+    const overCapUntil = memory.overCapUntil.get(project.id) ?? 0;
+
+    if (overCapUntil > now) {
+      return tooMany("project daily item cap reached", overCapUntil, now);
+    }
+
+    return await writeBatch(env, project, batch, now);
+  } catch (error) {
+    if (isDailyLimitError(error)) {
+      memory.budgetExhaustedUntil = nextMidnight(now);
+
+      return tooMany("D1 daily limit reached", memory.budgetExhaustedUntil, now);
+    }
+
+    console.error("ingest failed", error);
+
+    return reply({ error: "internal error" }, 500);
   }
+}
 
-  return writeBatch(env, project, batch, now);
+function tooMany(error: string, until: number, now: number): Response {
+  const retryAfter = secondsUntil(until, now);
+  const response = reply({ error, retry_after: retryAfter }, 429);
+  response.headers.set("Retry-After", String(retryAfter));
+
+  return response;
 }
 
 async function readLimitedBody(request: Request): Promise<string | null> {
@@ -315,24 +360,64 @@ ON CONFLICT (day, project_id) DO UPDATE SET
   items = items + excluded.items,
   dropped = dropped + excluded.dropped`;
 
+type Usage = { total: number; project_items: number };
+
 async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: number): Promise<Response> {
   const db = env.DB;
   const today = dayOf(now);
+  const budget = dailyWriteBudget(env);
   const fingerprints = batch.items.map((item) => item.fp);
   const placeholders = fingerprints.map((_, index) => `?${index + 2}`).join(", ");
-  const existingRows = await db
-    .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
-    .bind(project.id, ...fingerprints)
-    .all<ExistingIssue>();
-  const existing = new Map(existingRows.results.map((row) => [row.fingerprint, row]));
+  const [usageResult, existingResult] = await db.batch<Usage | ExistingIssue>([
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(rows_written), 0) AS total,
+           COALESCE(SUM(CASE WHEN project_id = ?1 THEN items END), 0) AS project_items
+         FROM usage_daily WHERE day = ?2`,
+      )
+      .bind(project.id, today),
+    db
+      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
+      .bind(project.id, ...fingerprints),
+  ]);
+  const usage = usageResult!.results[0] as Usage;
+  const existing = new Map((existingResult!.results as ExistingIssue[]).map((row) => [row.fingerprint, row]));
+
+  if (usage.total >= budget) {
+    memory.budgetExhaustedUntil = nextMidnight(now);
+
+    return tooMany("daily write budget used up", memory.budgetExhaustedUntil, now);
+  }
+
+  if (usage.project_items + batch.items.length > project.daily_item_cap) {
+    memory.overCapUntil.set(project.id, nextMidnight(now));
+
+    return tooMany("project daily item cap reached", nextMidnight(now), now);
+  }
+
+  const storageFull = memory.storageFullUntil > now;
+  const countsOnly = storageFull || usage.total >= budget * 0.8;
+  const newCount = batch.items.filter((item) => !existing.has(item.fp)).length;
+  let allowedNew = storageFull ? 0 : newCount;
+
+  if (allowedNew > 0) {
+    allowedNew = Math.min(allowedNew, await newIssueRoom(db, project, now));
+  }
 
   const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 };
   const statements: D1PreparedStatement[] = [];
   let accepted = 0;
+  let dropped = 0;
 
   for (const item of batch.items) {
     const issue = existing.get(item.fp);
-    const takeSample = item.sample !== null && shouldSample(issue, now);
+
+    if (!issue && plan.newIssues >= allowedNew) {
+      dropped += 1;
+      continue;
+    }
+
+    const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, now);
 
     statements.push(
       db
@@ -366,15 +451,68 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       plan.samples += 1;
     }
 
-    statements.push(db.prepare(DAILY_UPSERT).bind(dayOf(item.lastTs), item.count, project.id, item.fp));
-    plan.dailyRows += 1;
+    if (!countsOnly) {
+      statements.push(db.prepare(DAILY_UPSERT).bind(dayOf(item.lastTs), item.count, project.id, item.fp));
+      plan.dailyRows += 1;
+    }
+
     accepted += 1;
   }
 
-  statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimateWrites(plan), accepted, 0));
-  await db.batch(statements);
+  const estimate = estimateWrites(plan);
+  statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimate, accepted, dropped));
+  const results = await db.batch(statements);
+
+  noteStorageSize(env, results, now);
+
+  if (usage.project_items + accepted >= project.daily_item_cap) {
+    memory.overCapUntil.set(project.id, nextMidnight(now));
+  }
+
+  if (usage.total + estimate >= budget) {
+    memory.budgetExhaustedUntil = nextMidnight(now);
+  }
+
+  if (dropped > 0) {
+    return reply({ accepted, dropped }, 202);
+  }
 
   return reply({ accepted }, 202);
+}
+
+// Only read when the batch would create issues, so batches of known issues
+// (the common case) skip these index scans.
+async function newIssueRoom(db: D1Database, project: CachedProject, now: number): Promise<number> {
+  const blockedUntil = memory.newIssuesBlockedUntil.get(project.id) ?? 0;
+
+  if (blockedUntil > now) {
+    return 0;
+  }
+
+  const [totalResult, todayResult] = await db.batch<{ n: number }>([
+    db.prepare("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?").bind(project.id),
+    db.prepare("SELECT COUNT(*) AS n FROM issues WHERE project_id = ? AND first_seen >= ?").bind(project.id, startOfDay(now)),
+  ]);
+  const totalRoom = project.max_issues - totalResult!.results[0]!.n;
+  const todayRoom = project.daily_new_issue_cap - todayResult!.results[0]!.n;
+
+  if (todayRoom <= 0) {
+    memory.newIssuesBlockedUntil.set(project.id, nextMidnight(now));
+  } else if (totalRoom <= 0) {
+    // Deletes and cleanup can make room, so look again soon.
+    memory.newIssuesBlockedUntil.set(project.id, now + STORAGE_RECHECK_MS);
+  }
+
+  return Math.max(0, Math.min(totalRoom, todayRoom));
+}
+
+function noteStorageSize(env: Env, results: D1Result[], now: number): void {
+  const softBytes = intVar(env.STORAGE_SOFT_BYTES, 400_000_000);
+  const size = Math.max(0, ...results.map((result) => result.meta.size_after ?? 0));
+
+  if (size > softBytes) {
+    memory.storageFullUntil = now + STORAGE_RECHECK_MS;
+  }
 }
 
 function shouldSample(issue: ExistingIssue | undefined, now: number): boolean {
