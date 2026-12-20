@@ -25,7 +25,11 @@ export function cleanFileName(location: string): string {
   const withoutQuery = withoutPosition.replace(/[?#].*$/, "");
   const name = withoutQuery.split(/[/\\]/).pop() ?? "";
 
-  return name.replace(/[.-][0-9a-f]{6,}(?=\.)/g, "").replace(/-[A-Za-z0-9_-]{8}(?=\.m?js$)/, "");
+  // A hash must hold a digit, so names like use-settings.js or
+  // vendor.cafebabe.js keep their suffix.
+  return name
+    .replace(/[.-](?=[0-9a-f]*\d)[0-9a-f]{6,}(?=\.)/g, "")
+    .replace(/-(?=[A-Za-z0-9_-]{0,7}\d)[A-Za-z0-9_-]{8}(?=\.m?js$)/, "");
 }
 
 function v8Frame(rest: string): Frame {

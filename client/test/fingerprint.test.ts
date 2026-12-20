@@ -52,6 +52,16 @@ loadUser/<@https://app.test/assets/user.js:20:1
     expect(cleanFileName("index-Cq_1-2Zz.mjs")).toBe("index.mjs");
     expect(cleanFileName("/srv/app/server.js")).toBe("server.js");
   });
+
+  it("keeps names whose suffix has no digit", () => {
+    expect(cleanFileName("use-settings.js")).toBe("use-settings.js");
+    expect(cleanFileName("facade.js")).toBe("facade.js");
+    expect(cleanFileName("decade.min.js")).toBe("decade.min.js");
+    expect(cleanFileName("lib-decade.js")).toBe("lib-decade.js");
+    expect(cleanFileName("vendor.cafebabe.js")).toBe("vendor.cafebabe.js");
+    expect(cleanFileName("index-BxK3a9Qz.js")).toBe("index.js");
+    expect(cleanFileName("app.3f2a91c.js")).toBe("app.js");
+  });
 });
 
 describe("normalizeMessage", () => {
