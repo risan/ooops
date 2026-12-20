@@ -67,11 +67,16 @@
   font-weight: 500;
 }
 
-.project-create-form input,
 .project-limit-inputs label {
   justify-content: space-between;
 }
 
+.project-create-form label,
+.project-limit-inputs label {
+  min-width: 0;
+}
+
+.project-create-form input,
 .project-limit-inputs input {
   width: 100%;
   min-width: 0;
@@ -480,7 +485,7 @@
   }
 }
 
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .usage-table-scroll {
     overflow: visible;
   }
