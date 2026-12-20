@@ -87,27 +87,48 @@ exact counts.
 The cleanup cron runs **hourly** (one trigger, `0 * * * *`). Each run
 writes at most `CLEANUP_MAX_ROWS` (5,000) rows, and never past 90% of the
 day's budget: it keeps 10% in reserve for ingest and does nothing once only
-the reserve is left. Its writes count toward the budget. Every run removes
-daily and usage rows past retention and the issues left behind by deleted
-projects; the 03:00 UTC run also removes issues past `ISSUE_RETENTION_DAYS`
-and recomputes each project's issue count. At the defaults that is up to
-5,000 rows an hour, so a backlog of 100,000 old rows clears in about a day
-when the budget allows, while steady state is only the rows that expire each
-day (roughly one daily row per active issue).
+the reserve is left. Its writes count toward the budget.
+
+- The **03:00 UTC run** does everything: issues past `ISSUE_RETENTION_DAYS`,
+  issues left behind by deleted projects, the per-project issue count
+  recompute, and daily and usage rows past `RETENTION_DAYS`.
+- If a run or a project delete runs out of room, it sets a one-row
+  **backlog** flag. The **other hourly runs** read only that flag (1 row read)
+  and stop when it is clear. While it is set they remove issues of deleted
+  projects and old daily rows within their room, and they clear it once
+  nothing is left.
+
+At the defaults a backlog clears at up to 5,000 rows an hour while the budget
+allows. In steady state the 03:00 run is the only one that works, and it
+removes only what expired that day (about one daily row per active issue).
 
 Project deletes from the dashboard work the same way: each call writes at
-most 5,000 rows and never past the budget. When today's budget is used up the
-call returns `{"done": false, "retry_after": n}`; the project itself is
-already gone, and the hourly cleanup removes its remaining issues after
-00:00 UTC.
+most 5,000 rows and never past the budget. When today's budget runs out
+partway, the call returns `{"done": false, "retry_after": n}`. The project
+itself is already gone, and the hourly cleanup removes its remaining issues
+after 00:00 UTC. When the budget is used up before the call starts, nothing
+is deleted: the call returns `429` with `retry_after`, and the dashboard says
+to try again after 00:00 UTC.
 
-**Reads.** Every batch makes one read batch: the day's usage rows (one per
-project), its issues by key, and the project's row: tens of rows. The
+**Reads.** Every ingest batch makes one read batch: the day's usage rows (one
+per project), its issues by key, and the project's row, so tens of rows. The
 new-issue caps need no scan: the day's new issues are counted in the usage
 row (by server time, so a client's timestamps cannot dodge the cap) and the
-project row keeps its issue count, which the 03:00 UTC cron recomputes. The
-dashboard's issue list reads the project's issues. At these sizes the
-5,000,000 daily reads are hard to reach.
+project row keeps its issue count. The dashboard's issue list reads the
+selected project's issues (up to 2,000) twice: once for the page, once for
+the total.
+
+The cleanup is the biggest reader. With N issues in the database, the 03:00
+run reads about 7N rows: one scan for retention, one scan plus a project
+lookup per issue for the deleted-project sweep, two index counts per project
+for the recompute, and one key seek per issue for old daily rows. At 20,000
+issues that is about 140,000 reads, under 3% of the 5,000,000 daily reads.
+A backlog hour reads about 4N rows (the deleted-project sweep and the old
+daily rows), plus about N more for each extra chunk of 200 issues it
+deletes: about 80,000 to 200,000 reads an hour at 20,000 issues. A backlog
+that lasts all day at that size could use a large share of the read limit,
+so keep `CLEANUP_MAX_ROWS` near the default: backlogs then clear within
+hours. Hourly runs with no backlog read 1 row each, 23 rows a day.
 
 **Requests.** Each client sends at most one request every 30 seconds while
 it has something to send, so a tab that errors all day costs 2,880 requests.

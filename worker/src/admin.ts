@@ -10,7 +10,7 @@ import {
   secondsUntil,
   writeRoom,
 } from "./budget";
-import { deleteIssues } from "./cleanup";
+import { deleteIssues, setBacklog } from "./cleanup";
 import { json } from "./http";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -228,7 +228,9 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
 async function deleteProject(env: Env, id: number): Promise<Response> {
   const db = env.DB;
   const now = clock.now();
-  const { room, budgetBound } = await writeRoom(env, now, DELETE_MAX_ROWS);
+  const bound = await writeRoom(env, now, DELETE_MAX_ROWS);
+  // One row is kept for setting the cleanup backlog flag.
+  const room = bound.room - 1;
   const retryLater = () => json({ done: false, retry_after: secondsUntil(nextMidnight(now), now) });
 
   if (room < PROJECT_ROW_ROWS) {
@@ -240,13 +242,19 @@ async function deleteProject(env: Env, id: number): Promise<Response> {
   let written = rowsWrittenBy([removed]);
   const result = await deleteIssues(db, "i.project_id = ?", [id], room - written);
   written += result.written;
+
+  // The project row is gone, so the hourly cleanup can finish the rest.
+  if (!result.finished) {
+    written += await setBacklog(db, true);
+  }
+
   await recordSystemWrites(db, now, written);
 
   if (result.finished) {
     return json({ done: true });
   }
 
-  if (result.outOfRoom && budgetBound) {
+  if (result.outOfRoom && bound.budgetBound) {
     return retryLater();
   }
 

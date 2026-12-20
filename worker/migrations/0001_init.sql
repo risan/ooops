@@ -67,3 +67,12 @@ CREATE TABLE usage_daily (
   new_issues INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, project_id)
 ) WITHOUT ROWID;
+
+-- One row: 1 while a cleanup run or a project delete has left work behind.
+-- An hourly cron run with no backlog reads only this row.
+CREATE TABLE cleanup_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  backlog INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO cleanup_state (id, backlog) VALUES (1, 0);

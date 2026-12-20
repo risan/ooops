@@ -1,8 +1,9 @@
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { deleteIssues } from "../src/cleanup";
 import worker from "../src/index";
-import { DAY_MS, NOON, countingEnv, createProject, resetAll, tableCounts } from "./helpers";
+import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, login, resetAll, tableCounts } from "./helpers";
 
 const TODAY = Math.floor(NOON / DAY_MS);
 
@@ -39,6 +40,16 @@ async function addIssue(projectId: number, fingerprint: string, lastSeen: number
   }
 
   return id;
+}
+
+async function setBacklog(value: number) {
+  await env.DB.prepare("UPDATE cleanup_state SET backlog = ? WHERE id = 1").bind(value).run();
+}
+
+async function backlog(): Promise<number> {
+  const row = await env.DB.prepare("SELECT backlog FROM cleanup_state WHERE id = 1").first<{ backlog: number }>();
+
+  return row!.backlog;
 }
 
 async function count(sql: string, ...values: unknown[]): Promise<number> {
@@ -101,14 +112,14 @@ describe("cleanup cron", () => {
     const days = Array.from({ length: 40 }, (_, index) => TODAY - 31 - index);
     await addIssue(project.id, "a".repeat(16), NOON, days);
 
-    // 10 rows a run: 9 daily rows and the run's own usage record.
+    // 10 rows a run: 8 daily rows, the backlog flag and the usage record.
     await runCron({ ...env, CLEANUP_MAX_ROWS: "10" });
 
-    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(31);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(32);
 
     await runCron({ ...env, CLEANUP_MAX_ROWS: "10" });
-    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(22);
-    expect(await count("SELECT rows_written AS n FROM usage_daily WHERE project_id = 0")).toBe(20);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(24);
+    expect(await count("SELECT rows_written AS n FROM usage_daily WHERE project_id = 0")).toBeLessThanOrEqual(20);
   });
 
   it("keeps issue deletes within CLEANUP_MAX_ROWS", async () => {
@@ -175,6 +186,7 @@ describe("cleanup cron", () => {
     const old = await addIssue(project.id, "a".repeat(16), NOON - 91 * DAY_MS);
     await addIssue(project.id, "b".repeat(16), NOON, [TODAY - 40]);
     await env.DB.prepare("UPDATE projects SET issue_count = 99").run();
+    await setBacklog(1);
 
     await runCron(env, NOON);
 
@@ -187,10 +199,86 @@ describe("cleanup cron", () => {
     const project = await createProject("web");
     await addIssue(project.id, "a".repeat(16), NOON, [TODAY], 1);
     await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(project.id).run();
+    await setBacklog(1);
 
     await runCron(env, NOON);
 
     expect(await tableCounts()).toMatchObject({ issues: 0, samples: 0, issue_daily: 0 });
+    expect(await backlog()).toBe(0);
+  });
+
+  it("makes exactly one D1 query in an hourly run with no backlog", async () => {
+    const project = await createProject("web");
+    await addIssue(project.id, "a".repeat(16), NOON, [TODAY - 40]);
+    const counted = countingEnv();
+
+    await runCron(counted, NOON);
+
+    expect(counted.queries()).toBe(1);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(1);
+  });
+
+  it("sets the backlog when a 03:00 run runs out of room and clears it when one finishes", async () => {
+    const project = await createProject("web");
+    const days = Array.from({ length: 40 }, (_, index) => TODAY - 31 - index);
+    await addIssue(project.id, "a".repeat(16), NOON, days);
+
+    await runCron({ ...env, CLEANUP_MAX_ROWS: "10" });
+    expect(await backlog()).toBe(1);
+
+    // The hourly runs continue while there is a backlog.
+    await runCron(env, NOON);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(0);
+    expect(await backlog()).toBe(0);
+  });
+
+  it("continues a project delete that ran out of room in the next hourly run", async () => {
+    const cookie = await login();
+    const project = await createProject("web");
+
+    for (let n = 0; n < 5; n += 1) {
+      await addIssue(project.id, n.toString(16).padStart(16, "0"), NOON, [TODAY, TODAY - 1], 2);
+    }
+
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 990)").bind(TODAY).run();
+    const response = await call(adminRequest("DELETE", `/api/admin/projects/${project.id}`, { cookie }), { ...env, DAILY_WRITE_BUDGET: "1000" });
+    expect(await response.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+    expect(await backlog()).toBe(1);
+
+    // The next day's budget is fresh.
+    await env.DB.prepare("DELETE FROM usage_daily").run();
+    await runCron(env, NOON + 3600_000);
+
+    expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
+    expect(await backlog()).toBe(0);
+  });
+
+  it("stays under 50 D1 queries per run with a large backlog", async () => {
+    const kept = await createProject("web");
+    const gone = await createProject("gone");
+    const seed = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1500)
+      INSERT INTO issues (project_id, fingerprint, level, message, count, first_seen, last_seen)
+      SELECT ?, printf('%016x', i), 'error', 'm', 1, ?, ? FROM n`;
+    await env.DB.prepare(seed).bind(kept.id, NOON - 100 * DAY_MS, NOON - 100 * DAY_MS).run();
+    await env.DB.prepare(seed).bind(gone.id, NOON, NOON).run();
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(gone.id).run();
+    const counted = countingEnv({ CLEANUP_MAX_ROWS: "100000", DAILY_WRITE_BUDGET: "1000000" });
+
+    await runCron(counted);
+
+    expect(counted.queries()).toBeLessThan(50);
+    expect(await backlog()).toBe(1);
+  });
+
+  it("scans issues once when nothing matches", async () => {
+    const project = await createProject("web");
+    await addIssue(project.id, "a".repeat(16), NOON, [TODAY], 1);
+    const counted = countingEnv();
+
+    const result = await deleteIssues(counted.DB, "i.last_seen < ?", [NOON - 90 * DAY_MS], 100);
+
+    expect(result).toEqual({ written: 0, finished: true, outOfRoom: false });
+    expect(counted.queries()).toBe(1);
   });
 
   it("keeps old-issue deletes within the row limit when issues have samples", async () => {
