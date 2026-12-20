@@ -17,6 +17,7 @@ const MAX_ISSUE_CHUNK = 200;
 const MAX_ROUNDS = 5;
 // Worst case for one issue in a chunk: its row, its UNIQUE index entry and
 // 3 samples. Its daily rows are deleted first, in their own bounded statement.
+// Each project in a chunk adds one row: its issue_count update.
 export const ROWS_PER_ISSUE = 5;
 
 export type DeleteResult = { written: number; finished: boolean; outOfRoom: boolean };
@@ -36,9 +37,9 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
     }
 
     const { results } = await db
-      .prepare(`SELECT i.id FROM issues i WHERE ${where} ORDER BY i.id LIMIT ?`)
+      .prepare(`SELECT i.id, i.project_id FROM issues i WHERE ${where} ORDER BY i.id LIMIT ?`)
       .bind(...binds, MAX_ISSUE_CHUNK)
-      .all<{ id: number }>();
+      .all<{ id: number; project_id: number }>();
 
     if (results.length === 0) {
       return { written, finished: true, outOfRoom: false };
@@ -59,7 +60,7 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
       return { written, finished: false, outOfRoom: true };
     }
 
-    const take = Math.min(ids.length, Math.floor((room - written) / ROWS_PER_ISSUE));
+    const take = issuesThatFit(results, room - written);
 
     if (take < 1) {
       return { written, finished: false, outOfRoom: true };
@@ -67,6 +68,15 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
 
     const chunk = JSON.stringify(ids.slice(0, take));
     const deleted = await db.batch([
+      // Before the deletes, which it counts. Rows of deleted projects match
+      // nothing here.
+      db
+        .prepare(
+          `UPDATE projects SET issue_count = MAX(0, issue_count - (
+             SELECT COUNT(*) FROM issues WHERE issues.project_id = projects.id AND issues.id IN ${IN_CHUNK}))
+           WHERE id IN (SELECT project_id FROM issues WHERE id IN ${IN_CHUNK})`,
+        )
+        .bind(chunk),
       // Normally nothing: only rows an ingest added since the statement above.
       db.prepare(`DELETE FROM issue_daily WHERE issue_id IN ${IN_CHUNK}`).bind(chunk),
       db.prepare(`DELETE FROM samples WHERE issue_id IN ${IN_CHUNK}`).bind(chunk),
@@ -80,6 +90,26 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
   }
 
   return { written, finished: false, outOfRoom: false };
+}
+
+// The most leading issues whose worst-case rows (ROWS_PER_ISSUE each plus one
+// per project among them) fit in `left`.
+function issuesThatFit(issues: { project_id: number }[], left: number): number {
+  const projects = new Set<number>();
+  let take = 0;
+
+  for (const issue of issues) {
+    const projectRows = projects.has(issue.project_id) ? projects.size : projects.size + 1;
+
+    if ((take + 1) * ROWS_PER_ISSUE + projectRows > left) {
+      break;
+    }
+
+    projects.add(issue.project_id);
+    take += 1;
+  }
+
+  return take;
 }
 
 // Writes only when the value changes; returns the rows written.

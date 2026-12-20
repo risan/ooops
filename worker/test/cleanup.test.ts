@@ -270,6 +270,35 @@ describe("cleanup cron", () => {
     expect(await backlog()).toBe(1);
   });
 
+  it("lowers each project's issue_count as it deletes issues", async () => {
+    const web = await createProject("web");
+    const api = await createProject("api");
+    await addIssue(web.id, "a".repeat(16), NOON - 100 * DAY_MS, [], 3);
+    await addIssue(web.id, "b".repeat(16), NOON - 100 * DAY_MS);
+    await addIssue(web.id, "c".repeat(16), NOON);
+    await addIssue(api.id, "d".repeat(16), NOON - 100 * DAY_MS);
+
+    const result = await deleteIssues(env.DB, "i.last_seen < ?", [NOON - 90 * DAY_MS], 100);
+
+    expect(result.finished).toBe(true);
+    expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", web.id)).toBe(1);
+    expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", api.id)).toBe(0);
+  });
+
+  it("counts the issue_count updates in the room", async () => {
+    const web = await createProject("web");
+    await addIssue(web.id, "a".repeat(16), NOON - 100 * DAY_MS, [], 3);
+    await addIssue(web.id, "b".repeat(16), NOON - 100 * DAY_MS, [], 3);
+    const counted = countingEnv();
+
+    const result = await deleteIssues(counted.DB, "i.last_seen < ?", [NOON - 90 * DAY_MS], 6);
+
+    expect(result).toMatchObject({ finished: false, outOfRoom: true });
+    expect(counted.rowsWritten()).toBeLessThanOrEqual(6);
+    expect(await count("SELECT COUNT(*) AS n FROM issues")).toBe(1);
+    expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", web.id)).toBe(1);
+  });
+
   it("scans issues once when nothing matches", async () => {
     const project = await createProject("web");
     await addIssue(project.id, "a".repeat(16), NOON, [TODAY], 1);
