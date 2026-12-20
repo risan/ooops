@@ -1,11 +1,18 @@
 .source-maps {
   padding: 18px 22px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid #303146;
+  color: #d8daec;
+  color-scheme: dark;
 }
 
 .source-maps summary {
   cursor: pointer;
   font-weight: 600;
+  color: #f0f0f8;
+}
+
+.source-maps .sub {
+  color: #b9b8ce;
 }
 
 .source-maps select,
@@ -14,6 +21,40 @@
   max-width: 100%;
   margin: 12px 0;
   width: 100%;
+  border-color: #414157;
+  background: #222336;
+  color: #dfddec;
+  font-size: 12px;
+}
+
+.source-maps button,
+.source-maps input::file-selector-button {
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid #414157;
+  border-radius: 4px;
+  background: #292a40;
+  color: #dfddec;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.source-maps input::file-selector-button {
+  margin-right: 10px;
+}
+
+.source-maps button:hover:enabled,
+.source-maps input::file-selector-button:hover,
+.source-maps button[aria-pressed="true"] {
+  border-color: #8e7ae7;
+  background: #353149;
+  color: #fff;
+}
+
+.source-maps :focus-visible {
+  outline: 2px solid #b7a4fa;
+  outline-offset: 3px;
 }
 
 .source-map-controls {
@@ -23,6 +64,7 @@
 }
 
 .source-map-status {
+  color: #c7b9fa;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
