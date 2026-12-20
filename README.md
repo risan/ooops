@@ -180,7 +180,7 @@ cf d1 migrations apply <database id> --profile risan
 cf deploy --profile risan --secrets-file ~/.config/snag/secrets.json
 ```
 
-Live instance: https://snag.risan.workers.dev
+Live instance: https://snag.risanb.com (custom domain; setting `domains` turns off the workers.dev URL)
 
 Open the Worker's URL, log in, and create a project. The dashboard shows the
 client setup snippet with the endpoint and the project's public key.
@@ -203,7 +203,7 @@ npm install /path/to/snag/client
 import { init, captureException, captureMessage, flush } from "snag-client";
 
 init({
-  endpoint: "https://snag.<your-subdomain>.workers.dev/api/ingest",
+  endpoint: "https://snag.risanb.com/api/ingest",
   key: "<project public key>",
   release: "1.4.0",
   environment: "production",

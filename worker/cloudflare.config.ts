@@ -7,6 +7,7 @@ export default defineConfig({
 		name: "snag",
 		compatibilityDate: "2026-12-16",
 		entrypoint: "src/index.ts",
+		domains: ["snag.risanb.com"],
 		assets: {
 			runWorkerFirst: [
 				"/api/*",
