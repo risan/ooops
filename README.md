@@ -1,0 +1,284 @@
+# Faultline
+
+A small error tracker for personal web apps that runs entirely on the
+Cloudflare Workers **Free** plan: one Worker, one D1 database, static assets
+for the dashboard, and one Cron Trigger. No Durable Objects, KV writes or
+Queues.
+
+A thin JavaScript client (`faultline-client`, browser and Node 18+) groups
+errors on the device, counts repeats, and sends one small batch every 30
+seconds. The Worker stores one row per issue, a few samples, and a daily
+count, and it guards the account's free D1 limits so a noisy app cannot use
+up the quota your other D1 apps share.
+
+```
+faultline/
+  worker/   the Worker: ingest API, admin API, cleanup cron, dashboard (public/)
+  client/   faultline-client
+  scripts/  smoke.mjs, the end-to-end check against `wrangler dev`
+```
+
+## How it saves D1 writes
+
+The Free plan allows **100,000 rows written** and **5,000,000 rows read** per
+day per account, 5 GB storage per account and **500 MB per database**. After
+a daily limit D1 fails every query on the account until 00:00 UTC. Workers
+Free allows 100,000 requests per day and 10 ms CPU per request.
+
+Faultline is built around writing few rows:
+
+- **Grouping on the device.** The client computes a fingerprint (level, error
+  type and the top 5 stack frames: function and file name, without line,
+  column or build hash; with no frames, the level and the message with
+  numbers, UUIDs and hex ids replaced). Repeats between flushes are sent once
+  with a count.
+- **One row per issue.** Repeats add to `count`; there is no row per event.
+- **Few samples.** At most 3 per issue, in slots reused in a circle, and only
+  when the issue is new, when it comes back after being resolved, or when the
+  last sample is over an hour old.
+- **Few indexes.** Every index entry a write touches is one more row written,
+  so the schema has only the keys writes need. There is no index on
+  `last_seen` or `count`; the dashboard sorts without one.
+- **One write batch per request.** The Worker reads what it needs in one
+  batch, decides, and writes in one batch (a transaction). Rejected requests
+  write nothing.
+
+### Budget math
+
+Rows written by one ingest request with `n` distinct fingerprints:
+
+| Per item | Rows |
+|---|---|
+| Known issue, no new sample | 2 (issue upsert, daily count) |
+| Known issue, hourly sample | 3 |
+| New issue | 4 (issue row + its unique index entry, sample, daily count) |
+| Per request | +1 (the usage counter) |
+
+So about **2 to 4 rows per item**, plus one per request. An "item" is one
+fingerprint in one batch: an error that fires 10,000 times in one open tab is
+still one item per 30-second flush, at most 2,880 items a day for that tab.
+
+With the default `DAILY_WRITE_BUDGET` of **50,000** (half the account's daily
+allowance, leaving the rest for your other D1 apps) and about 3 rows per
+item, Faultline takes roughly **16,000 items a day** across all projects. The
+default per-project cap of 5,000 items a day (about 15,000 rows) lets three
+projects run at their cap at once.
+
+What protects the account:
+
+| Guard | Default | When it trips |
+|---|---|---|
+| `daily_item_cap` per project | 5,000 items/day | A batch that would cross it is rejected whole with `429`. Items dropped by the two caps below count toward it, so a flood of new fingerprints stays bounded. |
+| `daily_new_issue_cap` per project | 200 new issues/day | Items that would create more issues are dropped and counted in `dropped`. |
+| `max_issues` per project | 2,000 issues | Same as above. |
+| Counts-only mode | 80% of the budget | Only issue counts are updated: no samples, no daily rows (1 to 2 rows per item). |
+| `DAILY_WRITE_BUDGET` | 50,000 rows/day | Ingest answers `429` until 00:00 UTC. |
+| `STORAGE_SOFT_BYTES` | 400,000,000 | Counts-only, and no new issues. |
+| D1 "daily limit exceeded" errors | | `429` until 00:00 UTC. |
+
+Every `429` has `Retry-After` (seconds until 00:00 UTC for the caps and the
+budget). The client stops sending until then and keeps counting in memory.
+Once a project is over its cap or the budget is used up, the Worker answers
+later requests from memory without touching D1. Rows written are estimated
+per request (the estimate errs high and is checked against D1's own
+`rows_written` in the tests); admin actions and the cleanup cron add their
+exact counts.
+
+The cleanup cron (03:00 UTC daily) deletes at most `CLEANUP_MAX_ROWS` (5,000)
+rows a run, and those writes count toward the budget too. It skips a day when
+the budget is used up.
+
+**Reads.** A batch of known issues reads the day's usage rows (one per
+project) and its issues by key: tens of rows. A batch that would create
+issues also counts the project's issues (up to `max_issues` index entries).
+The dashboard's issue list reads the project's issues. At these sizes the
+5,000,000 daily reads are hard to reach.
+
+**Requests.** Each client sends at most one request every 30 seconds while
+it has something to send, so a tab that errors all day costs 2,880 requests.
+The Workers Free plan allows 100,000 a day across all your Workers.
+
+### Storage math (500 MB per database)
+
+| Per issue | Size |
+|---|---|
+| Issue row (message up to 1,000 characters) | up to about 1.3 KB |
+| Samples (3 x up to 8 KB) | up to 24 KB |
+| Daily rows (30 x about 20 bytes) | about 0.6 KB |
+
+Worst case about **26 KB per issue**, so a project at its 2,000-issue limit
+with full samples takes about 52 MB; with typical 2 to 3 KB samples, about
+10 MB. At `STORAGE_SOFT_BYTES` (400 MB, read from D1 after each write) ingest
+goes counts-only and creates no new issues. Daily rows older than
+`RETENTION_DAYS` (30) and issues not seen for `ISSUE_RETENTION_DAYS` (90) are
+deleted by the cron.
+
+## Deploy
+
+You need a Cloudflare account (the Free plan is enough) and Node 18+.
+
+```sh
+npm ci
+cd worker
+npx wrangler login
+
+# 1. Create the database and put the printed database_id into wrangler.jsonc
+npx wrangler d1 create faultline
+
+# 2. Apply the schema
+npx wrangler d1 migrations apply faultline --remote
+
+# 3. Set the admin password (at least 16 characters; use a long random one)
+npx wrangler secret put ADMIN_PASSWORD
+
+# 4. Deploy
+npx wrangler deploy
+```
+
+Open the Worker's URL, log in, and create a project. The dashboard shows the
+client setup snippet with the endpoint and the project's public key.
+
+Settings live in `worker/wrangler.jsonc` under `vars`: `DAILY_WRITE_BUDGET`,
+`STORAGE_SOFT_BYTES`, `RETENTION_DAYS`, `ISSUE_RETENTION_DAYS`,
+`CLEANUP_MAX_ROWS`. Per-project caps are set in the dashboard.
+
+## Client
+
+Build it and add it to your app (it is not on npm):
+
+```sh
+npm run build -w client
+# then, in your app:
+npm install /path/to/faultline/client
+```
+
+```js
+import { init, captureException, captureMessage, flush } from "faultline-client";
+
+init({
+  endpoint: "https://faultline.<your-subdomain>.workers.dev/api/ingest",
+  key: "<project public key>",
+  release: "1.4.0",
+  environment: "production",
+});
+
+try {
+  checkout();
+} catch (error) {
+  captureException(error, { tags: { page: "checkout" }, extra: { cartId } });
+}
+
+captureMessage("Payment provider slow", "warning");
+await flush(); // optional: send now
+```
+
+| Option | Default | |
+|---|---|---|
+| `endpoint`, `key` | required | Ingest URL and the project's public key. |
+| `release`, `environment` | none | Stored with samples; the issue keeps the last release seen. |
+| `flushInterval` | 30,000 ms | Time between sends. |
+| `captureUnhandled` | `true` | Browser: `error` and `unhandledrejection`. Node: `uncaughtException` and `unhandledRejection`. |
+| `captureConsole` | `false` | Turn `console.error` / `console.warn` into events. |
+
+Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
+string or array that replaces the computed one, to group or split issues
+yourself), `tags` and `extra` (dropped if their JSON is over 4 KB).
+
+Behavior:
+
+- Requests are `POST` with `Content-Type: text/plain` (a CORS simple
+  request, so the browser sends no preflight). Bodies stay under 60 KB and
+  50 items; bigger buffers are split.
+- On page hide the browser client sends what is left with one
+  `navigator.sendBeacon` (samples dropped first to fit 60 KB).
+- `429`: waits for `Retry-After` and keeps counting. 5xx or network errors:
+  keeps the counts and backs off 5 s, 10 s, 20 s, ... up to 5 minutes.
+  `400`/`401`/`413`: drops that batch.
+- The buffer holds at most 100 distinct issues, and a page session sends at
+  most 200 distinct issues.
+- Node: on an uncaught exception or unhandled rejection the client captures
+  it and flushes (2 s at most). If no other handler for that event exists, it
+  then prints the error and exits with code 1, as Node would.
+- The client never throws into your app.
+
+Minified function names change between builds, so fingerprints of minified
+code can change when you release; source maps are out of scope for v1.
+
+## Security
+
+- **Public keys are public.** They ship in your app's JavaScript. Anyone who
+  has one can send events to that project; the per-project caps and the
+  account budget bound the damage, and you can rotate a key from the
+  dashboard (the old key stops working within a minute).
+- **Event text is untrusted.** The dashboard never inserts it as HTML (only
+  `textContent` and DOM properties), and a strict `Content-Security-Policy`
+  (`script-src 'self'`, no inline script or style) is set through
+  `worker/public/_headers`.
+- **One admin password** (`ADMIN_PASSWORD`, at least 16 characters, or login
+  fails with "not configured"). Use a long random one, for example
+  `openssl rand -base64 32`. Failed logins wait 250 ms.
+- **Sessions are stateless**: an HMAC-signed, `HttpOnly; Secure;
+  SameSite=Strict` cookie valid for 30 days. A stolen cookie works until it
+  expires or you change the password; changing the password ends every
+  session.
+- Admin writes and login also require the `Origin` header to be the Worker's
+  own origin.
+- Optional, free: a Cloudflare WAF rate-limiting rule on `/api/login`, and
+  Cloudflare Access in front of the dashboard (`/`, `/api/login` and
+  `/api/admin/*`). Do not put Access in front of `/api/ingest`, or your apps
+  cannot send.
+
+## Local development and the smoke test
+
+```sh
+npm ci
+npm test            # Worker tests in the Workers runtime, then client tests
+npm run typecheck
+
+npm run build -w client
+cd worker
+cp .dev.vars.example .dev.vars          # set ADMIN_PASSWORD (16+ characters)
+npx wrangler d1 migrations apply faultline --local
+npx wrangler dev                        # http://localhost:8787
+
+# in another terminal, from the repo root:
+FAULTLINE_URL=http://localhost:8787 FAULTLINE_PASSWORD='<your .dev.vars password>' node scripts/smoke.mjs
+```
+
+The smoke script checks the dashboard's security headers, logs in, creates a
+project, sends an error and a message with the built client, reads them back
+through the admin API (grouping, count, sample, daily count, usage), and
+deletes the project. Stop `wrangler dev` with Ctrl+C when done.
+
+## API
+
+Ingest (CORS open, `Access-Control-Allow-Origin: *`):
+
+```
+POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
+{ "release": "1.2.3", "environment": "production", "sdk": "faultline-js/0.1.0",
+  "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
+              "message": "x is undefined", "count": 12,
+              "first_ts": 1766224800000, "last_ts": 1766224830000,
+              "sample": { "stack": "...", "url": "...", "user_agent": "...", "tags": {}, "extra": {} } }] }
+-> 202 {"accepted": n}   (plus "dropped" when new-issue caps dropped items)
+```
+
+`401` unknown key, `413` body over 64 KB, `400` bad JSON or fields (more than
+50 items, `fp` not 8 to 64 hex characters, bad `level`, `count` not an
+integer from 1 to 1,000,000), `429` caps or budget, with `Retry-After`.
+
+Admin (session cookie; writes need a same-origin `Origin`):
+
+```
+POST   /api/login {password}            POST /api/logout
+GET    /api/admin/me
+GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
+PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
+DELETE /api/admin/projects/:id           -> {done}; repeat until done is true
+GET    /api/admin/issues?project_id=&status=&level=&q=&sort=last_seen|count&limit=1..100&offset=
+GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
+PATCH  /api/admin/issues/:id {status: open|resolved|ignored}
+DELETE /api/admin/issues/:id
+GET    /api/admin/usage
+```
