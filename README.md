@@ -52,7 +52,7 @@ Rows written by one ingest request with `n` distinct fingerprints:
 | Known issue, no new sample | 2 (issue upsert, daily count) |
 | Known issue, hourly sample | 3 |
 | New issue | 4 (issue row + its unique index entry, sample, daily count) |
-| Per request | +1 (the usage counter) |
+| Per request | +1 (the usage counter), +1 more when it creates issues (the project's issue count) |
 
 So about **2 to 4 rows per item**, plus one per request. An "item" is one
 fingerprint in one batch: an error that fires 10,000 times in one open tab is
@@ -101,10 +101,12 @@ call returns `{"done": false, "retry_after": n}`; the project itself is
 already gone, and the hourly cleanup removes its remaining issues after
 00:00 UTC.
 
-**Reads.** A batch of known issues reads the day's usage rows (one per
-project) and its issues by key: tens of rows. A batch that would create
-issues also counts the project's issues (up to `max_issues` index entries).
-The dashboard's issue list reads the project's issues. At these sizes the
+**Reads.** Every batch makes one read batch: the day's usage rows (one per
+project), its issues by key, and the project's row: tens of rows. The
+new-issue caps need no scan: the day's new issues are counted in the usage
+row (by server time, so a client's timestamps cannot dodge the cap) and the
+project row keeps its issue count, which the 03:00 UTC cron recomputes. The
+dashboard's issue list reads the project's issues. At these sizes the
 5,000,000 daily reads are hard to reach.
 
 **Requests.** Each client sends at most one request every 30 seconds while
@@ -288,7 +290,7 @@ POST   /api/login {password}            POST /api/logout
 GET    /api/admin/me
 GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
 PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
-DELETE /api/admin/projects/:id           -> {done}; repeat until done is true
+DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
 GET    /api/admin/issues?project_id=&status=&level=&q=&sort=last_seen|count&limit=1..100&offset=
 GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
 PATCH  /api/admin/issues/:id {status: open|resolved|ignored}
