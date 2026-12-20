@@ -10,8 +10,10 @@ beforeEach(async () => {
   await resetAll();
 });
 
-async function runCron(envValue: Env = env) {
-  const controller = createScheduledController({ scheduledTime: NOON, cron: "0 3 * * *" });
+const THREE_AM = Date.UTC(2026, 11, 20, 3, 0, 0);
+
+async function runCron(envValue: Env = env, scheduledTime = THREE_AM) {
+  const controller = createScheduledController({ scheduledTime, cron: "0 * * * *" });
   const ctx = createExecutionContext();
   await worker.scheduled(controller, envValue, ctx);
   await waitOnExecutionContext(ctx);
@@ -149,12 +151,46 @@ describe("cleanup cron", () => {
     const project = await createProject("web");
     const days = Array.from({ length: 40 }, (_, index) => TODAY - 31 - index);
     await addIssue(project.id, "a".repeat(16), NOON, days);
-    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 980)").bind(TODAY).run();
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 880)").bind(TODAY).run();
 
     await runCron({ ...env, DAILY_WRITE_BUDGET: "1000" });
 
-    expect(await count("SELECT SUM(rows_written) AS n FROM usage_daily WHERE day = ?", TODAY)).toBeLessThanOrEqual(1000);
+    // 10% of the budget stays in reserve for ingest.
+    expect(await count("SELECT SUM(rows_written) AS n FROM usage_daily WHERE day = ?", TODAY)).toBeLessThanOrEqual(900);
     expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBeLessThan(40);
+  });
+
+  it("skips when only the reserve is left", async () => {
+    const project = await createProject("web");
+    await addIssue(project.id, "a".repeat(16), NOON, [TODAY - 40]);
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 900)").bind(TODAY).run();
+
+    await runCron({ ...env, DAILY_WRITE_BUDGET: "1000" });
+
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(1);
+  });
+
+  it("runs issue retention and the issue_count recompute only at 03:00 UTC", async () => {
+    const project = await createProject("web");
+    const old = await addIssue(project.id, "a".repeat(16), NOON - 91 * DAY_MS);
+    await addIssue(project.id, "b".repeat(16), NOON, [TODAY - 40]);
+    await env.DB.prepare("UPDATE projects SET issue_count = 99").run();
+
+    await runCron(env, NOON);
+
+    expect(await count("SELECT COUNT(*) AS n FROM issues WHERE id = ?", old)).toBe(1);
+    expect(await count("SELECT issue_count AS n FROM projects")).toBe(99);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(0);
+  });
+
+  it("sweeps issues of deleted projects every hour", async () => {
+    const project = await createProject("web");
+    await addIssue(project.id, "a".repeat(16), NOON, [TODAY], 1);
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(project.id).run();
+
+    await runCron(env, NOON);
+
+    expect(await tableCounts()).toMatchObject({ issues: 0, samples: 0, issue_daily: 0 });
   });
 
   it("keeps old-issue deletes within the row limit when issues have samples", async () => {

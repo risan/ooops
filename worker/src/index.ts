@@ -41,7 +41,7 @@ export default {
   },
 
   async scheduled(controller, env, ctx): Promise<void> {
-    const result = await runCleanup(env);
+    const result = await runCleanup(env, controller.scheduledTime);
     console.log("cleanup", JSON.stringify(result));
   },
 } satisfies ExportedHandler<Env>;

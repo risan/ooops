@@ -67,9 +67,14 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
 
 export type CleanupResult = { skipped: boolean; rowsWritten: number };
 
-export async function runCleanup(env: Env, now: number = clock.now()): Promise<CleanupResult> {
+// The cron runs hourly. Each run keeps this share of the daily budget back
+// for ingest.
+const BUDGET_RESERVE = 0.1;
+const DAILY_PASS_HOUR_UTC = 3;
+
+export async function runCleanup(env: Env, scheduledTime: number, now: number = clock.now()): Promise<CleanupResult> {
   try {
-    return await cleanup(env, now);
+    return await cleanup(env, now, new Date(scheduledTime).getUTCHours() === DAILY_PASS_HOUR_UTC);
   } catch (error) {
     if (isDailyLimitError(error)) {
       memory.budgetExhaustedUntil = nextMidnight(now);
@@ -81,9 +86,12 @@ export async function runCleanup(env: Env, now: number = clock.now()): Promise<C
   }
 }
 
-async function cleanup(env: Env, now: number): Promise<CleanupResult> {
+// dailyPass: the 03:00 UTC run, which also applies issue retention and
+// recomputes issue_count. Every run sweeps issues of deleted projects, old
+// daily rows and old usage rows.
+async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<CleanupResult> {
   const db = env.DB;
-  const { room } = await writeRoom(env, now, intVar(env.CLEANUP_MAX_ROWS, 5000));
+  const { room } = await writeRoom(env, now, intVar(env.CLEANUP_MAX_ROWS, 5000), BUDGET_RESERVE);
 
   if (memory.budgetExhaustedUntil > now || room < 1) {
     return { skipped: true, rowsWritten: 0 };
@@ -97,15 +105,18 @@ async function cleanup(env: Env, now: number): Promise<CleanupResult> {
 
   // Issues past retention, then issues whose project was deleted (a project
   // delete that stopped between calls).
-  const old = await deleteIssues(db, "i.last_seen < ?", [issueCutoff], room - written);
-  written += old.written;
+  if (dailyPass) {
+    const old = await deleteIssues(db, "i.last_seen < ?", [issueCutoff], room - written);
+    written += old.written;
+  }
+
   const orphans = await deleteIssues(db, "NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = i.project_id)", [], room - written);
   written += orphans.written;
 
   // Undo drift in issue_count (concurrent batches can both count one new
   // issue). One COUNT per project; only changed rows are written, at most
   // the room left.
-  if (room - written > 0) {
+  if (dailyPass && room - written > 0) {
     const result = await db
       .prepare(
         `UPDATE projects SET issue_count = (SELECT COUNT(*) FROM issues WHERE issues.project_id = projects.id)

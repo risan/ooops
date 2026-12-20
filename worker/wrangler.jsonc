@@ -19,7 +19,8 @@
     }
   ],
   "triggers": {
-    "crons": ["0 3 * * *"]
+    // Hourly cleanup; the 03:00 UTC run also applies issue retention.
+    "crons": ["0 * * * *"]
   },
   "vars": {
     // Rows written per UTC day this Worker allows itself. The Free plan allows

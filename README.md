@@ -84,9 +84,22 @@ per request (the estimate errs high and is checked against D1's own
 `rows_written` in the tests); admin actions and the cleanup cron add their
 exact counts.
 
-The cleanup cron (03:00 UTC daily) deletes at most `CLEANUP_MAX_ROWS` (5,000)
-rows a run, and those writes count toward the budget too. It skips a day when
-the budget is used up.
+The cleanup cron runs **hourly** (one trigger, `0 * * * *`). Each run
+writes at most `CLEANUP_MAX_ROWS` (5,000) rows, and never past 90% of the
+day's budget: it keeps 10% in reserve for ingest and does nothing once only
+the reserve is left. Its writes count toward the budget. Every run removes
+daily and usage rows past retention and the issues left behind by deleted
+projects; the 03:00 UTC run also removes issues past `ISSUE_RETENTION_DAYS`
+and recomputes each project's issue count. At the defaults that is up to
+5,000 rows an hour, so a backlog of 100,000 old rows clears in about a day
+when the budget allows, while steady state is only the rows that expire each
+day (roughly one daily row per active issue).
+
+Project deletes from the dashboard work the same way: each call writes at
+most 5,000 rows and never past the budget. When today's budget is used up the
+call returns `{"done": false, "retry_after": n}`; the project itself is
+already gone, and the hourly cleanup removes its remaining issues after
+00:00 UTC.
 
 **Reads.** A batch of known issues reads the day's usage rows (one per
 project) and its issues by key: tens of rows. A batch that would create
