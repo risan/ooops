@@ -62,6 +62,14 @@ loadUser/<@https://app.test/assets/user.js:20:1
     expect(cleanFileName("index-BxK3a9Qz.js")).toBe("index.js");
     expect(cleanFileName("app.3f2a91c.js")).toBe("app.js");
   });
+
+  it("strips Vite hashes with no digit when they mix upper and lower case", () => {
+    expect(cleanFileName("index-BxKaQzPw.js")).toBe("index.js");
+    expect(cleanFileName("chunk-aBcDeFgH.mjs")).toBe("chunk.mjs");
+    expect(cleanFileName("use-settings.js")).toBe("use-settings.js");
+    expect(cleanFileName("use-SETTINGS.js")).toBe("use-SETTINGS.js");
+    expect(cleanFileName("my_component.js")).toBe("my_component.js");
+  });
 });
 
 describe("normalizeMessage", () => {

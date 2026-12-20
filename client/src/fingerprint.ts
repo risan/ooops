@@ -17,6 +17,10 @@ export function fnv1a64(text: string): string {
   return hash.toString(16).padStart(16, "0");
 }
 
+function looksLikeViteHash(token: string): boolean {
+  return /\d/.test(token) || (/[a-z]/.test(token) && /[A-Z]/.test(token));
+}
+
 // File name only: no path, query, hash, line or column, and no build hash
 // (app.3f2a91c.js, chunk-4f9e2a7b.js, Vite's index-BxQ3k9aZ.js), so a
 // redeploy does not split one issue into many.
@@ -25,11 +29,12 @@ export function cleanFileName(location: string): string {
   const withoutQuery = withoutPosition.replace(/[?#].*$/, "");
   const name = withoutQuery.split(/[/\\]/).pop() ?? "";
 
-  // A hash must hold a digit, so names like use-settings.js or
-  // vendor.cafebabe.js keep their suffix.
+  // A hex hash must hold a digit, so vendor.cafebabe.js keeps its name. Vite's
+  // 8-character base64url hashes often have no digit, so those count when
+  // they hold a digit or mix upper and lower case; use-settings.js stays.
   return name
     .replace(/[.-](?=[0-9a-f]*\d)[0-9a-f]{6,}(?=\.)/g, "")
-    .replace(/-(?=[A-Za-z0-9_-]{0,7}\d)[A-Za-z0-9_-]{8}(?=\.m?js$)/, "");
+    .replace(/-([A-Za-z0-9_-]{8})(?=\.m?js$)/, (match, token: string) => (looksLikeViteHash(token) ? "" : match));
 }
 
 function v8Frame(rest: string): Frame {
