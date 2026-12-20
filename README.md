@@ -76,6 +76,14 @@ What protects the account:
 | `STORAGE_SOFT_BYTES` | 400,000,000 | Counts-only, and no new issues. |
 | D1 "daily limit exceeded" errors | | `429` until 00:00 UTC. |
 
+The new-issue caps count with two counters: the day's new issues in the
+usage row and the project's `issue_count`. Two batches that arrive at the
+same moment with the same new fingerprint each count it, although only one
+issue is created. So both counters can only run high, and the caps can only
+err on the strict side: they never let more issues in than configured. The
+03:00 UTC cleanup recomputes `issue_count` from the issues table; the day's
+counter resets at 00:00 UTC.
+
 Every `429` has `Retry-After` (seconds until 00:00 UTC for the caps and the
 budget). The client stops sending until then and keeps counting in memory.
 Once a project is over its cap or the budget is used up, the Worker answers
