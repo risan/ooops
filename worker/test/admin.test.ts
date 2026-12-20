@@ -145,6 +145,20 @@ describe("projects", () => {
     expect(counts).toMatchObject({ projects: 1, issues: 1, issue_daily: 1 });
   });
 
+  it("never reuses the id of a deleted project", async () => {
+    const first = await admin("POST", "/api/admin/projects", { name: "web" });
+    await ingest(first.body.public_key, [item()]);
+    // Leave an issue behind, as a project delete that stopped between chunks would.
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(first.body.id).run();
+
+    const second = await admin("POST", "/api/admin/projects", { name: "api" });
+
+    expect(second.body.id).not.toBe(first.body.id);
+    const listed = await admin("GET", "/api/admin/projects");
+    expect(listed.body.projects[0]).toMatchObject({ name: "api", today_items: 0 });
+    expect((await admin("GET", `/api/admin/issues?project_id=${second.body.id}`)).body.total).toBe(0);
+  });
+
   it("records admin writes under project 0", async () => {
     const created = await admin("POST", "/api/admin/projects", { name: "web" });
     const afterCreate = await systemRowsWritten();

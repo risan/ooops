@@ -1,8 +1,11 @@
 -- Every index entry a write touches costs one more D1 "row written", so the
 -- schema keeps indexes to the keys the writes already need.
 
+-- AUTOINCREMENT so a deleted project's id is never given to a new one: its
+-- usage rows and any issues not yet swept must not move to another project.
+-- It costs one extra write per project created, which is rare.
 CREATE TABLE projects (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,
   public_key TEXT NOT NULL UNIQUE,
   daily_item_cap INTEGER NOT NULL DEFAULT 5000,
