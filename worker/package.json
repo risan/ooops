@@ -3,14 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "cf deploy --profile risan",
     "test": "vitest run && npm run check:dashboard",
     "typecheck": "tsc --noEmit",
     "check:dashboard": "node --check public/app.js && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"'\\'']style' public/"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.0",
+    "cf": "^1.2.0",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.176.0"

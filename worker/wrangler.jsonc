@@ -12,9 +12,9 @@
     {
       "binding": "DB",
       "database_name": "snag",
-      // Replace with the id printed by `wrangler d1 create snag`.
+      // Deploys use cloudflare.config.ts (cf CLI); this file is kept only for the local Vitest runtime.
       // Local `wrangler dev` and the tests do not need a real id.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "83d41b0a-81df-4dc3-9a48-f4e0ab11f88f",
       "migrations_dir": "migrations"
     }
   ],

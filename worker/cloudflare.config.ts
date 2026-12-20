@@ -1,0 +1,34 @@
+import { bindings, defineConfig, triggers } from "cf/config";
+
+export default defineConfig({
+	// Personal account, pinned so no command here can reach another account.
+	accountId: "173fc2c75513f9dd23fed5f1a2901cb7",
+	worker: {
+		name: "snag",
+		compatibilityDate: "2026-12-16",
+		entrypoint: "src/index.ts",
+		assets: {
+			runWorkerFirst: [
+				"/api/*",
+			],
+		},
+		triggers: [
+			triggers.scheduled({
+				schedule: "0 * * * *",
+			}),
+		],
+		env: {
+			DAILY_WRITE_BUDGET: bindings.text("50000"),
+			STORAGE_SOFT_BYTES: bindings.text("400000000"),
+			RETENTION_DAYS: bindings.text("30"),
+			ISSUE_RETENTION_DAYS: bindings.text("90"),
+			CLEANUP_MAX_ROWS: bindings.text("5000"),
+			ADMIN_PASSWORD: bindings.secret(),
+			DB: bindings.d1({
+				name: "snag",
+				id: "83d41b0a-81df-4dc3-9a48-f4e0ab11f88f",
+			}),
+			ASSETS: bindings.assets(),
+		},
+	},
+});

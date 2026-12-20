@@ -159,25 +159,28 @@ deleted by the cron.
 
 ## Deploy
 
-You need a Cloudflare account (the Free plan is enough) and Node 18+.
+Deploys use the `cf` CLI with `worker/cloudflare.config.ts` (the account is
+pinned there). `worker/wrangler.jsonc` stays only for the local Vitest
+runtime. Run these in `worker/`, with the `risan` auth profile:
 
 ```sh
 npm ci
 cd worker
-npx wrangler login
 
-# 1. Create the database and put the printed database_id into wrangler.jsonc
-npx wrangler d1 create snag
+# 1. Create the database and put its id into cloudflare.config.ts and wrangler.jsonc
+cf d1 create --name snag --profile risan
 
 # 2. Apply the schema
-npx wrangler d1 migrations apply snag --remote
+cf d1 migrations apply <database id> --profile risan
 
-# 3. Set the admin password (at least 16 characters; use a long random one)
-npx wrangler secret put ADMIN_PASSWORD
+# 3. Put the admin password (long and random) in a private JSON file,
+#    e.g. ~/.config/snag/secrets.json: {"ADMIN_PASSWORD": "..."} with chmod 600
 
-# 4. Deploy
-npx wrangler deploy
+# 4. Deploy (also uploads the secret)
+cf deploy --profile risan --secrets-file ~/.config/snag/secrets.json
 ```
+
+Live instance: https://snag.risan.workers.dev
 
 Open the Worker's URL, log in, and create a project. The dashboard shows the
 client setup snippet with the endpoint and the project's public key.
