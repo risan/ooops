@@ -1,5 +1,5 @@
 import { handleAdmin } from "./admin";
-import { handleLogin, handleLogout } from "./auth";
+import { authMode, handleLogin, handleLogout } from "./auth";
 import { runCleanup } from "./cleanup";
 import { clock, isDailyLimitError, nextMidnight, secondsUntil } from "./budget";
 import { json } from "./http";
@@ -21,12 +21,20 @@ export default {
       return handleIngest(request, env);
     }
 
+    if (url.pathname === "/api/auth") {
+      if (request.method !== "GET") {
+        return json({ error: "method not allowed" }, 405);
+      }
+
+      return json({ mode: authMode(request, env) });
+    }
+
     if (url.pathname === "/api/login") {
       return handleLogin(request, env);
     }
 
     if (url.pathname === "/api/logout") {
-      return handleLogout(request);
+      return handleLogout(request, env);
     }
 
     if (url.pathname.startsWith("/api/admin/")) {

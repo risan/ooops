@@ -1,22 +1,24 @@
-// End-to-end smoke test against a running `cf dev` or live instance.
-//
-//   SNAG_URL           default http://localhost:8787
-//   SNAG_PASSWORD      the ADMIN_PASSWORD (or use SNAG_PASSWORD_FILE)
-//   SNAG_PASSWORD_FILE path to a file containing ADMIN_PASSWORD
-//
-// It logs in, creates a project, sends an error with the built client
-// (npm run build -w client), and reads the issue back through the admin API.
+// Loopback URLs run a mutating password-mode end-to-end test.
+// Public URLs run credential-free Access checks and never follow redirects.
+// SNAG_URL defaults to http://localhost:8787. Only local mode reads
+// SNAG_PASSWORD or SNAG_PASSWORD_FILE. Build the client for local mode.
 import { readFileSync } from "node:fs";
-import { Client } from "../client/dist/index.js";
 
-const base = (process.env.SNAG_URL ?? "http://localhost:8787").replace(/\/$/, "");
-const password =
-  process.env.SNAG_PASSWORD ||
-  (process.env.SNAG_PASSWORD_FILE ? readFileSync(process.env.SNAG_PASSWORD_FILE, "utf8").trim() : "");
+const target = new URL(process.env.SNAG_URL ?? "http://localhost:8787");
+const local = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
 
-if (!password) {
-  console.error("Set SNAG_PASSWORD or SNAG_PASSWORD_FILE to the ADMIN_PASSWORD");
-  process.exit(2);
+if (target.username || target.password || target.search || target.hash || target.pathname !== "/") {
+  throw new Error("SNAG_URL must be an origin without credentials, path, query, or fragment");
+}
+
+if (!local && target.protocol !== "https:") {
+  throw new Error("Public smoke checks require HTTPS");
+}
+
+const base = target.origin;
+
+async function request(path, options = {}) {
+  return fetch(`${base}${path}`, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
 }
 
 // The Worker checks Origin on login and admin writes; a browser sends it,
@@ -34,11 +36,11 @@ async function admin(method, path, body) {
     headers["Content-Type"] = "application/json";
   }
 
-  const response = await fetch(`${base}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await response.json().catch(() => null);
 
   if (!response.ok) {
-    throw new Error(`${method} ${path} -> ${response.status} ${JSON.stringify(data)}`);
+    throw new Error(`${method} ${path} -> ${response.status}`);
   }
 
   return { response, data };
@@ -52,8 +54,57 @@ function check(condition, message) {
   console.log(`ok - ${message}`);
 }
 
-async function main() {
-  const page = await fetch(`${base}/`);
+async function publicSmoke() {
+  for (const path of ["/", "/app.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child"]) {
+    const response = await request(path);
+    const location = response.headers.get("Location");
+    const challenge = location ? new URL(location, base) : null;
+    check(
+      response.status === 302 && challenge?.protocol === "https:" &&
+        challenge.hostname === "risan.cloudflareaccess.com" &&
+        challenge.pathname.startsWith("/cdn-cgi/access/login/"),
+      `${path} requires Cloudflare Access`,
+    );
+  }
+
+  const health = await request("/api/health");
+  const healthData = await health.json().catch(() => null);
+  check(health.status === 200 && healthData?.ok === true, "health is public");
+
+  const healthOptions = await request("/api/health", { method: "OPTIONS" });
+  check(healthOptions.ok, "health OPTIONS bypasses Access");
+
+  const preflight = await request("/api/ingest", {
+    method: "OPTIONS",
+    headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
+  });
+  check(preflight.status === 204 && preflight.headers.get("Access-Control-Allow-Origin") === "*", "ingest preflight is public with CORS");
+
+  const ingest = await request("/api/ingest", {
+    method: "POST",
+    headers: { "Content-Type": "text/plain", Origin: "https://example.com" },
+    body: "{}",
+  });
+  const ingestData = await ingest.json().catch(() => null);
+  check(ingest.status === 401 && ingestData?.error === "unknown key", "no-key ingest reaches Worker and is rejected");
+  check(ingest.headers.get("Access-Control-Allow-Origin") === "*", "ingest rejection has CORS");
+  console.log("public Access smoke test passed (no credentials or project writes)");
+}
+
+async function localSmoke() {
+  const password = process.env.SNAG_PASSWORD ||
+    (process.env.SNAG_PASSWORD_FILE ? readFileSync(process.env.SNAG_PASSWORD_FILE, "utf8").trim() : "");
+
+  if (!password) {
+    throw new Error("Set SNAG_PASSWORD or SNAG_PASSWORD_FILE for local password mode");
+  }
+
+  const { Client } = await import("../client/dist/index.js");
+  const auth = await request("/api/auth");
+  const authData = await auth.json();
+  check(auth.ok && authData.mode === "password", "local Worker uses password mode");
+
+  const page = await request("/");
   const csp = page.headers.get("Content-Security-Policy") ?? "";
   check(page.status === 200 && (page.headers.get("Content-Type") ?? "").includes("text/html"), "dashboard is served");
   check(csp.includes("default-src 'self'") && csp.includes("frame-ancestors 'none'"), "dashboard has the CSP header");
@@ -110,7 +161,7 @@ async function main() {
   console.log("smoke test passed");
 }
 
-main().catch((error) => {
+(local ? localSmoke() : publicSmoke()).catch((error) => {
   console.error(error.message);
   process.exit(1);
 });

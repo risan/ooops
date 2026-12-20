@@ -14,6 +14,9 @@ export default defineConfig({
           bindings: {
             TEST_MIGRATIONS: migrations,
             ADMIN_PASSWORD: "test-password-0123456789",
+            AUTH_MODE: "password",
+            ACCESS_TEAM_DOMAIN: "",
+            ACCESS_AUD: "",
           },
         },
       };

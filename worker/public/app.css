@@ -162,3 +162,5 @@ body.is-login { background: #fdfcfe; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+.auth-retry-note { margin-top: 20px; font-size: 12px; line-height: 1.6; }

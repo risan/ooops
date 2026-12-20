@@ -1,3 +1,4 @@
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { clock } from "./budget";
 import { json, readLimitedBody } from "./http";
 
@@ -9,7 +10,74 @@ const MAC_BYTES = 32;
 const MAX_LOGIN_BODY_BYTES = 1024;
 const encoder = new TextEncoder();
 
-function passwordConfigured(env: Env): boolean {
+let accessKeys: { issuer: string; keys: ReturnType<typeof createRemoteJWKSet> } | undefined;
+
+export function authMode(request: Request, env: Env): "access" | "password" {
+  const hostname = new URL(request.url).hostname;
+  const local = hostname === "localhost" || hostname === "[::1]" || /^127(?:\.\d{1,3}){3}$/.test(hostname);
+
+  if (env.AUTH_MODE === "password" && local) {
+    return "password";
+  }
+
+  return "access";
+}
+
+async function hasAccessIdentity(request: Request, env: Env): Promise<boolean> {
+  if (env.AUTH_MODE !== undefined && env.AUTH_MODE !== "access") {
+    return false;
+  }
+
+  if (
+    typeof env.ACCESS_TEAM_DOMAIN !== "string" ||
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/.test(env.ACCESS_TEAM_DOMAIN) ||
+    typeof env.ACCESS_AUD !== "string" ||
+    env.ACCESS_AUD.length === 0 ||
+    env.ACCESS_AUD.trim() !== env.ACCESS_AUD
+  ) {
+    return false;
+  }
+
+  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+
+  if (!assertion) {
+    return false;
+  }
+
+  try {
+    const issuer = `https://${env.ACCESS_TEAM_DOMAIN}`;
+
+    if (!accessKeys || accessKeys.issuer !== issuer) {
+      accessKeys = { issuer, keys: createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`)) };
+    }
+
+    const { payload } = await jwtVerify(assertion, accessKeys.keys, {
+      algorithms: ["RS256"],
+      issuer,
+      audience: env.ACCESS_AUD,
+      requiredClaims: ["exp", "iat", "sub", "email", "type"],
+      currentDate: new Date(clock.now()),
+    });
+
+    return (
+      payload.type === "app" &&
+      typeof payload.sub === "string" &&
+      payload.sub.trim().length > 0 &&
+      typeof payload.email === "string" &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(payload.email) &&
+      typeof payload.iat === "number" &&
+      Number.isFinite(payload.iat) &&
+      payload.iat <= Math.floor(clock.now() / 1000) &&
+      typeof payload.exp === "number" &&
+      Number.isFinite(payload.exp) &&
+      payload.exp > payload.iat
+    );
+  } catch {
+    return false;
+  }
+}
+
+function passwordConfigured(env: Env): env is Env & { ADMIN_PASSWORD: string } {
   return typeof env.ADMIN_PASSWORD === "string" && env.ADMIN_PASSWORD.length >= MIN_PASSWORD_LENGTH;
 }
 
@@ -70,6 +138,10 @@ export function sameOrigin(request: Request): boolean {
 }
 
 export async function hasSession(request: Request, env: Env): Promise<boolean> {
+  if (authMode(request, env) !== "password") {
+    return hasAccessIdentity(request, env);
+  }
+
   if (!passwordConfigured(env)) {
     return false;
   }
@@ -113,6 +185,10 @@ async function passwordMatches(given: string, expected: string): Promise<boolean
 }
 
 export async function handleLogin(request: Request, env: Env): Promise<Response> {
+  if (authMode(request, env) !== "password") {
+    return json({ error: "not found" }, 404);
+  }
+
   if (request.method !== "POST") {
     return json({ error: "method not allowed" }, 405);
   }
@@ -162,9 +238,17 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
   return response;
 }
 
-export function handleLogout(request: Request): Response {
+export function handleLogout(request: Request, env: Env): Response {
+  if (authMode(request, env) !== "password") {
+    return json({ error: "not found" }, 404);
+  }
+
   if (request.method !== "POST") {
     return json({ error: "method not allowed" }, 405);
+  }
+
+  if (!sameOrigin(request)) {
+    return json({ error: "forbidden" }, 403);
   }
 
   const response = json({ ok: true });

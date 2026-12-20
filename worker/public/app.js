@@ -7,6 +7,8 @@ const app = document.getElementById("app");
 const nav = document.getElementById("nav");
 const SVG_NS = "http://www.w3.org/2000/svg";
 const PAGE_SIZE = 50;
+let authMode = null;
+let authProblem = null;
 
 function h(tag, props, ...children) {
   const el = document.createElement(tag);
@@ -41,6 +43,10 @@ function svg(tag, attrs) {
 }
 
 function show(...children) {
+  if (authProblem) {
+    return;
+  }
+
   app.replaceChildren(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
 }
 
@@ -118,20 +124,82 @@ class ApiError extends Error {
   }
 }
 
+function accessProblem(kind) {
+  authProblem = kind;
+  routeVersion += 1;
+  renderNav("login");
+  const denied = kind === "denied";
+  const offline = kind === "offline";
+  const unavailable = kind === "unavailable";
+  document.title = "Reconnect · Snag";
+  const panel = h("div", { className: "login-form" },
+    h("div", { className: "login-welcome-icon" }, icon(denied ? "lock" : "issues")),
+    h("h2", {}, denied ? "Access denied" : offline ? "Connection lost" : unavailable ? "Temporarily unavailable" : "Let's reconnect"),
+    h("p", { className: "sub", role: "alert" }, denied
+      ? "Your account doesn't have access to this workspace. Check your Cloudflare Access account or ask the workspace owner."
+      : offline ? "Snag couldn't reach the server. Check your connection, then try again."
+        : unavailable ? "Snag couldn't load your workspace. Please try again in a moment."
+          : "Your Cloudflare Access session may have ended. Continue to securely sign in again."),
+    h("button", { type: "button", className: "primary login-submit", onclick: () => location.reload() }, denied || offline || unavailable ? "Try again" : "Continue to Snag", icon("arrow-right")),
+    h("p", { className: "sub auth-retry-note" }, "Your place is saved. Any unfinished action has not been confirmed; check its result after reconnecting."));
+  app.replaceChildren(loginLayout(panel));
+}
+
 async function api(method, path, body) {
-  const init = { method, credentials: "same-origin", headers: {} };
+  if (authProblem) {
+    throw new ApiError(0, "Reconnect before trying again.");
+  }
+
+  // Access redirects must be handled by a top-level navigation, never by
+  // forwarding a mutation body to the identity provider.
+  const init = { method, credentials: "same-origin", redirect: "manual", headers: {} };
 
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
   }
 
-  const response = await fetch(path, init);
-  const data = await response.json().catch(() => ({}));
+  let response;
+
+  try {
+    response = await fetch(path, init);
+  } catch {
+    if (authMode !== "password") {
+      accessProblem("offline");
+    }
+
+    throw new ApiError(0, "Couldn't reach Snag. Check your connection and try again.");
+  }
+
+  if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+    accessProblem("expired");
+    throw new ApiError(401, "Please reconnect to Snag.");
+  }
+
+  if ((response.status === 401 || response.status === 403) && authMode !== "password") {
+    accessProblem(response.status === 403 ? "denied" : "expired");
+    throw new ApiError(response.status, "Please reconnect to Snag.");
+  }
 
   if (response.status === 401 && path !== "/api/login") {
     location.hash = "#/login";
     throw new ApiError(401, "Please log in.");
+  }
+
+  let data;
+
+  try {
+    if (!response.headers.get("Content-Type")?.includes("application/json")) {
+      throw new Error("Unexpected response");
+    }
+
+    data = await response.json();
+  } catch {
+    if (authMode !== "password") {
+      accessProblem(response.status === 403 ? "denied" : "unavailable");
+    }
+
+    throw new ApiError(response.status || 0, "Snag returned an unexpected response. Please try again.");
   }
 
   if (!response.ok) {
@@ -175,8 +243,20 @@ function renderNav(active) {
 }
 
 async function logOut() {
-  await fetch("/api/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
-  location.hash = "#/login";
+  if (authMode === "access") {
+    if (confirm("Log out of Cloudflare Access? This logs you out across connected Access apps, including Snag.")) {
+      location.assign("/cdn-cgi/access/logout");
+    }
+
+    return;
+  }
+
+  try {
+    await api("POST", "/api/logout");
+    location.hash = "#/login";
+  } catch (error) {
+    show(errorBox(error));
+  }
 }
 
 // Login
@@ -213,7 +293,7 @@ function loginPage() {
         await api("POST", "/api/login", { password: password.value });
         location.hash = "#/issues";
       } catch (error) {
-        message.textContent = error.status === 503 ? "ADMIN_PASSWORD is not configured (at least 16 characters)." : "Wrong password. Please try again.";
+        message.textContent = error.status === 503 ? "ADMIN_PASSWORD is not configured (at least 16 characters)." : error.status === 401 ? "Wrong password. Please try again." : error.message;
         password.setAttribute("aria-invalid", "true");
       } finally {
         submit.disabled = false;
@@ -228,17 +308,21 @@ function loginPage() {
   h("div", { className: "password-field" }, password, reveal),
   message,
   submit);
-  const brand = h("a", { className: "brand", href: "#/login" }, h("img", { src: "/mark.svg", width: 32, height: 32, alt: "" }), h("span", {}, "snag", h("span", { className: "brand-dot" }, ".")));
+  show(loginLayout(form));
+  password.focus();
+}
+
+function loginLayout(panel) {
+  const brand = h("a", { className: "brand", href: "#/issues" }, h("img", { src: "/mark.svg", width: 32, height: 32, alt: "" }), h("span", {}, "snag", h("span", { className: "brand-dot" }, ".")));
   brand.setAttribute("aria-label", "Snag home");
-  show(h("div", { className: "login-layout" },
+  return h("div", { className: "login-layout" },
     h("section", { className: "login-story" },
       brand,
       h("div", { className: "login-copy" },
         h("div", { className: "eyebrow" }, h("span", { className: "eyebrow-dot" }), "ERROR MONITORING"),
         h("h1", {}, "Small errors.", h("br"), h("span", {}, "The full picture."))),
       h("img", { className: "login-landscape", src: "/landscape.svg", alt: "", draggable: false })),
-    h("section", { className: "login-panel" }, form)));
-  password.focus();
+    h("section", { className: "login-panel" }, panel));
 }
 
 // Issues
@@ -1002,6 +1086,20 @@ async function usagePage() {
 let routeVersion = 0;
 
 async function route() {
+  if (authProblem) {
+    return;
+  }
+
+  if (!authMode) {
+    return;
+  }
+
+  if (authMode === "access" && location.hash === "#/login") {
+    location.replace("#/issues");
+
+    return;
+  }
+
   const pageVersion = ++routeVersion;
   const hash = location.hash || "#/issues";
   const issueMatch = /^#\/issue\/(\d+)$/.exec(hash);
@@ -1035,5 +1133,25 @@ async function route() {
   }
 }
 
+async function boot() {
+  renderNav("login");
+  show(loginLayout(h("div", { className: "login-form", role: "status" }, h("h2", {}, "Opening your workspace…"))));
+
+  try {
+    const auth = await api("GET", "/api/auth");
+
+    if (auth.mode !== "access" && auth.mode !== "password") {
+      throw new Error("Unexpected authentication mode");
+    }
+
+    authMode = auth.mode;
+    await route();
+  } catch {
+    if (!authProblem) {
+      accessProblem("unavailable");
+    }
+  }
+}
+
 window.addEventListener("hashchange", route);
-route();
+boot();

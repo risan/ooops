@@ -159,36 +159,65 @@ deleted by the cron.
 
 ## Deploy
 
-Deploys use the `cf` CLI and local tests use Vitest with
-`worker/cloudflare.config.ts` (the account is pinned there). Run these in
-`worker/`, with the `risan` auth profile:
+Production authentication uses Cloudflare Access on the whole hostname,
+with only the two public route overrides described below. The one-time
+migration runbook also supports installations moving from password auth.
+The target URL is https://snag.risanb.com; `workers.dev` and preview URLs stay
+disabled. Use only the `cf` CLI with `--profile risan` for Cloudflare commands.
+The account is pinned in `worker/cloudflare.config.ts`.
 
-```sh
-npm ci
-cd worker
+### One-time Access migration runbook
 
-# 1. Create the database and put its id into cloudflare.config.ts
-cf d1 create --name snag --profile risan
+1. Save the current deployed Worker version and Access configuration for
+   rollback. Keep the existing password secret in private storage until the
+   migration is verified; never print it.
+2. Create or verify the self-hosted Access application, initially scoped to
+   `snag.risanb.com/__snag_access_setup` for preparation. Enable One-time PIN
+   and allow only the owner's explicit email address. Read back the app and
+   policy configuration: the allowed email list must contain exactly that
+   one address, with no email-domain, Everyone or service-token grant.
+3. On the protected app's public hostname destination, configure exactly
+   two public path overrides: `behavior: "public"` with
+   `path_pattern: "/api/health"` and `path_pattern: "/api/ingest"`.
+   Include all methods, including `OPTIONS`. Do not create a Bypass app,
+   wildcard API exemption or asset exemption. Verify trailing-slash,
+   child and sibling paths still require Access.
+4. Verify `ACCESS_AUD` in `worker/cloudflare.config.ts` matches the staged
+   protected app (the AUD is pinned), with `AUTH_MODE=access` and
+   `ACCESS_TEAM_DOMAIN=risan.cloudflareaccess.com` (hostname only).
+   The AUD belongs to the protected application, not another application.
+5. Install dependencies with `npm ci`, then run `npm test`,
+   `npm run typecheck`, and `cd worker && cf deploy --dry-run --profile risan`.
+   Widen the staged protected app from `/__snag_access_setup` to the
+   **entire** `snag.risanb.com` hostname before deploying the new Worker with
+   `cf deploy --profile risan`. This auth change needs no D1 migration.
+6. From the repo root, run the credential-free check:
+   `SNAG_URL=https://snag.risanb.com node scripts/smoke.mjs`.
+   Sign in separately in a browser using the owner's email and PIN, verify
+   the dashboard and admin API, then confirm another email is denied.
+   Check an actual application's ingest and browser preflight still work.
+7. Retain the deployed version, protected app AUD, policy readback and
+   verification results with the rollout record. `HANDOFF.md` is a dated
+   pre-cutover snapshot; it need not be rewritten as part of rollout.
+   Retire the deployed legacy password secret only after successful
+   verification, using approved secret tooling.
 
-# 2. Apply the schema
-cf d1 migrations apply <database id> --profile risan
+If verification fails, keep the hostname-wide Access gate enabled. Restore
+the saved Access policy or correct the exact public paths first. If needed,
+roll back to the recorded previous Worker version with its password secret;
+verify owner login and public ingest again. Never restore availability by
+adding a broad Bypass policy. A rollback to the password Worker still needs
+its original password; Access PINs do not replace that legacy login.
 
-# 3. Put the admin password (long and random) in a private JSON file,
-#    e.g. ~/.config/snag/secrets.json: {"ADMIN_PASSWORD": "..."} with chmod 600
+For a fresh installation, create the D1 database with
+`cf d1 create --name snag --profile risan`, put its ID in
+`worker/cloudflare.config.ts`, and apply `0001_init.sql` using
+`cf d1 migrations apply <database id> --profile risan` before deployment.
 
-# 4. Deploy (also uploads the secret)
-cf deploy --profile risan --secrets-file ~/.config/snag/secrets.json
-```
-
-Live instance: https://snag.risanb.com (custom domain; setting `domains` turns off the workers.dev URL)
-
-Open the Worker's URL, log in, and create a project. The dashboard shows the
-client setup snippet with the endpoint and the project's public key.
-
-Settings live in `worker/cloudflare.config.ts` under `worker.env`:
+Runtime limits live in `worker/cloudflare.config.ts` under `worker.env`:
 `DAILY_WRITE_BUDGET`, `STORAGE_SOFT_BYTES`, `RETENTION_DAYS`,
 `ISSUE_RETENTION_DAYS`, `CLEANUP_MAX_ROWS`. Per-project caps are set in the
-dashboard.
+dashboard. The dashboard provides each project's public key and client setup.
 
 ## Client
 
@@ -262,19 +291,25 @@ code can change when you release; source maps are out of scope for v1.
   `textContent` and DOM properties), and a strict `Content-Security-Policy`
   (`script-src 'self'`, no inline script or style) is set through
   `worker/public/_headers`.
-- **One admin password** (`ADMIN_PASSWORD`, at least 16 characters, or login
-  fails with "not configured"). Use a long random one, for example
-  `openssl rand -base64 32`. Failed logins wait 250 ms.
-- **Sessions are stateless**: an HMAC-signed, `HttpOnly; Secure;
-  SameSite=Strict` cookie valid for 30 days. A stolen cookie works until it
-  expires or you change the password; changing the password ends every
-  session.
-- Admin writes and login also require the `Origin` header to be the Worker's
-  own origin.
-- Optional, free: a Cloudflare WAF rate-limiting rule on `/api/login`, and
-  Cloudflare Access in front of the dashboard (`/`, `/api/login` and
-  `/api/admin/*`). Do not put Access in front of `/api/ingest`, or your apps
-  cannot send.
+- **Cloudflare Access protects the whole hostname.** Only exact health and
+  ingest paths have public overrides, including `OPTIONS`. Trailing-slash
+  and child paths remain protected. The owner
+  signs in using an email One-time PIN; the Access policy allows only that
+  explicit email.
+- **The Worker also verifies identity.** It validates
+  `Cf-Access-Jwt-Assertion` with `jose`, RS256 only, the pinned
+  `https://risan.cloudflareaccess.com` issuer and that team's JWKS, the
+  protected app's AUD, token lifetime, and a human email identity with
+  `type=app`. Merely forwarding an email header or a service token cannot
+  grant admin access. Missing or invalid Access configuration fails closed.
+- Admin writes require the site's own `Origin`. Authentication and Origin
+  checks apply before admin data is read or changed.
+- **Password auth is local only.** It requires explicit `AUTH_MODE=password`
+  and a loopback hostname (`localhost`, `127.0.0.1`, or `::1`). Its
+  `ADMIN_PASSWORD` must have at least 16 characters. Local sessions use an
+  HMAC-signed `HttpOnly; Secure; SameSite=Strict` cookie; changing the
+  password ends local sessions. Access mode does not use this cookie or
+  expose the legacy password login/logout endpoints.
 
 ## Local development and the smoke test
 
@@ -285,21 +320,40 @@ npm run typecheck
 
 npm run build -w client
 cd worker
-cp .dev.vars.example .dev.vars          # set ADMIN_PASSWORD (16+ characters)
-npx cf d1 migrations apply <database id> --local
-npm run dev                             # cf dev -> http://localhost:8787
+cp .dev.vars.example .dev.vars          # AUTH_MODE=password; set ADMIN_PASSWORD (16+ chars)
+npx cf d1 migrations apply <database id> --local --profile risan
+npm run dev                             # cf dev, risan profile -> http://localhost:8787
 
 # in another terminal, from the repo root:
-SNAG_URL=http://localhost:8787 SNAG_PASSWORD='<your .dev.vars password>' node scripts/smoke.mjs
+SNAG_URL=http://localhost:8787 SNAG_PASSWORD_FILE=/path/to/local-password node scripts/smoke.mjs
 ```
 
-You can also pass `SNAG_PASSWORD_FILE=/path/to/password` instead of
-`SNAG_PASSWORD` (for example, when testing against the live URL).
+Use `http://localhost:8787` for both the browser and smoke script. The dev
+command pins the local upstream hostname and HTTP scheme so the Worker's
+Origin check sees the same origin; using `127.0.0.1` instead causes an Origin
+mismatch. If changing the port, update the local upstream to match.
+`.dev.vars` must override `AUTH_MODE=password` for this local session.
 
-The smoke script checks the dashboard's security headers, logs in, creates a
-project, sends an error and a message with the built client, reads them back
-through the admin API (grouping, count, sample, daily count, usage), and
-deletes the project. Stop `cf dev` with Ctrl+C when done.
+Use a private password file with `SNAG_PASSWORD_FILE=/path/to/password`
+instead of putting a password in shell history. Never print its contents.
+The local smoke script checks password mode and security headers, logs in,
+creates a project, sends events with the built client, checks grouping,
+samples, counts and usage, then deletes the project. Stop `cf dev` with
+Ctrl+C when done.
+
+For the public instance, run:
+
+```sh
+SNAG_URL=https://snag.risanb.com node scripts/smoke.mjs
+```
+
+Every non-loopback URL uses a separate credential-free mode: it never reads
+password variables/files, never follows redirects, and makes no authenticated
+admin or valid-key ingest mutations. It checks Access login redirects for
+the dashboard, assets, auth and admin API, and verifies trailing-slash and child paths still require Access;
+then checks public health, health `OPTIONS`, ingest preflight, and rejection
+of a no-key ingest request. This public check requires the Access deployment described above. It does not verify the allowed email policy or a signed-in
+browser session; those require the manual rollout checks above.
 
 ## API
 
@@ -319,10 +373,17 @@ POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
 50 items, `fp` not 8 to 64 hex characters, bad `level`, `count` not an
 integer from 1 to 1,000,000), `429` caps or budget, with `Retry-After`.
 
-Admin (session cookie; writes need a same-origin `Origin`):
+Auth mode (behind Access in production):
 
 ```
-POST   /api/login {password}            POST /api/logout
+GET /api/auth                         -> {"mode":"access"} or {"mode":"password"} locally
+```
+
+Admin (verified Access JWT in production; local session cookie in password
+mode; writes need a same-origin `Origin`):
+
+```
+POST   /api/login {password}            POST /api/logout   (local password mode only)
 GET    /api/admin/me
 GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
 PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}

@@ -24,7 +24,9 @@ export default defineConfig({
 			RETENTION_DAYS: bindings.text("30"),
 			ISSUE_RETENTION_DAYS: bindings.text("90"),
 			CLEANUP_MAX_ROWS: bindings.text("5000"),
-			ADMIN_PASSWORD: bindings.secret(),
+			AUTH_MODE: bindings.text("access"),
+			ACCESS_TEAM_DOMAIN: bindings.text("risan.cloudflareaccess.com"),
+			ACCESS_AUD: bindings.text("562c3c0ca44d1e06cbe695c3a456665b0c76fdee8ffe61b749c079cb402a1f7f"),
 			DB: bindings.d1({
 				name: "snag",
 				id: "83d41b0a-81df-4dc3-9a48-f4e0ab11f88f",

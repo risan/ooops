@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cf dev",
+    "dev": "cf dev --profile risan -- --local-upstream localhost:8787 --upstream-protocol http",
     "deploy": "cf deploy --profile risan",
     "test": "vitest run && npm run check:dashboard",
     "typecheck": "tsc --noEmit",
@@ -15,5 +15,8 @@
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "jose": "^6.3.1"
   }
 }

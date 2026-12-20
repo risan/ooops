@@ -9,7 +9,9 @@ interface __BaseEnv_Env {
 	RETENTION_DAYS: string;
 	ISSUE_RETENTION_DAYS: string;
 	CLEANUP_MAX_ROWS: string;
-	ADMIN_PASSWORD: string;
+	AUTH_MODE: string;
+	ACCESS_TEAM_DOMAIN: string;
+	ACCESS_AUD: string;
 }
 declare namespace Cloudflare {
 	interface GlobalProps {
@@ -22,7 +24,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "DAILY_WRITE_BUDGET" | "STORAGE_SOFT_BYTES" | "RETENTION_DAYS" | "ISSUE_RETENTION_DAYS" | "CLEANUP_MAX_ROWS" | "ADMIN_PASSWORD">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "DAILY_WRITE_BUDGET" | "STORAGE_SOFT_BYTES" | "RETENTION_DAYS" | "ISSUE_RETENTION_DAYS" | "CLEANUP_MAX_ROWS" | "AUTH_MODE" | "ACCESS_TEAM_DOMAIN" | "ACCESS_AUD">> {}
 }
 declare module "*.txt" {
 	const value: string;

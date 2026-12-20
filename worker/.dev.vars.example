@@ -1,1 +1,5 @@
-ADMIN_PASSWORD=change-me-to-a-long-random-password
+# Local cf dev only; password mode is refused on non-loopback hostnames.
+AUTH_MODE=password
+ADMIN_PASSWORD=replace-with-a-local-password-at-least-16-characters
+# Production uses AUTH_MODE=access in cloudflare.config.ts with the protected
+# application's ACCESS_AUD and ACCESS_TEAM_DOMAIN=risan.cloudflareaccess.com.
