@@ -236,6 +236,7 @@ function renderNav(active) {
   nav.replaceChildren(
     link("#/issues", "Issues", "issues"),
     link("#/projects", "Projects", "projects"),
+    link("#/analytics", "Analytics", "activity"),
     link("#/usage", "Usage", "usage"),
     h("span", { className: "spacer" }),
     logout,
@@ -698,7 +699,7 @@ async function issuePage(id) {
     previous.disabled = sampleIndex === 0;
     next.disabled = sampleIndex >= samples.length - 1;
     sampleCount.textContent = samples.length ? `${sampleIndex + 1} of ${samples.length}` : "0 samples";
-    sampleView.replaceChildren(samples.length ? sampleCard(samples[sampleIndex]) : h("div", { className: "card detail-empty" }, icon("activity"), h("h3", {}, "No event samples yet"), h("p", { className: "sub" }, "Counts are recorded, but no sample is stored for this issue.")));
+    sampleView.replaceChildren(samples.length ? sampleCard(samples[sampleIndex], issue.project_id) : h("div", { className: "card detail-empty" }, icon("activity"), h("h3", {}, "No event samples yet"), h("p", { className: "sub" }, "Counts are recorded, but no sample is stored for this issue.")));
   }
 
   renderSample(0);
@@ -758,16 +759,18 @@ function dailyChart(daily, today) {
   );
 }
 
-function sampleCard(sample) {
+function sampleCard(sample, projectId) {
   const data = sample.data || {};
   const rest = { ...data };
   delete rest.stack;
   const stack = data.stack ? String(data.stack) : "";
   const stackBody = h("div", { className: "detail-stack-lines", tabIndex: 0, ariaLabel: "Stack trace" });
+  const mapContainer = h("div", {});
+  let displayedStack = stack;
   const copyMessage = h("span", { className: "detail-copy-status", role: "status" });
   const copy = h("button", { type: "button", className: "detail-code-button", disabled: !stack, onclick: async () => {
     try {
-      await navigator.clipboard.writeText(stack);
+      await navigator.clipboard.writeText(displayedStack);
       copyMessage.textContent = "Copied";
     } catch {
       copyMessage.textContent = "Select the trace to copy";
@@ -778,14 +781,25 @@ function sampleCard(sample) {
     wrap.setAttribute("aria-pressed", String(wrapped));
   } }, "Wrap lines");
 
-  if (stack) {
-    stack.split("\n").forEach((line, index) => {
-      const number = h("span", { className: "detail-line-number" }, index + 1);
-      number.setAttribute("aria-hidden", "true");
-      stackBody.append(h("div", { className: index === 0 ? "detail-stack-line detail-stack-first" : "detail-stack-line" }, number, h("code", {}, line || " ")));
-    });
-  } else {
-    stackBody.append(h("p", { className: "detail-stack-empty" }, "No stack trace was included in this event."));
+  function renderStack(value) {
+    displayedStack = value;
+    stackBody.replaceChildren();
+
+    if (value) {
+      value.split("\n").forEach((line, index) => {
+        const number = h("span", { className: "detail-line-number" }, index + 1);
+        number.setAttribute("aria-hidden", "true");
+        stackBody.append(h("div", { className: index === 0 ? "detail-stack-line detail-stack-first" : "detail-stack-line" }, number, h("code", {}, line || " ")));
+      });
+    } else {
+      stackBody.append(h("p", { className: "detail-stack-empty" }, "No stack trace was included in this event."));
+    }
+  }
+
+  renderStack(stack);
+
+  if (stack && typeof SnagSourceMaps !== "undefined") {
+    SnagSourceMaps.attach({ projectId, release: sample.release, stack, container: mapContainer, onChange: renderStack });
   }
 
   return h("div", { className: "detail-sample" },
@@ -797,6 +811,7 @@ function sampleCard(sample) {
     h("div", { className: "detail-stack" },
       h("div", { className: "detail-stack-head" }, h("div", { className: "detail-code-title" }, h("span", { className: "detail-code-mark" }, "</>"), "Stack trace", stack ? h("span", { className: "detail-line-count" }, `${stack.split("\n").length} lines`) : null), h("div", { className: "detail-code-actions" }, copyMessage, wrap, copy)),
       stackBody,
+      mapContainer,
     ),
     h("div", { className: "card detail-context" }, h("div", { className: "detail-section-head" }, h("h3", {}, "Event context"), null),
       Object.keys(rest).length ? h("dl", { className: "detail-context-list" }, Object.entries(rest).map(([key, value]) => h("div", {}, h("dt", {}, key), h("dd", {}, typeof value === "string" ? value : h("pre", {}, JSON.stringify(value, null, 2)))))) : h("p", { className: "sub" }, "No additional context was included."),
@@ -1117,6 +1132,10 @@ async function route() {
       document.title = "Projects · Snag";
       renderNav("projects");
       await projectsPage();
+    } else if (hash === "#/analytics") {
+      document.title = "Analytics · Snag";
+      renderNav("activity");
+      await analyticsPage();
     } else if (hash === "#/usage") {
       document.title = "Usage · Snag";
       renderNav("usage");
