@@ -3,14 +3,21 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#231d38">
     <title>Snag</title>
+    <link rel="icon" href="/mark.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/fonts.css">
     <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/issues.css">
+    <link rel="stylesheet" href="/detail.css">
+    <link rel="stylesheet" href="/settings.css">
     <script src="/app.js" defer></script>
   </head>
   <body>
-    <header class="top">
-      <a class="brand" href="#/issues">Snag</a>
-      <nav id="nav"></nav>
+    <header class="sidebar">
+      <a class="brand" href="#/issues" aria-label="Snag home"><img src="/mark.svg" width="30" height="30" alt=""><span>snag<span class="brand-dot">.</span></span></a>
+      <div class="workspace-label">YOUR WORKSPACE</div>
+      <nav id="nav" aria-label="Main navigation"></nav>
     </header>
     <main id="app"></main>
   </body>

@@ -1,0 +1,609 @@
+/* Project settings and account usage. */
+.project-card .sub,
+.project-create .sub,
+.project-setup .sub,
+.usage-budget .sub,
+.usage-projects .sub,
+.settings-empty .sub {
+  font-size: 12px;
+}
+
+.usage-mobile-label {
+  display: none;
+}
+.settings-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.settings-card-head h2,
+.project-create h2,
+.settings-empty h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-card-head p,
+.project-create > p {
+  margin: 7px 0 0;
+}
+
+.settings-count,
+.usage-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: #fff;
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.project-create {
+  padding: 24px;
+}
+
+.project-create-form {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) 170px auto;
+  gap: 14px;
+  align-items: end;
+  margin-top: 23px;
+}
+
+.project-create-form label,
+.project-limit-inputs label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.project-create-form input,
+.project-limit-inputs label {
+  justify-content: space-between;
+}
+
+.project-limit-inputs input {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.project-create-form button {
+  min-height: 36px;
+}
+
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.project-card {
+  min-width: 0;
+  margin: 0;
+  padding: 23px;
+}
+
+.project-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.project-title > div {
+  min-width: 0;
+}
+
+.project-title h2 {
+  overflow-wrap: anywhere;
+}
+
+.project-title .sub {
+  font-size: 12px;
+}
+
+.project-symbol {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 37px;
+  height: 37px;
+  border: 1px solid #e6e0f9;
+  border-radius: 9px;
+  background: #f5f1ff;
+  color: var(--accent);
+}
+
+.project-key-section {
+  margin-top: 25px;
+}
+
+.settings-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.project-key-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.project-key-row .project-key {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  background: #fafafe;
+}
+
+.project-key-row button {
+  padding: 7px 9px;
+  font-size: 12px;
+}
+
+.project-today {
+  margin-top: 23px;
+}
+
+.project-today .settings-card-head {
+  gap: 8px;
+  font-size: 12px;
+}
+
+.settings-mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+
+.project-today progress,
+.usage-cap progress,
+.usage-budget progress {
+  display: block;
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: #eeedf5;
+  color: var(--accent);
+  accent-color: var(--accent);
+}
+
+.project-today progress,
+.usage-cap progress {
+  margin-top: 10px;
+}
+
+.project-today progress::-webkit-progress-bar,
+.usage-cap progress::-webkit-progress-bar,
+.usage-budget progress::-webkit-progress-bar {
+  background: #eeedf5;
+  border-radius: 10px;
+}
+
+.project-today progress::-webkit-progress-value,
+.usage-cap progress::-webkit-progress-value,
+.usage-budget progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 10px;
+}
+
+.project-today progress::-moz-progress-bar,
+.usage-cap progress::-moz-progress-bar,
+.usage-budget progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 10px;
+}
+
+.project-today > .sub {
+  margin: 9px 0 0;
+  font-size: 12px;
+}
+
+.project-limits {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.project-limit-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px;
+}
+
+.project-limit-inputs label {
+  justify-content: space-between;
+}
+
+.project-limit-inputs input {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 18px;
+}
+
+.project-actions button {
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+.project-actions .danger {
+  margin-left: auto;
+}
+
+.project-card > .error-text:empty,
+.project-create > .error-text:empty,
+.project-setup > .error-text:empty {
+  display: none;
+}
+
+.project-card > .error-text {
+  margin-bottom: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.project-setup {
+  padding: 24px;
+}
+
+.project-setup pre {
+  margin: 20px 0 15px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  background: #fafafe;
+  color: #4f496e;
+  line-height: 1.8;
+}
+
+.settings-empty {
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.settings-empty > svg {
+  width: 27px;
+  height: 27px;
+  margin-bottom: 15px;
+  color: #a7a2bd;
+}
+
+.settings-empty p {
+  margin: 10px 0 0;
+}
+
+.settings-empty a {
+  display: inline-block;
+  margin-top: 17px;
+  font-size: 12px;
+}
+
+.usage-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin-bottom: 22px;
+}
+
+.usage-metric {
+  margin: 0;
+  padding: 22px 24px;
+}
+
+.usage-metric-value {
+  margin-top: 17px;
+  font-family: var(--mono);
+  font-size: 29px;
+  letter-spacing: -1.2px;
+  line-height: 1.2;
+}
+
+.usage-metric .sub {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+
+.usage-budget {
+  padding: 25px;
+}
+
+.usage-status {
+  flex-shrink: 0;
+  border: 1px solid #d7ecdf;
+  border-radius: 5px;
+  padding: 6px 9px;
+  background: #f1faf5;
+  color: #3e8460;
+  font-size: 12px;
+}
+
+.usage-status-warning {
+  border-color: #f1dfbc;
+  background: #fff8ea;
+  color: #a16c1d;
+}
+
+.usage-budget-total {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 30px;
+}
+
+.usage-budget-total strong {
+  font-family: var(--mono);
+  font-size: 31px;
+  font-weight: 500;
+  letter-spacing: -1px;
+}
+
+.usage-percent {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.usage-budget progress {
+  height: 9px;
+  margin-top: 18px;
+}
+
+.usage-budget-warning progress::-webkit-progress-value {
+  background: #d39b38;
+}
+
+.usage-budget-warning progress::-moz-progress-bar {
+  background: #d39b38;
+}
+
+.usage-budget-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.usage-budget-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 25px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.usage-budget-note svg {
+  flex-shrink: 0;
+}
+
+.usage-projects {
+  padding: 0;
+  overflow: hidden;
+}
+
+.usage-projects > .settings-card-head {
+  padding: 23px 25px;
+}
+
+.usage-table-scroll {
+  overflow-x: auto;
+}
+
+.usage-projects table {
+  border: 0;
+  min-width: 530px;
+}
+
+.usage-projects th {
+  padding: 12px 24px;
+  background: #fbfbfe;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.usage-projects td {
+  padding: 20px 24px;
+  vertical-align: middle;
+  font-size: 13px;
+}
+
+.usage-projects tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.usage-projects .num {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.usage-projects td.usage-cap {
+  width: 30%;
+}
+
+.usage-project-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.usage-project-symbol {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: #9185bf;
+  background: #faf9fe;
+}
+
+.usage-footnote {
+  margin: 18px 0 0;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+@media (max-width: 1100px) {
+  .project-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .usage-table-scroll {
+    overflow: visible;
+  }
+
+  .usage-projects table,
+  .usage-projects tbody {
+    display: block;
+    min-width: 0;
+  }
+
+  .usage-projects thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .usage-projects tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  .usage-projects td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+
+  .usage-projects td:first-child,
+  .usage-projects td.usage-cap {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+
+  .usage-mobile-label {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font: 12px 'Inter', sans-serif;
+  }
+
+  .usage-projects td.num {
+    text-align: left;
+    font-size: 13px;
+  }
+
+  .usage-cap .settings-mono {
+    font-size: 13px;
+  }
+
+  .project-create-form {
+    grid-template-columns: minmax(0, 1fr) 130px;
+  }
+
+  .project-create-form button {
+    grid-column: 1 / -1;
+  }
+
+  .usage-metrics {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .usage-metric {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 18px 20px;
+  }
+
+  .usage-metric-value {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    margin: 0;
+    font-size: 25px;
+  }
+
+  .usage-metric .sub {
+    margin-top: 6px;
+  }
+
+  .usage-budget .settings-card-head {
+    align-items: start;
+  }
+
+  .usage-budget,
+  .project-card,
+  .project-create,
+  .project-setup {
+    padding: 20px;
+  }
+
+  .project-setup .settings-card-head {
+    flex-wrap: wrap;
+  }
+
+  .project-limit-inputs {
+    gap: 7px;
+  }
+
+  .project-limit-inputs label {
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .project-create-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .project-actions .danger {
+    margin-left: 0;
+  }
+
+  .usage-budget-scale {
+    font-size: 12px;
+  }
+
+  .usage-budget .settings-card-head {
+    flex-wrap: wrap;
+  }
+}
