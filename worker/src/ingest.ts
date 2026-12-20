@@ -371,8 +371,10 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const [usageResult, existingResult] = await db.batch<Usage | ExistingIssue>([
     db
       .prepare(
+        // Dropped items count toward the cap too, so a flood of new
+        // fingerprints past the new-issue caps stays bounded per project.
         `SELECT COALESCE(SUM(rows_written), 0) AS total,
-           COALESCE(SUM(CASE WHEN project_id = ?1 THEN items END), 0) AS project_items
+           COALESCE(SUM(CASE WHEN project_id = ?1 THEN items + dropped END), 0) AS project_items
          FROM usage_daily WHERE day = ?2`,
       )
       .bind(project.id, today),
@@ -465,7 +467,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
 
   noteStorageSize(env, results, now);
 
-  if (usage.project_items + accepted >= project.daily_item_cap) {
+  if (usage.project_items + batch.items.length >= project.daily_item_cap) {
     memory.overCapUntil.set(project.id, nextMidnight(now));
   }
 

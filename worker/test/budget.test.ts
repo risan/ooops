@@ -175,6 +175,16 @@ describe("new issue caps", () => {
     expect(usage).toEqual({ items: 3, dropped: 1 });
   });
 
+  it("counts dropped items toward the daily item cap", async () => {
+    const project = await createProject("web", { daily_item_cap: 3, daily_new_issue_cap: 1 });
+
+    await ingest(project.key, [item({ fp: fp(1) })]);
+    await ingest(project.key, [item({ fp: fp(2) }), item({ fp: fp(3) })]);
+    const response = await ingest(project.key, [item({ fp: fp(1) })]);
+
+    expect(response.status).toBe(429);
+  });
+
   it("counts issues from earlier days toward max_issues but not the daily cap", async () => {
     const project = await createProject("web", { daily_new_issue_cap: 2, max_issues: 3 });
     await ingest(project.key, [item({ fp: fp(1) }), item({ fp: fp(2) })]);
