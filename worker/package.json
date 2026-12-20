@@ -5,18 +5,25 @@
   "scripts": {
     "dev": "cf dev --profile risan -- --local-upstream localhost:8787 --upstream-protocol http",
     "deploy": "cf deploy --profile risan",
-    "test": "vitest run && npm run check:dashboard",
+    "test": "vitest run && npm run test:sourcemaps && npm run check:dashboard",
     "typecheck": "tsc --noEmit",
-    "check:dashboard": "node --check public/app.js && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"'\\'']style' public/"
+    "check:dashboard": "node --check public/app.js && node --check public/analytics.js && node --check public/sourcemaps.js && node scripts/build-dashboard.mjs --check && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"\\'\\'']style' public/",
+    "build:dashboard": "node scripts/build-dashboard.mjs",
+    "test:sourcemaps": "node --test test/dashboard/sourcemaps.node.mjs",
+    "predev": "npm run build:dashboard",
+    "predeploy": "npm run build:dashboard"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.0",
     "cf": "^1.2.0",
+    "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.9",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.176.0"
   },
   "dependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
     "jose": "^6.3.1"
   }
 }
