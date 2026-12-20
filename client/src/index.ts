@@ -1,1 +1,485 @@
+import { fingerprintOf } from "./fingerprint.js";
+import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
+
 export const SDK_NAME = "faultline-js/0.1.0";
+
+const DEFAULT_FLUSH_MS = 30_000;
+const MAX_BUFFER_ISSUES = 100;
+const MAX_SESSION_ISSUES = 200;
+// The server rejects bodies over 64 KB; stay well under it.
+const MAX_BODY_BYTES = 60_000;
+const MAX_ITEMS_PER_BODY = 50;
+// The server drops a sample whose JSON is over 8 KB, so the whole sample
+// (stack included) must fit.
+const MAX_SAMPLE_BYTES = 8192;
+const MAX_CONTEXT_BYTES = 4096;
+const MAX_MESSAGE = 1000;
+const MAX_TYPE = 200;
+const MAX_COUNT = 1_000_000;
+const BACKOFF_START_MS = 5000;
+const BACKOFF_MAX_MS = 300_000;
+const DEFAULT_RETRY_AFTER_S = 60;
+const LEVELS = new Set(["error", "warning", "info"]);
+const encoder = new TextEncoder();
+
+export type Level = "error" | "warning" | "info";
+
+export type Options = {
+  endpoint: string;
+  key: string;
+  release?: string;
+  environment?: string;
+  /** Milliseconds between flushes. Default 30,000. */
+  flushInterval?: number;
+  /** Capture unhandled errors and promise rejections. Default true. */
+  captureUnhandled?: boolean;
+  /** Turn console.error and console.warn into events. Default false. */
+  captureConsole?: boolean;
+};
+
+export type CaptureOptions = {
+  level?: Level;
+  fingerprint?: string | string[];
+  tags?: Record<string, string>;
+  extra?: Record<string, unknown>;
+};
+
+type Sample = {
+  stack?: string;
+  url?: string;
+  user_agent?: string;
+  tags?: unknown;
+  extra?: unknown;
+};
+
+type Item = {
+  fp: string;
+  level: Level;
+  type?: string;
+  message: string;
+  count: number;
+  first_ts: number;
+  last_ts: number;
+  sample?: Sample;
+};
+
+function byteLength(text: string): number {
+  return encoder.encode(text).byteLength;
+}
+
+function read(value: object, key: string): unknown {
+  try {
+    return (value as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+
+function describeError(error: unknown): { type: string; message: string; stack?: string } {
+  if (typeof error !== "object" || error === null) {
+    return { type: "Error", message: safeString(error) };
+  }
+
+  const name = read(error, "name");
+  const message = read(error, "message");
+  const stack = read(error, "stack");
+
+  return {
+    type: typeof name === "string" && name !== "" ? name : "Error",
+    message: typeof message === "string" ? message : safeString(error),
+    stack: typeof stack === "string" ? stack : undefined,
+  };
+}
+
+// A detached copy of tags or extra, or nothing when it is too big or cannot
+// be serialized (circular, BigInt).
+function boundedContext(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) {
+    return undefined;
+  }
+
+  try {
+    const text = JSON.stringify(value);
+
+    if (byteLength(text) > MAX_CONTEXT_BYTES) {
+      return undefined;
+    }
+
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function currentUrl(): string | undefined {
+  try {
+    const href = (globalThis as { location?: { href?: unknown } }).location?.href;
+
+    return typeof href === "string" ? href.replace(/[?#].*$/, "") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function userAgent(): string | undefined {
+  try {
+    const agent = (globalThis as { navigator?: { userAgent?: unknown } }).navigator?.userAgent;
+
+    return typeof agent === "string" ? agent.slice(0, 300) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function buildSample(stack: string | undefined, opts: CaptureOptions | undefined): Sample | undefined {
+  const sample: Sample = {};
+  const url = currentUrl();
+  const agent = userAgent();
+  const tags = boundedContext(opts?.tags);
+  const extra = boundedContext(opts?.extra);
+
+  if (url) {
+    sample.url = url.slice(0, 500);
+  }
+
+  if (agent) {
+    sample.user_agent = agent;
+  }
+
+  if (tags !== undefined) {
+    sample.tags = tags;
+  }
+
+  if (extra !== undefined) {
+    sample.extra = extra;
+  }
+
+  // Leave the stack at least a quarter of the sample.
+  if (byteLength(JSON.stringify(sample)) > MAX_SAMPLE_BYTES * 0.75) {
+    delete sample.extra;
+  }
+
+  if (byteLength(JSON.stringify(sample)) > MAX_SAMPLE_BYTES * 0.75) {
+    delete sample.tags;
+  }
+
+  if (stack) {
+    sample.stack = stack.slice(0, MAX_SAMPLE_BYTES);
+
+    // Escaped and multi-byte characters make the JSON longer than the
+    // string, so trim by the measured overflow until it fits.
+    for (let tries = 0; tries < 8; tries += 1) {
+      const overflow = byteLength(JSON.stringify(sample)) - MAX_SAMPLE_BYTES;
+
+      if (overflow <= 0) {
+        break;
+      }
+
+      sample.stack = sample.stack.slice(0, Math.max(0, sample.stack.length - overflow));
+    }
+  }
+
+  return Object.keys(sample).length > 0 ? sample : undefined;
+}
+
+async function retryAfterSeconds(response: Response): Promise<number> {
+  const header = Number(response.headers.get("Retry-After"));
+
+  if (Number.isFinite(header) && header > 0) {
+    return header;
+  }
+
+  try {
+    const body = (await response.json()) as { retry_after?: unknown };
+
+    if (typeof body.retry_after === "number" && body.retry_after > 0) {
+      return body.retry_after;
+    }
+  } catch {
+    // Not JSON: use the default.
+  }
+
+  return DEFAULT_RETRY_AFTER_S;
+}
+
+export class Client {
+  private readonly url: string;
+  private readonly base: { release?: string; environment?: string; sdk: string };
+  private readonly buffer = new Map<string, Item>();
+  private readonly session = new Set<string>();
+  private readonly cleanups: (() => void)[] = [];
+  private readonly timer: ReturnType<typeof setInterval>;
+  private blockedUntil = 0;
+  private failures = 0;
+  private sending: Promise<void> | null = null;
+
+  constructor(options: Options) {
+    const separator = options.endpoint.includes("?") ? "&" : "?";
+    this.url = `${options.endpoint}${separator}key=${encodeURIComponent(options.key)}`;
+    this.base = { release: options.release, environment: options.environment, sdk: SDK_NAME };
+
+    const interval = typeof options.flushInterval === "number" && options.flushInterval > 0 ? options.flushInterval : DEFAULT_FLUSH_MS;
+    this.timer = setInterval(() => {
+      void this.flush();
+    }, interval);
+    // Node: the flush timer alone must not keep the process alive.
+    (this.timer as { unref?: () => void }).unref?.();
+
+    if (options.captureUnhandled !== false) {
+      this.cleanups.push(installDefaultHooks(this));
+    }
+
+    if (options.captureConsole === true) {
+      this.cleanups.push(installConsoleCapture(this, console));
+    }
+  }
+
+  captureException(error: unknown, opts?: CaptureOptions): void {
+    try {
+      const level = opts?.level && LEVELS.has(opts.level) ? opts.level : "error";
+      const { type, message, stack } = describeError(error);
+      this.add(level, type, message, stack, opts);
+    } catch {
+      // Never throw into the host app.
+    }
+  }
+
+  captureMessage(message: string, level: Level = "info", opts?: CaptureOptions): void {
+    try {
+      this.add(LEVELS.has(level) ? level : "info", undefined, safeString(message), undefined, opts);
+    } catch {
+      // Never throw into the host app.
+    }
+  }
+
+  flush(): Promise<void> {
+    try {
+      if (!this.sending) {
+        this.sending = this.send()
+          .catch(() => {})
+          .finally(() => {
+            this.sending = null;
+          });
+      }
+
+      return this.sending;
+    } catch {
+      return Promise.resolve();
+    }
+  }
+
+  /** Page hide: one beacon of at most 60 KB, samples dropped first to fit. */
+  flushOnHide(sendBeacon: (url: string, data: Blob) => boolean): void {
+    try {
+      if (this.buffer.size === 0 || Date.now() < this.blockedUntil) {
+        return;
+      }
+
+      const items = [...this.buffer.values()].slice(0, MAX_ITEMS_PER_BODY).map((item) => ({ ...item }));
+      const sizes = items.map((item) => byteLength(JSON.stringify(item)) + 1);
+      let total = byteLength(JSON.stringify({ ...this.base, items: [] })) + sizes.reduce((sum, size) => sum + size, 0);
+
+      for (let index = items.length - 1; index >= 0 && total > MAX_BODY_BYTES; index -= 1) {
+        delete items[index]!.sample;
+        const size = byteLength(JSON.stringify(items[index])) + 1;
+        total -= sizes[index]! - size;
+        sizes[index] = size;
+      }
+
+      while (items.length > 0 && total > MAX_BODY_BYTES) {
+        items.pop();
+        total -= sizes.pop()!;
+      }
+
+      const body = JSON.stringify({ ...this.base, items });
+
+      if (sendBeacon(this.url, new Blob([body], { type: "text/plain" }))) {
+        for (const item of items) {
+          this.buffer.delete(item.fp);
+        }
+      }
+    } catch {
+      // Never throw into the host app.
+    }
+  }
+
+  close(): void {
+    clearInterval(this.timer);
+
+    for (const cleanup of this.cleanups.splice(0)) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore: closing must not throw.
+      }
+    }
+  }
+
+  private add(level: Level, type: string | undefined, message: string, stack: string | undefined, opts: CaptureOptions | undefined): void {
+    const fp = fingerprintOf({ level, type: type ?? "", message, stack, fingerprint: opts?.fingerprint });
+    const now = Date.now();
+    const buffered = this.buffer.get(fp);
+
+    if (buffered) {
+      buffered.count = Math.min(MAX_COUNT, buffered.count + 1);
+      buffered.last_ts = now;
+
+      return;
+    }
+
+    if (this.buffer.size >= MAX_BUFFER_ISSUES) {
+      return;
+    }
+
+    if (!this.session.has(fp)) {
+      if (this.session.size >= MAX_SESSION_ISSUES) {
+        return;
+      }
+
+      this.session.add(fp);
+    }
+
+    this.buffer.set(fp, {
+      fp,
+      level,
+      type: type?.slice(0, MAX_TYPE),
+      message: message.slice(0, MAX_MESSAGE),
+      count: 1,
+      first_ts: now,
+      last_ts: now,
+      sample: buildSample(stack, opts),
+    });
+  }
+
+  private async send(): Promise<void> {
+    if (this.buffer.size === 0 || Date.now() < this.blockedUntil) {
+      return;
+    }
+
+    const chunks = this.split([...this.buffer.values()]);
+    this.buffer.clear();
+
+    for (let index = 0; index < chunks.length; index += 1) {
+      const unsent = chunks.slice(index).flat();
+      let response: Response;
+
+      try {
+        response = await fetch(this.url, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body: JSON.stringify({ ...this.base, items: chunks[index] }),
+        });
+      } catch {
+        this.backOff();
+        this.restore(unsent);
+
+        return;
+      }
+
+      if (response.ok) {
+        this.failures = 0;
+        continue;
+      }
+
+      if (response.status === 429) {
+        this.blockedUntil = Date.now() + (await retryAfterSeconds(response)) * 1000;
+        this.restore(unsent);
+
+        return;
+      }
+
+      if (response.status >= 500) {
+        this.backOff();
+        this.restore(unsent);
+
+        return;
+      }
+
+      // Any other 4xx (400, 401, 413): the server will never take this batch.
+    }
+  }
+
+  private split(items: Item[]): Item[][] {
+    const overhead = byteLength(JSON.stringify({ ...this.base, items: [] }));
+    const chunks: Item[][] = [];
+    let chunk: Item[] = [];
+    let size = overhead;
+
+    for (const item of items) {
+      const itemSize = byteLength(JSON.stringify(item)) + 1;
+
+      if (chunk.length > 0 && (size + itemSize > MAX_BODY_BYTES || chunk.length >= MAX_ITEMS_PER_BODY)) {
+        chunks.push(chunk);
+        chunk = [];
+        size = overhead;
+      }
+
+      chunk.push(item);
+      size += itemSize;
+    }
+
+    if (chunk.length > 0) {
+      chunks.push(chunk);
+    }
+
+    return chunks;
+  }
+
+  private backOff(): void {
+    const wait = Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * 2 ** this.failures);
+    this.failures += 1;
+    this.blockedUntil = Date.now() + wait;
+  }
+
+  // Unsent items go back into the buffer, merged with anything captured
+  // since, so counts are not lost.
+  private restore(items: Item[]): void {
+    for (const item of items) {
+      const buffered = this.buffer.get(item.fp);
+
+      if (!buffered) {
+        if (this.buffer.size < MAX_BUFFER_ISSUES) {
+          this.buffer.set(item.fp, item);
+        }
+
+        continue;
+      }
+
+      buffered.count = Math.min(MAX_COUNT, buffered.count + item.count);
+      buffered.first_ts = Math.min(buffered.first_ts, item.first_ts);
+      buffered.last_ts = Math.max(buffered.last_ts, item.last_ts);
+      buffered.sample = item.sample ?? buffered.sample;
+    }
+  }
+}
+
+let current: Client | null = null;
+
+export function init(options: Options): Client | null {
+  try {
+    current?.close();
+    current = null;
+
+    if (!options || typeof options.endpoint !== "string" || options.endpoint === "" || typeof options.key !== "string" || options.key === "") {
+      return null;
+    }
+
+    current = new Client(options);
+
+    return current;
+  } catch {
+    return null;
+  }
+}
+
+export function captureException(error: unknown, opts?: CaptureOptions): void {
+  current?.captureException(error, opts);
+}
+
+export function captureMessage(message: string, level?: Level, opts?: CaptureOptions): void {
+  current?.captureMessage(message, level, opts);
+}
+
+export function flush(): Promise<void> {
+  return current ? current.flush() : Promise.resolve();
+}

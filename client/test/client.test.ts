@@ -1,0 +1,618 @@
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Client, captureException, flush, init } from "../src/index";
+import { type NodeProcess, installBrowserHooks, installConsoleCapture, installNodeHooks } from "../src/platform";
+
+const NOON = Date.UTC(2026, 11, 20, 12, 0, 0);
+const ENDPOINT = "https://faultline.test/api/ingest";
+const KEY = "0123456789abcdef0123456789abcdef";
+
+type Sent = { url: string; init: RequestInit; body: { release?: string; environment?: string; sdk: string; items: SentItem[] }; bytes: number };
+type SentItem = { fp: string; level: string; type: string; message: string; count: number; first_ts: number; last_ts: number; sample?: Record<string, unknown> };
+
+let sent: Sent[];
+let respond: (call: number) => Response | Promise<Response>;
+let clients: Client[];
+
+function fetchStub() {
+  return vi.fn(async (url: string, requestInit: RequestInit) => {
+    const text = String(requestInit.body);
+    sent.push({ url, init: requestInit, body: JSON.parse(text), bytes: new TextEncoder().encode(text).byteLength });
+
+    return respond(sent.length);
+  });
+}
+
+function client(options: Partial<ConstructorParameters<typeof Client>[0]> = {}): Client {
+  const created = new Client({ endpoint: ENDPOINT, key: KEY, release: "1.2.3", environment: "test", captureUnhandled: false, ...options });
+  clients.push(created);
+
+  return created;
+}
+
+function errorAt(name: string, message = "boom", type = "Error"): Error {
+  const error = new Error(message);
+  error.name = type;
+  error.stack = `${type}: ${message}\n    at ${name} (https://app.test/assets/app.3f2a91c.js:10:5)\n    at main (https://app.test/assets/main.js:1:1)`;
+
+  return error;
+}
+
+function items(): SentItem[] {
+  return sent.flatMap((request) => request.body.items);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON });
+  sent = [];
+  clients = [];
+  respond = () => new Response(JSON.stringify({ accepted: 1 }), { status: 202 });
+  vi.stubGlobal("fetch", fetchStub());
+});
+
+afterEach(() => {
+  for (const created of clients) {
+    created.close();
+  }
+
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("batching", () => {
+  it("sends repeats of one fingerprint once with a count", async () => {
+    const c = client();
+    const error = errorAt("render");
+
+    c.captureException(error);
+    vi.setSystemTime(NOON + 1000);
+    c.captureException(error);
+    c.captureException(errorAt("render", "other message"));
+    c.captureException(errorAt("paint"));
+    await c.flush();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body.items).toHaveLength(2);
+    expect(sent[0]!.body.items[0]).toMatchObject({ level: "error", type: "Error", message: "boom", count: 3, first_ts: NOON, last_ts: NOON + 1000 });
+    expect(sent[0]!.body.items[1]).toMatchObject({ count: 1 });
+  });
+
+  it("posts text/plain to the endpoint with the key, release and environment", async () => {
+    const c = client();
+
+    c.captureMessage("hello", "warning");
+    await c.flush();
+
+    expect(sent[0]!.url).toBe(`${ENDPOINT}?key=${KEY}`);
+    expect(sent[0]!.init.method).toBe("POST");
+    expect(new Headers(sent[0]!.init.headers).get("Content-Type")).toBe("text/plain");
+    expect(sent[0]!.init.keepalive).toBeUndefined();
+    expect(sent[0]!.body).toMatchObject({ release: "1.2.3", environment: "test", sdk: expect.stringMatching(/^faultline-js\//) });
+    expect(sent[0]!.body.items[0]).toMatchObject({ level: "warning", message: "hello", count: 1 });
+  });
+
+  it("keeps the sample of the first occurrence", async () => {
+    const c = client();
+
+    c.captureException(errorAt("render"), { extra: { n: 1 } });
+    c.captureException(errorAt("render"), { extra: { n: 2 } });
+    await c.flush();
+
+    expect(items()[0]!.sample).toMatchObject({ extra: { n: 1 } });
+    expect(String(items()[0]!.sample!.stack)).toContain("at render");
+  });
+
+  it("splits bodies under 60 KB and 50 items", async () => {
+    const c = client();
+
+    for (let n = 0; n < 30; n += 1) {
+      const error = errorAt(`fn${n}`);
+      error.stack = `${error.stack}\n${"x".repeat(9000)}`;
+      c.captureException(error);
+    }
+
+    await c.flush();
+
+    expect(sent.length).toBeGreaterThan(1);
+    expect(items()).toHaveLength(30);
+
+    for (const request of sent) {
+      expect(request.bytes).toBeLessThan(60_000);
+      expect(new TextEncoder().encode(JSON.stringify(request.body.items[0]!.sample)).byteLength).toBeLessThanOrEqual(8192);
+    }
+
+    sent = [];
+
+    for (let n = 0; n < 80; n += 1) {
+      c.captureMessage(`message ${"xy".repeat(n + 1)}`);
+    }
+
+    await c.flush();
+
+    expect(sent.map((request) => request.body.items.length)).toEqual([50, 30]);
+  });
+
+  it("flushes every 30 seconds by default", async () => {
+    const c = client();
+    c.captureException(errorAt("render"));
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(sent).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("honours a custom flush interval", async () => {
+    const c = client({ flushInterval: 5000 });
+    c.captureException(errorAt("render"));
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends nothing when the buffer is empty", async () => {
+    const c = client();
+
+    await c.flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("retry policy", () => {
+  it("waits for Retry-After on 429 and keeps counting", async () => {
+    const c = client();
+    respond = (call) =>
+      call === 1 ? new Response(JSON.stringify({ retry_after: 999 }), { status: 429, headers: { "Retry-After": "120" } }) : new Response("{}", { status: 202 });
+
+    c.captureException(errorAt("render"));
+    await c.flush();
+    c.captureException(errorAt("render"));
+    c.captureException(errorAt("render"));
+
+    await vi.advanceTimersByTimeAsync(119_000);
+    await c.flush();
+    expect(sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await c.flush();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.body.items[0]!.count).toBe(3);
+  });
+
+  it("falls back to the body's retry_after, then 60 seconds", async () => {
+    const c = client({ flushInterval: 1e9 });
+    respond = (call) => {
+      if (call === 1) {
+        return new Response(JSON.stringify({ retry_after: 10 }), { status: 429 });
+      }
+
+      if (call === 2) {
+        return new Response("not json", { status: 429 });
+      }
+
+      return new Response("{}", { status: 202 });
+    };
+
+    c.captureException(errorAt("render"));
+    await c.flush();
+    await vi.advanceTimersByTimeAsync(9_999);
+    await c.flush();
+    expect(sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await c.flush();
+    expect(sent).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    await c.flush();
+    expect(sent).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await c.flush();
+    expect(sent).toHaveLength(3);
+  });
+
+  it("backs off exponentially on 5xx and network errors, up to 5 minutes", async () => {
+    const c = client({ flushInterval: 1e9 });
+    let failures = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, requestInit: RequestInit) => {
+        sent.push({ url, init: requestInit, body: JSON.parse(String(requestInit.body)), bytes: 0 });
+        failures += 1;
+
+        if (failures % 2 === 0) {
+          throw new TypeError("network down");
+        }
+
+        return new Response("oops", { status: 503 });
+      }),
+    );
+
+    c.captureException(errorAt("render"));
+    const waits = [5, 10, 20, 40, 80, 160, 300, 300];
+
+    for (const wait of waits) {
+      const before = sent.length;
+      await c.flush();
+      expect(sent.length).toBe(before + 1);
+
+      await vi.advanceTimersByTimeAsync(wait * 1000 - 1);
+      await c.flush();
+      expect(sent.length, `wait ${wait}`).toBe(before + 1);
+      await vi.advanceTimersByTimeAsync(1);
+    }
+
+    c.captureException(errorAt("render"));
+    vi.stubGlobal("fetch", fetchStub());
+    await c.flush();
+    expect(sent.at(-1)!.body.items[0]!.count).toBe(2);
+  });
+
+  it("drops a batch on 400, 401 and 413", async () => {
+    for (const status of [400, 401, 413]) {
+      sent = [];
+      respond = (call) => (call === 1 ? new Response("{}", { status }) : new Response("{}", { status: 202 }));
+      const c = client({ flushInterval: 1e9 });
+
+      c.captureException(errorAt("render"));
+      await c.flush();
+      await c.flush();
+
+      expect(sent, String(status)).toHaveLength(1);
+    }
+  });
+
+  it("keeps later chunks after a 429 on the first", async () => {
+    const c = client({ flushInterval: 1e9 });
+    respond = (call) => (call === 1 ? new Response("{}", { status: 429, headers: { "Retry-After": "5" } }) : new Response("{}", { status: 202 }));
+
+    for (let n = 0; n < 60; n += 1) {
+      c.captureMessage(`message ${"xy".repeat(n + 1)}`);
+    }
+
+    await c.flush();
+    expect(sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await c.flush();
+    expect(sent.slice(1).flatMap((request) => request.body.items)).toHaveLength(60);
+  });
+});
+
+describe("limits", () => {
+  it("holds at most 100 distinct issues in the buffer", async () => {
+    const c = client();
+
+    for (let n = 0; n < 150; n += 1) {
+      c.captureMessage(`message ${"xy".repeat(n + 1)}`);
+    }
+
+    c.captureMessage(`message ${"xy".repeat(1)}`);
+    await c.flush();
+
+    expect(items()).toHaveLength(100);
+    expect(items()[0]!.count).toBe(2);
+  });
+
+  it("sends at most 200 distinct issues per session", async () => {
+    const c = client();
+
+    for (let round = 0; round < 3; round += 1) {
+      for (let n = 0; n < 100; n += 1) {
+        c.captureMessage(`message ${"xy".repeat(round * 100 + n + 1)}`);
+      }
+
+      await c.flush();
+    }
+
+    expect(items()).toHaveLength(200);
+
+    sent = [];
+    c.captureMessage(`message ${"xy".repeat(1)}`);
+    c.captureMessage(`message ${"xy".repeat(250)}`);
+    await c.flush();
+    expect(items()).toHaveLength(1);
+  });
+});
+
+describe("samples", () => {
+  it("cuts the stack, strips the URL and drops large tags or extra", async () => {
+    vi.stubGlobal("location", { href: "https://app.test/checkout?token=secret#step2" });
+    vi.stubGlobal("navigator", { userAgent: "TestAgent/1.0" });
+    const c = client();
+    const error = errorAt("render");
+    error.stack = `${error.stack}\n${"y".repeat(20_000)}`;
+
+    c.captureException(error, { tags: { page: "checkout" }, extra: { big: "z".repeat(5000) } });
+    c.captureMessage("m".repeat(2000), "info", { tags: { t: "z".repeat(5000) }, extra: { ok: true } });
+    await c.flush();
+
+    const [first, second] = items();
+    // The whole sample must fit the server's 8 KB sample limit.
+    expect(new TextEncoder().encode(JSON.stringify(first!.sample)).byteLength).toBeLessThanOrEqual(8192);
+    expect(String(first!.sample!.stack).length).toBeGreaterThan(7000);
+    expect(first!.sample).toMatchObject({ url: "https://app.test/checkout", user_agent: "TestAgent/1.0", tags: { page: "checkout" } });
+    expect(first!.sample!.extra).toBeUndefined();
+    expect(second!.message.length).toBe(1000);
+    expect(second!.sample!.tags).toBeUndefined();
+    expect(second!.sample!.extra).toEqual({ ok: true });
+  });
+
+  it("groups messages that differ only by numbers", async () => {
+    const c = client();
+
+    c.captureMessage("Order 1001 failed");
+    c.captureMessage("Order 2002 failed");
+    await c.flush();
+
+    expect(items()).toHaveLength(1);
+    expect(items()[0]).toMatchObject({ level: "info", count: 2, message: "Order 1001 failed" });
+  });
+
+  it("uses an explicit fingerprint", async () => {
+    const c = client();
+
+    c.captureException(errorAt("a"), { fingerprint: "same" });
+    c.captureException(errorAt("b"), { fingerprint: "same" });
+    await c.flush();
+
+    expect(items()).toHaveLength(1);
+  });
+});
+
+describe("browser", () => {
+  function fakeWindow() {
+    const win = new EventTarget() as EventTarget & { document: EventTarget & { visibilityState: string }; navigator: { sendBeacon: ReturnType<typeof vi.fn> } };
+    win.document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    win.navigator = { sendBeacon: vi.fn(() => true) };
+
+    return win;
+  }
+
+  function hide(win: ReturnType<typeof fakeWindow>) {
+    win.document.visibilityState = "hidden";
+    win.document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  it("captures error and unhandledrejection events", async () => {
+    const c = client();
+    const win = fakeWindow();
+    installBrowserHooks(c, win as unknown as Window);
+
+    win.dispatchEvent(Object.assign(new Event("error"), { error: errorAt("render"), message: "boom" }));
+    win.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: errorAt("load", "rejected") }));
+    win.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: "plain string" }));
+    await c.flush();
+
+    expect(items().map((item) => item.message)).toEqual(["boom", "rejected", "plain string"]);
+  });
+
+  it("sends one beacon under 60 KB on page hide, dropping samples first", async () => {
+    const c = client();
+    const win = fakeWindow();
+    installBrowserHooks(c, win as unknown as Window);
+
+    for (let n = 0; n < 30; n += 1) {
+      const error = errorAt(`fn${n}`);
+      error.stack = `${error.stack}\n${"x".repeat(9000)}`;
+      c.captureException(error);
+    }
+
+    hide(win);
+
+    expect(win.navigator.sendBeacon).toHaveBeenCalledTimes(1);
+    const [url, blob] = win.navigator.sendBeacon.mock.calls[0]! as [string, Blob];
+    expect(url).toBe(`${ENDPOINT}?key=${KEY}`);
+    expect(blob.type).toBe("text/plain");
+    expect(blob.size).toBeLessThanOrEqual(60_000);
+    const body = JSON.parse(await blob.text());
+    expect(body.items).toHaveLength(30);
+    expect(body.items.some((item: SentItem) => item.sample === undefined)).toBe(true);
+
+    await c.flush();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends no beacon while backing off", async () => {
+    const c = client();
+    const win = fakeWindow();
+    installBrowserHooks(c, win as unknown as Window);
+    respond = () => new Response("{}", { status: 429, headers: { "Retry-After": "60" } });
+
+    c.captureException(errorAt("render"));
+    await c.flush();
+    hide(win);
+
+    expect(win.navigator.sendBeacon).not.toHaveBeenCalled();
+  });
+
+  it("keeps the items when the beacon is refused", async () => {
+    const c = client();
+    const win = fakeWindow();
+    win.navigator.sendBeacon = vi.fn(() => false);
+    installBrowserHooks(c, win as unknown as Window);
+
+    c.captureException(errorAt("render"));
+    hide(win);
+    await c.flush();
+
+    expect(items()).toHaveLength(1);
+  });
+});
+
+describe("console capture", () => {
+  it("turns console.error and console.warn into events and still prints", async () => {
+    const c = client();
+    const error = vi.fn();
+    const warn = vi.fn();
+    const fakeConsole = { error, warn } as unknown as Console;
+    const uninstall = installConsoleCapture(c, fakeConsole);
+
+    fakeConsole.error("failed to load", 42);
+    fakeConsole.warn(errorAt("slow", "slow call"));
+    await c.flush();
+
+    expect(error).toHaveBeenCalledWith("failed to load", 42);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(items().map((item) => [item.level, item.message])).toEqual([
+      ["error", "failed to load 42"],
+      ["warning", "slow call"],
+    ]);
+
+    uninstall();
+    expect(fakeConsole.error).toBe(error);
+  });
+});
+
+describe("node", () => {
+  function fakeProcess() {
+    const proc = new EventEmitter() as EventEmitter & { exit: ReturnType<typeof vi.fn>; stderr: { write: ReturnType<typeof vi.fn> } };
+    proc.exit = vi.fn();
+    proc.stderr = { write: vi.fn() };
+
+    return proc;
+  }
+
+  it("captures an uncaught exception, flushes, prints it and exits with 1", async () => {
+    const c = client();
+    const proc = fakeProcess();
+    installNodeHooks(c, proc as unknown as NodeProcess);
+
+    proc.emit("uncaughtException", errorAt("crash", "fatal"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.message).toBe("fatal");
+    expect(String(proc.stderr.write.mock.calls[0]![0])).toContain("at crash");
+    expect(proc.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("does the same for an unhandled rejection", async () => {
+    const c = client();
+    const proc = fakeProcess();
+    installNodeHooks(c, proc as unknown as NodeProcess);
+
+    proc.emit("unhandledRejection", errorAt("load", "rejected"), Promise.resolve());
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(items()[0]!.message).toBe("rejected");
+    expect(proc.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("does not exit when the app has its own handler", async () => {
+    const c = client();
+    const proc = fakeProcess();
+    installNodeHooks(c, proc as unknown as NodeProcess);
+    proc.on("uncaughtException", () => {});
+
+    proc.emit("uncaughtException", errorAt("crash"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(items()).toHaveLength(1);
+    expect(proc.exit).not.toHaveBeenCalled();
+    expect(proc.stderr.write).not.toHaveBeenCalled();
+  });
+
+  it("exits after 2 seconds when the flush hangs", async () => {
+    const c = client();
+    const proc = fakeProcess();
+    installNodeHooks(c, proc as unknown as NodeProcess);
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+
+    proc.emit("uncaughtException", errorAt("crash"));
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(proc.exit).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(proc.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("flushes on beforeExit", async () => {
+    const c = client();
+    const proc = fakeProcess();
+    installNodeHooks(c, proc as unknown as NodeProcess);
+
+    c.captureMessage("bye");
+    proc.emit("beforeExit", 0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(items()).toHaveLength(1);
+  });
+
+  it("removes its listeners on close", () => {
+    const c = client();
+    const proc = fakeProcess();
+    const uninstall = installNodeHooks(c, proc as unknown as NodeProcess);
+
+    uninstall();
+
+    expect(proc.listenerCount("uncaughtException")).toBe(0);
+    expect(proc.listenerCount("unhandledRejection")).toBe(0);
+    expect(proc.listenerCount("beforeExit")).toBe(0);
+  });
+});
+
+describe("safety", () => {
+  it("never throws into the host app", async () => {
+    const c = client();
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    const hostile = {
+      get stack(): string {
+        throw new Error("getter");
+      },
+      get message(): string {
+        throw new Error("getter");
+      },
+    };
+
+    expect(() => c.captureException(undefined)).not.toThrow();
+    expect(() => c.captureException(null)).not.toThrow();
+    expect(() => c.captureException(42)).not.toThrow();
+    expect(() => c.captureException({})).not.toThrow();
+    expect(() => c.captureException(hostile)).not.toThrow();
+    expect(() => c.captureException(errorAt("x"), { extra: circular })).not.toThrow();
+    expect(() => c.captureMessage(undefined as unknown as string)).not.toThrow();
+    expect(() => c.captureMessage("x", "fatal" as never)).not.toThrow();
+
+    vi.stubGlobal("fetch", () => {
+      throw new Error("sync failure");
+    });
+    await expect(c.flush()).resolves.toBeUndefined();
+
+    vi.stubGlobal("fetch", undefined);
+    await expect(c.flush()).resolves.toBeUndefined();
+  });
+
+  it("works without navigator or location", async () => {
+    vi.stubGlobal("navigator", undefined);
+    vi.stubGlobal("location", undefined);
+    const c = client();
+
+    c.captureException(errorAt("render"));
+    await c.flush();
+
+    expect(items()).toHaveLength(1);
+  });
+
+  it("ignores init with bad options", async () => {
+    expect(() => init(undefined as never)).not.toThrow();
+    expect(init({ endpoint: "", key: KEY })).toBeNull();
+    expect(init({ endpoint: ENDPOINT, key: "" })).toBeNull();
+    expect(() => captureException(new Error("no client"))).not.toThrow();
+    await expect(flush()).resolves.toBeUndefined();
+  });
+
+  it("routes module-level calls to the initialised client", async () => {
+    const c = init({ endpoint: ENDPOINT, key: KEY, captureUnhandled: false });
+    clients.push(c!);
+
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(items()).toHaveLength(1);
+  });
+});
