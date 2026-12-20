@@ -1,17 +1,17 @@
 // End-to-end smoke test against a running `wrangler dev`.
 //
-//   FAULTLINE_URL      default http://localhost:8787
-//   FAULTLINE_PASSWORD the ADMIN_PASSWORD in worker/.dev.vars
+//   SNAG_URL      default http://localhost:8787
+//   SNAG_PASSWORD the ADMIN_PASSWORD in worker/.dev.vars
 //
 // It logs in, creates a project, sends an error with the built client
 // (npm run build -w client), and reads the issue back through the admin API.
 import { Client } from "../client/dist/index.js";
 
-const base = (process.env.FAULTLINE_URL ?? "http://localhost:8787").replace(/\/$/, "");
-const password = process.env.FAULTLINE_PASSWORD;
+const base = (process.env.SNAG_URL ?? "http://localhost:8787").replace(/\/$/, "");
+const password = process.env.SNAG_PASSWORD;
 
 if (!password) {
-  console.error("Set FAULTLINE_PASSWORD to the ADMIN_PASSWORD in worker/.dev.vars");
+  console.error("Set SNAG_PASSWORD to the ADMIN_PASSWORD in worker/.dev.vars");
   process.exit(2);
 }
 
@@ -57,7 +57,7 @@ async function main() {
 
   const login = await admin("POST", "/api/login", { password });
   cookie = (login.response.headers.get("Set-Cookie") ?? "").split(";")[0];
-  check(cookie.startsWith("fl_session="), "login sets the session cookie");
+  check(cookie.startsWith("snag_session="), "login sets the session cookie");
 
   const { data: project } = await admin("POST", "/api/admin/projects", { name: `smoke-${Date.now()}` });
   check(/^[0-9a-f]{32}$/.test(project.public_key), `project ${project.name} created`);

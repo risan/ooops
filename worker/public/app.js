@@ -1,4 +1,4 @@
-// Faultline dashboard. Event text comes from anyone holding a public key, so
+// Snag dashboard. Event text comes from anyone holding a public key, so
 // every value goes into the page through textContent or a DOM property,
 // never through HTML parsing.
 "use strict";
@@ -153,7 +153,7 @@ function loginPage() {
         }
       },
     },
-    h("h1", {}, "Faultline"),
+    h("h1", {}, "Snag"),
     h("label", {}, "Admin password", password),
     h("button", { type: "submit", className: "primary" }, "Log in"),
     message,
@@ -175,7 +175,7 @@ async function loadProjects(force) {
 }
 
 function currentProjectId(projects) {
-  const saved = Number(localStorage.getItem("faultline.project"));
+  const saved = Number(localStorage.getItem("snag.project"));
 
   if (projects.some((project) => project.id === saved)) {
     return saved;
@@ -256,7 +256,7 @@ async function issuesPage() {
       filters.offset = 0;
 
       if (key === "projectId") {
-        localStorage.setItem("faultline.project", value);
+        localStorage.setItem("snag.project", value);
       }
 
       load();
@@ -429,7 +429,7 @@ function setupSnippet(project) {
   const endpoint = `${location.origin}/api/ingest`;
 
   return [
-    'import { init } from "faultline-client";',
+    'import { init } from "snag-client";',
     "",
     "init({",
     `  endpoint: "${endpoint}",`,

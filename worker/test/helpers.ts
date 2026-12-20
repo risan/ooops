@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import worker from "../src/index";
 import { clock, resetMemoryState } from "../src/budget";
 
-export const BASE = "https://faultline.test";
+export const BASE = "https://snag.test";
 export const DAY_MS = 86_400_000;
 // 2026-12-20 12:00:00 UTC
 export const NOON = Date.UTC(2026, 11, 20, 12, 0, 0);

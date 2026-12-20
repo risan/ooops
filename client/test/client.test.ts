@@ -4,7 +4,7 @@ import { Client, captureException, flush, init } from "../src/index";
 import { type NodeProcess, installBrowserHooks, installConsoleCapture, installNodeHooks } from "../src/platform";
 
 const NOON = Date.UTC(2026, 11, 20, 12, 0, 0);
-const ENDPOINT = "https://faultline.test/api/ingest";
+const ENDPOINT = "https://snag.test/api/ingest";
 const KEY = "0123456789abcdef0123456789abcdef";
 
 type Sent = { url: string; init: RequestInit; body: { release?: string; environment?: string; sdk: string; items: SentItem[] }; bytes: number };
@@ -87,7 +87,7 @@ describe("batching", () => {
     expect(sent[0]!.init.method).toBe("POST");
     expect(new Headers(sent[0]!.init.headers).get("Content-Type")).toBe("text/plain");
     expect(sent[0]!.init.keepalive).toBeUndefined();
-    expect(sent[0]!.body).toMatchObject({ release: "1.2.3", environment: "test", sdk: expect.stringMatching(/^faultline-js\//) });
+    expect(sent[0]!.body).toMatchObject({ release: "1.2.3", environment: "test", sdk: expect.stringMatching(/^snag-js\//) });
     expect(sent[0]!.body.items[0]).toMatchObject({ level: "warning", message: "hello", count: 1 });
   });
 

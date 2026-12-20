@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
-  "name": "faultline",
+  "name": "snag",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-16",
   "assets": {
@@ -11,8 +11,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "faultline",
-      // Replace with the id printed by `wrangler d1 create faultline`.
+      "database_name": "snag",
+      // Replace with the id printed by `wrangler d1 create snag`.
       // Local `wrangler dev` and the tests do not need a real id.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"

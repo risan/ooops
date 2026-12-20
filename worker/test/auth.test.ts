@@ -54,7 +54,7 @@ describe("login", () => {
 
     expect(response.status).toBe(200);
     const cookie = response.headers.get("Set-Cookie")!;
-    expect(cookie).toMatch(/^fl_session=\d+\.[A-Za-z0-9_-]+;/);
+    expect(cookie).toMatch(/^snag_session=\d+\.[A-Za-z0-9_-]+;/);
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
     expect(cookie).toContain("SameSite=Strict");
@@ -64,7 +64,7 @@ describe("login", () => {
   });
 
   it("needs the Worker's own Origin", async () => {
-    for (const origin of [null, "https://evil.test", "http://faultline.test"]) {
+    for (const origin of [null, "https://evil.test", "http://snag.test"]) {
       const response = await call(adminRequest("POST", "/api/login", { origin, body: { password: PASSWORD } }));
 
       expect(response.status).toBe(403);
@@ -149,7 +149,7 @@ describe("session", () => {
 
     expect(response.status).toBe(200);
     const cookie = response.headers.get("Set-Cookie")!;
-    expect(cookie).toMatch(/^fl_session=;/);
+    expect(cookie).toMatch(/^snag_session=;/);
     expect(cookie).toContain("Max-Age=0");
     expect(cookie).toContain("Path=/api");
   });

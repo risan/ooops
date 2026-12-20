@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 describe("scaffold", () => {
   it("answers the health route", async () => {
-    const response = await exports.default.fetch("https://faultline.test/api/health");
+    const response = await exports.default.fetch("https://snag.test/api/health");
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });

@@ -1,20 +1,20 @@
-# Faultline
+# Snag
 
 A small error tracker for personal web apps that runs entirely on the
 Cloudflare Workers **Free** plan: one Worker, one D1 database, static assets
 for the dashboard, and one Cron Trigger. No Durable Objects, KV writes or
 Queues.
 
-A thin JavaScript client (`faultline-client`, browser and Node 18+) groups
+A thin JavaScript client (`snag-client`, browser and Node 18+) groups
 errors on the device, counts repeats, and sends one small batch every 30
 seconds. The Worker stores one row per issue, a few samples, and a daily
 count, and it guards the account's free D1 limits so a noisy app cannot use
 up the quota your other D1 apps share.
 
 ```
-faultline/
+snag/
   worker/   the Worker: ingest API, admin API, cleanup cron, dashboard (public/)
-  client/   faultline-client
+  client/   snag-client
   scripts/  smoke.mjs, the end-to-end check against `wrangler dev`
 ```
 
@@ -25,7 +25,7 @@ day per account, 5 GB storage per account and **500 MB per database**. After
 a daily limit D1 fails every query on the account until 00:00 UTC. Workers
 Free allows 100,000 requests per day and 10 ms CPU per request.
 
-Faultline is built around writing few rows:
+Snag is built around writing few rows:
 
 - **Grouping on the device.** The client computes a fingerprint (level, error
   type and the top 5 stack frames: function and file name, without line,
@@ -60,7 +60,7 @@ still one item per 30-second flush, at most 2,880 items a day for that tab.
 
 With the default `DAILY_WRITE_BUDGET` of **50,000** (half the account's daily
 allowance, leaving the rest for your other D1 apps) and about 3 rows per
-item, Faultline takes roughly **16,000 items a day** across all projects. The
+item, Snag takes roughly **16,000 items a day** across all projects. The
 default per-project cap of 5,000 items a day (about 15,000 rows) lets three
 projects run at their cap at once.
 
@@ -167,10 +167,10 @@ cd worker
 npx wrangler login
 
 # 1. Create the database and put the printed database_id into wrangler.jsonc
-npx wrangler d1 create faultline
+npx wrangler d1 create snag
 
 # 2. Apply the schema
-npx wrangler d1 migrations apply faultline --remote
+npx wrangler d1 migrations apply snag --remote
 
 # 3. Set the admin password (at least 16 characters; use a long random one)
 npx wrangler secret put ADMIN_PASSWORD
@@ -193,14 +193,14 @@ Build it and add it to your app (it is not on npm):
 ```sh
 npm run build -w client
 # then, in your app:
-npm install /path/to/faultline/client
+npm install /path/to/snag/client
 ```
 
 ```js
-import { init, captureException, captureMessage, flush } from "faultline-client";
+import { init, captureException, captureMessage, flush } from "snag-client";
 
 init({
-  endpoint: "https://faultline.<your-subdomain>.workers.dev/api/ingest",
+  endpoint: "https://snag.<your-subdomain>.workers.dev/api/ingest",
   key: "<project public key>",
   release: "1.4.0",
   environment: "production",
@@ -282,11 +282,11 @@ npm run typecheck
 npm run build -w client
 cd worker
 cp .dev.vars.example .dev.vars          # set ADMIN_PASSWORD (16+ characters)
-npx wrangler d1 migrations apply faultline --local
+npx wrangler d1 migrations apply snag --local
 npx wrangler dev                        # http://localhost:8787
 
 # in another terminal, from the repo root:
-FAULTLINE_URL=http://localhost:8787 FAULTLINE_PASSWORD='<your .dev.vars password>' node scripts/smoke.mjs
+SNAG_URL=http://localhost:8787 SNAG_PASSWORD='<your .dev.vars password>' node scripts/smoke.mjs
 ```
 
 The smoke script checks the dashboard's security headers, logs in, creates a
@@ -300,7 +300,7 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
-{ "release": "1.2.3", "environment": "production", "sdk": "faultline-js/0.1.0",
+{ "release": "1.2.3", "environment": "production", "sdk": "snag-js/0.1.0",
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12,
               "first_ts": 1766224800000, "last_ts": 1766224830000,

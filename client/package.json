@@ -1,5 +1,5 @@
 {
-  "name": "faultline-client",
+  "name": "snag-client",
   "version": "0.1.0",
   "type": "module",
   "main": "./dist/index.js",

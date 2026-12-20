@@ -1,7 +1,7 @@
 import { clock } from "./budget";
 import { json, readLimitedBody } from "./http";
 
-const COOKIE_NAME = "fl_session";
+const COOKIE_NAME = "snag_session";
 const SESSION_SECONDS = 30 * 86_400;
 const MIN_PASSWORD_LENGTH = 16;
 const FAILED_LOGIN_DELAY_MS = 250;
@@ -22,7 +22,7 @@ async function hmac(keyBytes: Uint8Array, message: string): Promise<Uint8Array> 
 // The session key comes from the password, so changing the password ends
 // every session.
 async function sessionMac(password: string, expires: number): Promise<Uint8Array> {
-  const sessionKey = await hmac(encoder.encode(password), "faultline-session-v1");
+  const sessionKey = await hmac(encoder.encode(password), "snag-session-v1");
 
   return hmac(sessionKey, String(expires));
 }
@@ -106,7 +106,7 @@ export async function hasSession(request: Request, env: Env): Promise<boolean> {
 // Both sides go through an HMAC first so the comparison runs on
 // equal-length digests and leaks nothing about the password length.
 async function passwordMatches(given: string, expected: string): Promise<boolean> {
-  const key = encoder.encode("faultline-password-compare");
+  const key = encoder.encode("snag-password-compare");
   const [a, b] = await Promise.all([hmac(key, given), hmac(key, expected)]);
 
   return crypto.subtle.timingSafeEqual(a, b);

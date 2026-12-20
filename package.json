@@ -1,5 +1,5 @@
 {
-  "name": "faultline",
+  "name": "snag",
   "private": true,
   "workspaces": [
     "worker",
