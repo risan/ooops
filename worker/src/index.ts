@@ -1,5 +1,6 @@
 import { handleAdmin } from "./admin";
 import { handleLogin, handleLogout } from "./auth";
+import { clock, isDailyLimitError, nextMidnight, secondsUntil } from "./budget";
 import { json } from "./http";
 import { handleIngest, preflight } from "./ingest";
 
@@ -28,9 +29,26 @@ export default {
     }
 
     if (url.pathname.startsWith("/api/admin/")) {
-      return handleAdmin(request, env, url.pathname.slice("/api/admin".length));
+      try {
+        return await handleAdmin(request, env, url.pathname.slice("/api/admin".length));
+      } catch (error) {
+        return failed(error);
+      }
     }
 
     return json({ error: "not found" }, 404);
   },
 } satisfies ExportedHandler<Env>;
+
+function failed(error: unknown): Response {
+  if (isDailyLimitError(error)) {
+    const now = clock.now();
+    const retryAfter = secondsUntil(nextMidnight(now), now);
+
+    return json({ error: "D1 daily limit reached", retry_after: retryAfter }, 429, { "Retry-After": String(retryAfter) });
+  }
+
+  console.error("request failed", error);
+
+  return json({ error: "internal error" }, 500);
+}

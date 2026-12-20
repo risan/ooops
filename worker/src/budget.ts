@@ -27,8 +27,38 @@ export function resetMemoryState(): void {
   memory.storageFullUntil = 0;
 }
 
-export function forgetProjectKey(key: string): void {
-  memory.projects.delete(key);
+// Called after an admin change to a project (caps, key, delete) so this
+// isolate stops using what it remembered about it. Other isolates catch up
+// when their 60 s project cache expires.
+export function forgetProject(projectId: number): void {
+  for (const [key, entry] of memory.projects) {
+    if (entry.project?.id === projectId) {
+      memory.projects.delete(key);
+    }
+  }
+
+  memory.overCapUntil.delete(projectId);
+  memory.newIssuesBlockedUntil.delete(projectId);
+}
+
+// Admin actions and cleanup add their real rows written under project 0,
+// plus one for this upsert.
+export async function recordSystemWrites(db: D1Database, now: number, rowsWritten: number): Promise<void> {
+  if (rowsWritten <= 0) {
+    return;
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?1, 0, ?2)
+       ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + excluded.rows_written`,
+    )
+    .bind(dayOf(now), rowsWritten + 1)
+    .run();
+}
+
+export function rowsWrittenBy(results: D1Result[]): number {
+  return results.reduce((sum, result) => sum + (result.meta.rows_written ?? 0), 0);
 }
 
 export function dayOf(ms: number): number {

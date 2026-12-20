@@ -1,7 +1,21 @@
 import { hasSession, sameOrigin } from "./auth";
+import { clock, dailyWriteBudget, dayOf, forgetProject, recordSystemWrites, rowsWrittenBy } from "./budget";
 import { json } from "./http";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+const STATUSES = new Set(["open", "resolved", "ignored"]);
+const LEVELS = new Set(["error", "warning", "info"]);
+const MAX_NAME = 100;
+const MAX_CAP = 1_000_000;
+const CAP_FIELDS = ["daily_item_cap", "daily_new_issue_cap", "max_issues"] as const;
+const DEFAULT_PAGE = 50;
+const MAX_PAGE = 100;
+const DAILY_DAYS = 30;
+const DELETE_CHUNK_ISSUES = 100;
+const DELETE_MAX_ROWS = 5000;
+const DELETE_MAX_ROUNDS = 20;
+
+type Body = Record<string, unknown>;
 
 export async function handleAdmin(request: Request, env: Env, path: string): Promise<Response> {
   if (!(await hasSession(request, env))) {
@@ -12,9 +26,398 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     return json({ error: "forbidden" }, 403);
   }
 
-  if (path === "/me" && request.method === "GET") {
+  const method = request.method;
+
+  if (path === "/me" && method === "GET") {
     return json({ ok: true });
   }
 
+  if (path === "/usage" && method === "GET") {
+    return getUsage(env);
+  }
+
+  if (path === "/projects") {
+    if (method === "GET") {
+      return listProjects(env);
+    }
+
+    if (method === "POST") {
+      return createProject(env, await readBody(request));
+    }
+  }
+
+  if (path === "/issues" && method === "GET") {
+    return listIssues(env, new URL(request.url).searchParams);
+  }
+
+  const match = /^\/(projects|issues)\/(\d{1,15})$/.exec(path);
+
+  if (match) {
+    const id = Number(match[2]);
+
+    if (match[1] === "projects") {
+      if (method === "PATCH") {
+        return updateProject(env, id, await readBody(request));
+      }
+
+      if (method === "DELETE") {
+        return deleteProject(env, id);
+      }
+    }
+
+    if (match[1] === "issues") {
+      if (method === "GET") {
+        return getIssue(env, id);
+      }
+
+      if (method === "PATCH") {
+        return updateIssue(env, id, await readBody(request));
+      }
+
+      if (method === "DELETE") {
+        return deleteIssue(env, id);
+      }
+    }
+  }
+
   return json({ error: "not found" }, 404);
+}
+
+async function readBody(request: Request): Promise<Body | null> {
+  try {
+    const body = await request.json();
+
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return null;
+    }
+
+    return body as Body;
+  } catch {
+    return null;
+  }
+}
+
+function isCap(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_CAP;
+}
+
+function newPublicKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+const PROJECT_COLUMNS = "id, name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at";
+
+async function listProjects(env: Env): Promise<Response> {
+  const { results } = await env.DB.prepare(
+    `SELECT p.id, p.name, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at,
+       COALESCE(u.items, 0) AS today_items, COALESCE(u.dropped, 0) AS today_dropped,
+       COALESCE(u.rows_written, 0) AS today_rows_written
+     FROM projects p LEFT JOIN usage_daily u ON u.day = ?1 AND u.project_id = p.id
+     ORDER BY p.name`,
+  )
+    .bind(dayOf(clock.now()))
+    .all();
+
+  return json({ projects: results });
+}
+
+async function createProject(env: Env, body: Body | null): Promise<Response> {
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+
+  if (name === "" || name.length > MAX_NAME) {
+    return json({ error: `name must be 1 to ${MAX_NAME} characters` }, 400);
+  }
+
+  const caps: Record<string, number> = { daily_item_cap: 5000, daily_new_issue_cap: 200, max_issues: 2000 };
+
+  for (const field of CAP_FIELDS) {
+    if (body?.[field] === undefined) {
+      continue;
+    }
+
+    if (!isCap(body[field])) {
+      return json({ error: `${field} must be an integer from 1 to ${MAX_CAP}` }, 400);
+    }
+
+    caps[field] = body[field];
+  }
+
+  const now = clock.now();
+
+  try {
+    const result = await env.DB.prepare(
+      `INSERT INTO projects (name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at)
+       VALUES (?, ?, ?, ?, ?, ?) RETURNING ${PROJECT_COLUMNS}`,
+    )
+      .bind(name, newPublicKey(), caps.daily_item_cap, caps.daily_new_issue_cap, caps.max_issues, now)
+      .run();
+    await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
+
+    return json(result.results[0], 201);
+  } catch (error) {
+    if (String(error).includes("UNIQUE constraint failed: projects.name")) {
+      return json({ error: "a project with this name exists" }, 409);
+    }
+
+    throw error;
+  }
+}
+
+async function updateProject(env: Env, id: number, body: Body | null): Promise<Response> {
+  if (!body) {
+    return json({ error: "bad body" }, 400);
+  }
+
+  const sets: string[] = [];
+  const values: unknown[] = [];
+
+  for (const field of CAP_FIELDS) {
+    if (body[field] === undefined) {
+      continue;
+    }
+
+    if (!isCap(body[field])) {
+      return json({ error: `${field} must be an integer from 1 to ${MAX_CAP}` }, 400);
+    }
+
+    sets.push(`${field} = ?`);
+    values.push(body[field]);
+  }
+
+  if (body.rotate_key === true) {
+    sets.push("public_key = ?");
+    values.push(newPublicKey());
+  }
+
+  if (sets.length === 0) {
+    return json({ error: "nothing to change" }, 400);
+  }
+
+  const now = clock.now();
+  const result = await env.DB.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ? RETURNING ${PROJECT_COLUMNS}`)
+    .bind(...values, id)
+    .run();
+
+  if (result.results.length === 0) {
+    return json({ error: "not found" }, 404);
+  }
+
+  forgetProject(id);
+  await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
+
+  return json(result.results[0]);
+}
+
+// The project row goes first so its key stops working at once. Its issues
+// then go in bounded chunks; the dashboard repeats the call until done, and
+// the cleanup cron sweeps anything left behind.
+async function deleteProject(env: Env, id: number): Promise<Response> {
+  const db = env.DB;
+  const now = clock.now();
+  const removed = await db.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
+  let written = rowsWrittenBy([removed]);
+  let done = false;
+
+  forgetProject(id);
+
+  const chunk = "SELECT id FROM issues WHERE project_id = ?1 ORDER BY id LIMIT ?2";
+
+  for (let round = 0; round < DELETE_MAX_ROUNDS && written < DELETE_MAX_ROWS; round += 1) {
+    const results = await db.batch([
+      db.prepare(`DELETE FROM samples WHERE issue_id IN (${chunk})`).bind(id, DELETE_CHUNK_ISSUES),
+      db.prepare(`DELETE FROM issue_daily WHERE issue_id IN (${chunk})`).bind(id, DELETE_CHUNK_ISSUES),
+      db.prepare(`DELETE FROM issues WHERE id IN (${chunk})`).bind(id, DELETE_CHUNK_ISSUES),
+    ]);
+    written += rowsWrittenBy(results);
+
+    if (results[2]!.meta.changes < DELETE_CHUNK_ISSUES) {
+      done = true;
+      break;
+    }
+  }
+
+  await recordSystemWrites(db, now, written);
+
+  return json({ done });
+}
+
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+function intParam(params: URLSearchParams, name: string, fallback: number): number | null {
+  const raw = params.get(name);
+
+  if (raw === null || raw === "") {
+    return fallback;
+  }
+
+  if (!/^\d{1,9}$/.test(raw)) {
+    return null;
+  }
+
+  return Number(raw);
+}
+
+// The list reads the project's issues through the UNIQUE (project_id,
+// fingerprint) index prefix and sorts without an index: an index on
+// last_seen or count would cost a row written on every ingest upsert.
+async function listIssues(env: Env, params: URLSearchParams): Promise<Response> {
+  const projectId = params.get("project_id") ?? "";
+
+  if (!/^\d{1,15}$/.test(projectId)) {
+    return json({ error: "project_id is required" }, 400);
+  }
+
+  const where = ["project_id = ?"];
+  const values: unknown[] = [Number(projectId)];
+  const status = params.get("status");
+  const level = params.get("level");
+  const query = params.get("q") ?? "";
+  const sort = params.get("sort") ?? "last_seen";
+  const limit = intParam(params, "limit", DEFAULT_PAGE);
+  const offset = intParam(params, "offset", 0);
+
+  if (status !== null && status !== "") {
+    if (!STATUSES.has(status)) {
+      return json({ error: "bad status" }, 400);
+    }
+
+    where.push("status = ?");
+    values.push(status);
+  }
+
+  if (level !== null && level !== "") {
+    if (!LEVELS.has(level)) {
+      return json({ error: "bad level" }, 400);
+    }
+
+    where.push("level = ?");
+    values.push(level);
+  }
+
+  if (query !== "") {
+    const pattern = `%${escapeLike(query.slice(0, 200))}%`;
+    where.push("(message LIKE ? ESCAPE '\\' OR type LIKE ? ESCAPE '\\')");
+    values.push(pattern, pattern);
+  }
+
+  if (sort !== "last_seen" && sort !== "count") {
+    return json({ error: "sort must be last_seen or count" }, 400);
+  }
+
+  if (limit === null || limit < 1 || limit > MAX_PAGE) {
+    return json({ error: `limit must be 1 to ${MAX_PAGE}` }, 400);
+  }
+
+  if (offset === null) {
+    return json({ error: "bad offset" }, 400);
+  }
+
+  const filter = where.join(" AND ");
+  const [rows, total] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare(
+      `SELECT id, fingerprint, level, type, message, status, count, first_seen, last_seen, last_release
+       FROM issues WHERE ${filter} ORDER BY ${sort} DESC, id DESC LIMIT ? OFFSET ?`,
+    ).bind(...values, limit, offset),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM issues WHERE ${filter}`).bind(...values),
+  ]);
+
+  return json({ issues: rows!.results, total: total!.results[0]!.n });
+}
+
+async function getIssue(env: Env, id: number): Promise<Response> {
+  const today = dayOf(clock.now());
+  const [issue, samples, daily] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare("SELECT * FROM issues WHERE id = ?").bind(id),
+    env.DB.prepare("SELECT slot, ts, release, environment, data FROM samples WHERE issue_id = ? ORDER BY ts DESC").bind(id),
+    env.DB.prepare("SELECT day, count FROM issue_daily WHERE issue_id = ? AND day > ? AND day <= ? ORDER BY day").bind(
+      id,
+      today - DAILY_DAYS,
+      today,
+    ),
+  ]);
+
+  if (issue!.results.length === 0) {
+    return json({ error: "not found" }, 404);
+  }
+
+  return json({
+    issue: issue!.results[0],
+    samples: samples!.results.map((sample) => ({ ...sample, data: parseSample(sample.data) })),
+    daily: daily!.results,
+    today,
+  });
+}
+
+function parseSample(data: unknown): unknown {
+  try {
+    return JSON.parse(String(data));
+  } catch {
+    return null;
+  }
+}
+
+async function updateIssue(env: Env, id: number, body: Body | null): Promise<Response> {
+  const status = body?.status;
+
+  if (typeof status !== "string" || !STATUSES.has(status)) {
+    return json({ error: "status must be open, resolved or ignored" }, 400);
+  }
+
+  const now = clock.now();
+  const result = await env.DB.prepare("UPDATE issues SET status = ? WHERE id = ?").bind(status, id).run();
+
+  if (result.meta.changes === 0) {
+    return json({ error: "not found" }, 404);
+  }
+
+  await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
+
+  return json({ ok: true });
+}
+
+async function deleteIssue(env: Env, id: number): Promise<Response> {
+  const now = clock.now();
+  const results = await env.DB.batch([
+    env.DB.prepare("DELETE FROM samples WHERE issue_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM issue_daily WHERE issue_id = ?").bind(id),
+    env.DB.prepare("DELETE FROM issues WHERE id = ?").bind(id),
+  ]);
+
+  if (results[2]!.meta.changes === 0) {
+    return json({ error: "not found" }, 404);
+  }
+
+  await recordSystemWrites(env.DB, now, rowsWrittenBy(results));
+
+  return json({ ok: true });
+}
+
+async function getUsage(env: Env): Promise<Response> {
+  const day = dayOf(clock.now());
+  const budget = dailyWriteBudget(env);
+  const [totals, projects] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(rows_written), 0) AS rows_written,
+         COALESCE(SUM(CASE WHEN project_id = 0 THEN rows_written END), 0) AS system_rows_written
+       FROM usage_daily WHERE day = ?`,
+    ).bind(day),
+    env.DB.prepare(
+      `SELECT p.id, p.name, COALESCE(u.items, 0) AS items, p.daily_item_cap,
+         COALESCE(u.dropped, 0) AS dropped, COALESCE(u.rows_written, 0) AS rows_written
+       FROM projects p LEFT JOIN usage_daily u ON u.day = ? AND u.project_id = p.id
+       ORDER BY p.name`,
+    ).bind(day),
+  ]);
+
+  return json({
+    day,
+    budget,
+    counts_only_at: Math.floor(budget * 0.8),
+    ...totals!.results[0],
+    projects: projects!.results,
+  });
 }
