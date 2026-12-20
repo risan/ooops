@@ -198,7 +198,7 @@ The account is pinned in `worker/cloudflare.config.ts`.
    Check an actual application's ingest and browser preflight still work.
 7. Retain the deployed version, protected app AUD, policy readback and
    verification results with the rollout record. `HANDOFF.md` is a dated
-   pre-cutover snapshot; it need not be rewritten as part of rollout.
+   operational snapshot; it need not be rewritten as part of every rollout.
    Retire the deployed legacy password secret only after successful
    verification, using approved secret tooling.
 
@@ -278,8 +278,33 @@ Behavior:
   then prints the error and exits with code 1, as Node would.
 - The client never throws into your app.
 
-Minified function names change between builds, so fingerprints of minified
-code can change when you release; source maps are out of scope for v1.
+Grouping removes recognized hexadecimal, Vite hyphen-separated and Astro
+dot-separated build hashes from JavaScript file names. For example,
+`dividend-setting.zgMZs48Q.js` groups by `dividend-setting.js`; ordinary
+lowercase names such as `vendor.cafebabe.js` stay intact. Minified function
+names can still change between builds and split fingerprints. This change
+applies when the updated client generates new events; stored issues are
+not regrouped.
+
+For readable production stacks, see [SOURCEMAPS.md](SOURCEMAPS.md). Import
+private source maps locally in the dashboard browser, matched to the
+project, exact sample release and generated URL pathname/query. Maps stay
+in browser-local IndexedDB and are not uploaded. Mapping changes only the
+displayed stack; it does not change stored events or fingerprints.
+
+## Analytics
+
+The dashboard's Analytics view summarizes retained events over **7 or 30 UTC
+days**, including today, across all projects or one selected project. It
+shows daily counts, error/warning/info totals, active/open/new issue counts,
+and the top 10 issues ranked by events in the selected window. Today is
+partial; missing days display zero.
+
+Analytics reads existing `issue_daily` counters and adds **no ingest writes
+or schema changes**. Opening the view performs admin reads. Counts describe
+retained data, not lifetime totals: deleted projects/issues are excluded,
+retention removes older days, and events ingested in counts-only mode do not
+update daily counters. The Usage view remains the place to inspect D1 costs.
 
 ## Security
 
@@ -393,4 +418,9 @@ GET    /api/admin/issues/:id             -> issue, samples, last 30 days of coun
 PATCH  /api/admin/issues/:id {status: open|resolved|ignored}
 DELETE /api/admin/issues/:id
 GET    /api/admin/usage
+GET    /api/admin/analytics?days=7|30&project_id=<optional id>
 ```
+
+Analytics defaults to 30 days. Its response contains `today` (UTC day
+number), `days`, `project_id`, `totals`, zero-filled `daily` counts, `levels`,
+and `top_issues`. Invalid days or project IDs return `400`.
