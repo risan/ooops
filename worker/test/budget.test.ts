@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { estimateWrites } from "../src/budget";
+import { estimateWrites, isDailyLimitError } from "../src/budget";
 import {
   DAY_MS,
   NOON,
@@ -307,6 +307,23 @@ describe("key lookups", () => {
     setNow(NOON + 60_001);
     await ingest(key, [item()], counted);
     expect(counted.queries()).toBe(2);
+  });
+});
+
+describe("D1 limit errors", () => {
+  it("matches D1's messages whatever the case", () => {
+    expect(
+      isDailyLimitError(
+        new Error(
+          "Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue. See https://developers.cloudflare.com/d1/platform/limits/ for more details.",
+        ),
+      ),
+    ).toBe(true);
+    expect(isDailyLimitError(new Error("D1_ERROR: Your account has exceeded D1's free tier daily row write limit."))).toBe(true);
+    expect(isDailyLimitError(new Error("Account EXCEEDED its Daily Row Write Limit"))).toBe(true);
+    expect(isDailyLimitError("Exceeded D1 Daily Row limit")).toBe(true);
+    expect(isDailyLimitError(new Error("D1 DB is overloaded"))).toBe(false);
+    expect(isDailyLimitError(new Error("Exceeded maximum DB size."))).toBe(false);
   });
 });
 

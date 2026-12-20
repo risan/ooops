@@ -106,7 +106,7 @@ export async function writeRoom(env: Env, now: number, maxRows: number, reserveS
 // D1 fails every query once the account's free daily row limits are used up:
 // "Your account has exceeded D1's free tier daily row write limit ...".
 export function isDailyLimitError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = (error instanceof Error ? error.message : String(error)).toLowerCase();
 
   return message.includes("exceeded") && message.includes("daily row");
 }
