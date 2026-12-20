@@ -25,6 +25,8 @@ async function addIssue(projectId: number, fingerprint: string, lastSeen: number
     .bind(projectId, fingerprint, lastSeen, lastSeen)
     .first<{ id: number }>();
   const id = row!.id;
+  // As ingest would, so the cron's issue_count recompute has nothing to fix.
+  await env.DB.prepare("UPDATE projects SET issue_count = issue_count + 1 WHERE id = ?").bind(projectId).run();
 
   for (const day of dailyDays) {
     await env.DB.prepare("INSERT INTO issue_daily (issue_id, day, count) VALUES (?, ?, 1)").bind(id, day).run();
@@ -119,6 +121,17 @@ describe("cleanup cron", () => {
     expect(deleted).toBeLessThanOrEqual(10);
     // The cleanup's own record: what D1 reported, plus one for the upsert.
     expect(await count("SELECT rows_written AS n FROM usage_daily WHERE project_id = 0")).toBeLessThanOrEqual(11);
+  });
+
+  it("recomputes each project's issue_count", async () => {
+    const project = await createProject("web");
+    await addIssue(project.id, "a".repeat(16), NOON);
+    await addIssue(project.id, "b".repeat(16), NOON - 91 * DAY_MS);
+    await env.DB.prepare("UPDATE projects SET issue_count = 99").run();
+
+    await runCron();
+
+    expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", project.id)).toBe(1);
   });
 
   it("records its writes under project 0", async () => {

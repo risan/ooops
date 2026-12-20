@@ -14,7 +14,6 @@ export type CachedProject = {
 export const memory = {
   projects: new Map<string, { project: CachedProject | null; expires: number }>(),
   overCapUntil: new Map<number, number>(),
-  newIssuesBlockedUntil: new Map<number, number>(),
   budgetExhaustedUntil: 0,
   storageFullUntil: 0,
 };
@@ -22,7 +21,6 @@ export const memory = {
 export function resetMemoryState(): void {
   memory.projects.clear();
   memory.overCapUntil.clear();
-  memory.newIssuesBlockedUntil.clear();
   memory.budgetExhaustedUntil = 0;
   memory.storageFullUntil = 0;
 }
@@ -38,7 +36,6 @@ export function forgetProject(projectId: number): void {
   }
 
   memory.overCapUntil.delete(projectId);
-  memory.newIssuesBlockedUntil.delete(projectId);
 }
 
 // Admin actions and cleanup add their real rows written under project 0,
@@ -116,8 +113,11 @@ export type WritePlan = {
 };
 
 // Rows written by one ingest write batch. A new issue costs its row plus its
-// UNIQUE (project_id, fingerprint) index entry; the usage upsert is the +1.
+// UNIQUE (project_id, fingerprint) index entry; the usage upsert is the +1,
+// and a batch that creates issues also bumps projects.issue_count.
 // It must never be lower than D1's meta.rows_written (see budget tests).
 export function estimateWrites(plan: WritePlan): number {
-  return plan.newIssues * 2 + plan.existingIssues + plan.samples + plan.dailyRows + 1;
+  const issueCount = plan.newIssues > 0 ? 1 : 0;
+
+  return plan.newIssues * 2 + plan.existingIssues + plan.samples + plan.dailyRows + issueCount + 1;
 }

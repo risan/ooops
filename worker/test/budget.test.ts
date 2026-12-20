@@ -185,6 +185,38 @@ describe("new issue caps", () => {
     expect(response.status).toBe(429);
   });
 
+  it("reads no COUNT scan when a batch creates issues", async () => {
+    const project = await createProject("web");
+    const counted = countingEnv();
+
+    const response = await ingest(project.key, [item({ fp: fp(1) }), item({ fp: fp(2) })], counted);
+
+    expect(response.status).toBe(202);
+    expect(counted.batches).toHaveLength(2);
+    expect(counted.sqls.filter((sql) => /COUNT\(/i.test(sql))).toEqual([]);
+  });
+
+  it("counts a new issue toward today's cap whatever its first_ts", async () => {
+    const project = await createProject("web", { daily_new_issue_cap: 1 });
+
+    await ingest(project.key, [item({ fp: fp(1), first_ts: NOON - 23 * HOUR_MS, last_ts: NOON - 23 * HOUR_MS })]);
+    const response = await ingest(project.key, [item({ fp: fp(2) })]);
+
+    expect(await response.json()).toEqual({ accepted: 0, dropped: 1 });
+  });
+
+  it("keeps projects.issue_count and usage new_issues up to date", async () => {
+    const project = await createProject("web");
+
+    await ingest(project.key, [item({ fp: fp(1) }), item({ fp: fp(2) })]);
+    await ingest(project.key, [item({ fp: fp(1) }), item({ fp: fp(3) })]);
+
+    const row = await env.DB.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id).first();
+    expect(row).toEqual({ issue_count: 3 });
+    const usage = await env.DB.prepare("SELECT new_issues FROM usage_daily WHERE project_id = ?").bind(project.id).first();
+    expect(usage).toEqual({ new_issues: 3 });
+  });
+
   it("counts issues from earlier days toward max_issues but not the daily cap", async () => {
     const project = await createProject("web", { daily_new_issue_cap: 2, max_issues: 3 });
     await ingest(project.key, [item({ fp: fp(1) }), item({ fp: fp(2) })]);
@@ -196,7 +228,7 @@ describe("new issue caps", () => {
     expect((await tableCounts()).issues).toBe(3);
   });
 
-  it("does not read issue counts again once the cap is reached", async () => {
+  it("answers a batch past the new-issue cap with one read and one write batch", async () => {
     const project = await createProject("web", { daily_new_issue_cap: 1 });
     await ingest(project.key, [item({ fp: fp(1) })]);
     await ingest(project.key, [item({ fp: fp(2) })]);
@@ -267,7 +299,8 @@ describe("key lookups", () => {
 describe("write estimate", () => {
   it("adds up statement costs", () => {
     expect(estimateWrites({ newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 })).toBe(1);
-    expect(estimateWrites({ newIssues: 2, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(14);
+    expect(estimateWrites({ newIssues: 2, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(15);
+    expect(estimateWrites({ newIssues: 0, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(10);
   });
 
   async function recorded(projectId: number): Promise<number> {

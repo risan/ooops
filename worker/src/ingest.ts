@@ -9,7 +9,6 @@ import {
   memory,
   nextMidnight,
   secondsUntil,
-  startOfDay,
   type WritePlan,
 } from "./budget";
 import { json } from "./http";
@@ -353,14 +352,15 @@ const DAILY_UPSERT = `INSERT INTO issue_daily (issue_id, day, count)
 SELECT id, ?1, ?2 FROM issues WHERE project_id = ?3 AND fingerprint = ?4
 ON CONFLICT (issue_id, day) DO UPDATE SET count = count + excluded.count`;
 
-const USAGE_UPSERT = `INSERT INTO usage_daily (day, project_id, rows_written, items, dropped)
-VALUES (?1, ?2, ?3, ?4, ?5)
+const USAGE_UPSERT = `INSERT INTO usage_daily (day, project_id, rows_written, items, dropped, new_issues)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
 ON CONFLICT (day, project_id) DO UPDATE SET
   rows_written = rows_written + excluded.rows_written,
   items = items + excluded.items,
-  dropped = dropped + excluded.dropped`;
+  dropped = dropped + excluded.dropped,
+  new_issues = new_issues + excluded.new_issues`;
 
-type Usage = { total: number; project_items: number };
+type Usage = { total: number; project_items: number; project_new_issues: number };
 
 async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: number): Promise<Response> {
   const db = env.DB;
@@ -368,21 +368,25 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const budget = dailyWriteBudget(env);
   const fingerprints = batch.items.map((item) => item.fp);
   const placeholders = fingerprints.map((_, index) => `?${index + 2}`).join(", ");
-  const [usageResult, existingResult] = await db.batch<Usage | ExistingIssue>([
+  const [usageResult, existingResult, projectResult] = await db.batch<Usage | ExistingIssue | { issue_count: number }>([
     db
       .prepare(
         // Dropped items count toward the cap too, so a flood of new
         // fingerprints past the new-issue caps stays bounded per project.
         `SELECT COALESCE(SUM(rows_written), 0) AS total,
-           COALESCE(SUM(CASE WHEN project_id = ?1 THEN items + dropped END), 0) AS project_items
+           COALESCE(SUM(CASE WHEN project_id = ?1 THEN items + dropped END), 0) AS project_items,
+           COALESCE(SUM(CASE WHEN project_id = ?1 THEN new_issues END), 0) AS project_new_issues
          FROM usage_daily WHERE day = ?2`,
       )
       .bind(project.id, today),
     db
       .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
       .bind(project.id, ...fingerprints),
+    // Not from the 60 s project cache: the count moves with every new issue.
+    db.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id),
   ]);
   const usage = usageResult!.results[0] as Usage;
+  const issueCount = (projectResult!.results[0] as { issue_count: number } | undefined)?.issue_count ?? 0;
   const existing = new Map((existingResult!.results as ExistingIssue[]).map((row) => [row.fingerprint, row]));
 
   if (usage.total >= budget) {
@@ -399,12 +403,9 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
 
   const storageFull = memory.storageFullUntil > now;
   const countsOnly = storageFull || usage.total >= budget * 0.8;
-  const newCount = batch.items.filter((item) => !existing.has(item.fp)).length;
-  let allowedNew = storageFull ? 0 : newCount;
-
-  if (allowedNew > 0) {
-    allowedNew = Math.min(allowedNew, await newIssueRoom(db, project, now));
-  }
+  const allowedNew = storageFull
+    ? 0
+    : Math.max(0, Math.min(project.max_issues - issueCount, project.daily_new_issue_cap - usage.project_new_issues));
 
   const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 };
   const statements: D1PreparedStatement[] = [];
@@ -461,8 +462,12 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     accepted += 1;
   }
 
+  if (plan.newIssues > 0) {
+    statements.push(db.prepare("UPDATE projects SET issue_count = issue_count + ? WHERE id = ?").bind(plan.newIssues, project.id));
+  }
+
   const estimate = estimateWrites(plan);
-  statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimate, accepted, dropped));
+  statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimate, accepted, dropped, plan.newIssues));
   const results = await db.batch(statements);
 
   noteStorageSize(env, results, now);
@@ -480,32 +485,6 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   }
 
   return reply({ accepted }, 202);
-}
-
-// Only read when the batch would create issues, so batches of known issues
-// (the common case) skip these index scans.
-async function newIssueRoom(db: D1Database, project: CachedProject, now: number): Promise<number> {
-  const blockedUntil = memory.newIssuesBlockedUntil.get(project.id) ?? 0;
-
-  if (blockedUntil > now) {
-    return 0;
-  }
-
-  const [totalResult, todayResult] = await db.batch<{ n: number }>([
-    db.prepare("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?").bind(project.id),
-    db.prepare("SELECT COUNT(*) AS n FROM issues WHERE project_id = ? AND first_seen >= ?").bind(project.id, startOfDay(now)),
-  ]);
-  const totalRoom = project.max_issues - totalResult!.results[0]!.n;
-  const todayRoom = project.daily_new_issue_cap - todayResult!.results[0]!.n;
-
-  if (todayRoom <= 0) {
-    memory.newIssuesBlockedUntil.set(project.id, nextMidnight(now));
-  } else if (totalRoom <= 0) {
-    // Deletes and cleanup can make room, so look again soon.
-    memory.newIssuesBlockedUntil.set(project.id, now + STORAGE_RECHECK_MS);
-  }
-
-  return Math.max(0, Math.min(totalRoom, todayRoom));
 }
 
 function noteStorageSize(env: Env, results: D1Result[], now: number): void {

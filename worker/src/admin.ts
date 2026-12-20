@@ -382,12 +382,13 @@ async function updateIssue(env: Env, id: number, body: Body | null): Promise<Res
 async function deleteIssue(env: Env, id: number): Promise<Response> {
   const now = clock.now();
   const results = await env.DB.batch([
+    env.DB.prepare("UPDATE projects SET issue_count = MAX(0, issue_count - 1) WHERE id = (SELECT project_id FROM issues WHERE id = ?)").bind(id),
     env.DB.prepare("DELETE FROM samples WHERE issue_id = ?").bind(id),
     env.DB.prepare("DELETE FROM issue_daily WHERE issue_id = ?").bind(id),
     env.DB.prepare("DELETE FROM issues WHERE id = ?").bind(id),
   ]);
 
-  if (results[2]!.meta.changes === 0) {
+  if (results[3]!.meta.changes === 0) {
     return json({ error: "not found" }, 404);
   }
 

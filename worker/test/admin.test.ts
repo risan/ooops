@@ -294,6 +294,8 @@ describe("issues", () => {
     expect(deleted).toEqual({ status: 200, body: { ok: true } });
     const counts = await tableCounts();
     expect(counts).toMatchObject({ issues: 2, samples: 0, issue_daily: 2 });
+    const project = await env.DB.prepare("SELECT issue_count FROM projects").first();
+    expect(project).toEqual({ issue_count: 2 });
     expect((await admin("DELETE", `/api/admin/issues/${one!.id}`)).status).toBe(404);
   });
 });

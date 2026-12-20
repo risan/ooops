@@ -11,6 +11,9 @@ CREATE TABLE projects (
   daily_item_cap INTEGER NOT NULL DEFAULT 5000,
   daily_new_issue_cap INTEGER NOT NULL DEFAULT 200,
   max_issues INTEGER NOT NULL DEFAULT 2000,
+  -- Kept by ingest and deletes so the max_issues check needs no COUNT scan;
+  -- the 03:00 UTC cron recomputes it to undo drift from concurrent upserts.
+  issue_count INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL
 );
 
@@ -60,5 +63,7 @@ CREATE TABLE usage_daily (
   rows_written INTEGER NOT NULL DEFAULT 0,
   items INTEGER NOT NULL DEFAULT 0,
   dropped INTEGER NOT NULL DEFAULT 0,
+  -- Issues created that day (server time), for daily_new_issue_cap.
+  new_issues INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, project_id)
 ) WITHOUT ROWID;

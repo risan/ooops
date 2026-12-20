@@ -83,6 +83,19 @@ async function cleanup(env: Env, now: number): Promise<CleanupResult> {
     }
   }
 
+  // Undo drift in issue_count (concurrent batches can both count one new
+  // issue). One COUNT per project, and only changed rows are written.
+  if (remaining > 0) {
+    const result = await db
+      .prepare(
+        `UPDATE projects SET issue_count = (SELECT COUNT(*) FROM issues WHERE issues.project_id = projects.id)
+         WHERE issue_count != (SELECT COUNT(*) FROM issues WHERE issues.project_id = projects.id)`,
+      )
+      .run();
+    written += rowsWrittenBy([result]);
+    remaining -= rowsWrittenBy([result]);
+  }
+
   // Joining from issues keeps the reads near the issue count: one primary
   // key seek per issue instead of a scan of every daily row.
   if (remaining > 0) {
