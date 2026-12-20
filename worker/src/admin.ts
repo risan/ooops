@@ -43,6 +43,10 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     return json({ ok: true });
   }
 
+  if (path === "/analytics" && method === "GET") {
+    return getAnalytics(env, new URL(request.url).searchParams);
+  }
+
   if (path === "/usage" && method === "GET") {
     return getUsage(env);
   }
@@ -443,5 +447,75 @@ async function getUsage(env: Env): Promise<Response> {
     counts_only_at: Math.floor(budget * 0.8),
     ...totals!.results[0],
     projects: projects!.results,
+  });
+}
+
+async function getAnalytics(env: Env, params: URLSearchParams): Promise<Response> {
+  const days = params.get("days") ?? "30";
+  const projectId = params.get("project_id");
+
+  if (days !== "7" && days !== "30") {
+    return json({ error: "days must be 7 or 30" }, 400);
+  }
+
+  if (projectId !== null && !/^[1-9]\d{0,14}$/.test(projectId)) {
+    return json({ error: "bad project_id" }, 400);
+  }
+
+  const today = dayOf(clock.now());
+  const start = today - Number(days) + 1;
+  const filter = projectId === null ? "" : "AND i.project_id = ?3";
+  const values = projectId === null ? [start, today] : [start, today, Number(projectId)];
+  // Start with existing projects and issues, then probe each issue's primary-key
+  // day range. CROSS JOIN keeps SQLite from scanning all historical daily rows.
+  // Deleted projects and their pending cleanup rows are excluded.
+  const from = `FROM projects p CROSS JOIN issues i ON i.project_id = p.id
+    CROSS JOIN issue_daily d ON d.issue_id = i.id AND d.day >= ?1 AND d.day <= ?2
+    WHERE 1 = 1 ${filter}`;
+  const [daily, ranked] = await env.DB.batch<Record<string, unknown>>([
+    env.DB.prepare(`SELECT d.day, i.level, SUM(d.count) AS count ${from} GROUP BY d.day, i.level`).bind(...values),
+    env.DB.prepare(`WITH active AS (
+      SELECT i.id, i.project_id, p.name AS project_name, i.message, i.type, i.level, i.status,
+        i.first_seen, SUM(d.count) AS events ${from} GROUP BY i.id
+    ) SELECT *, SUM(events) OVER () AS total_events, COUNT(*) OVER () AS active_issues,
+      SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) OVER () AS open_issues,
+      SUM(CASE WHEN first_seen >= ?1 * 86400000 AND first_seen < (?2 + 1) * 86400000 THEN 1 ELSE 0 END)
+        OVER () AS new_issues
+    FROM active ORDER BY events DESC, id DESC LIMIT 10`).bind(...values),
+  ]);
+  const series = Array.from({ length: Number(days) }, (_, index) => ({ day: start + index, count: 0 }));
+  const levels: Record<string, number> = { error: 0, warning: 0, info: 0 };
+
+  for (const row of daily!.results) {
+    const count = Number(row.count);
+    series[Number(row.day) - start]!.count += count;
+    const level = String(row.level);
+    levels[level] = (levels[level] ?? 0) + count;
+  }
+
+  const totals = ranked!.results[0];
+
+  return json({
+    today,
+    days: Number(days),
+    project_id: projectId === null ? null : Number(projectId),
+    totals: {
+      events: Number(totals?.total_events ?? 0),
+      active_issues: Number(totals?.active_issues ?? 0),
+      open_issues: Number(totals?.open_issues ?? 0),
+      new_issues: Number(totals?.new_issues ?? 0),
+    },
+    daily: series,
+    levels,
+    top_issues: ranked!.results.map((row) => ({
+      id: row.id,
+      project_id: row.project_id,
+      project_name: row.project_name,
+      message: row.message,
+      type: row.type,
+      level: row.level,
+      status: row.status,
+      events: Number(row.events),
+    })),
   });
 }
