@@ -13,14 +13,16 @@ export type CachedProject = {
 // so losing it (a new isolate) only costs one extra query.
 export const memory = {
   projects: new Map<string, { project: CachedProject | null; expires: number }>(),
-  overCapUntil: new Map<number, number>(),
+  // The cap a flag was set under: a cache refresh that shows another cap
+  // drops the flag.
+  overCap: new Map<number, { until: number; cap: number }>(),
   budgetExhaustedUntil: 0,
   storageFullUntil: 0,
 };
 
 export function resetMemoryState(): void {
   memory.projects.clear();
-  memory.overCapUntil.clear();
+  memory.overCap.clear();
   memory.budgetExhaustedUntil = 0;
   memory.storageFullUntil = 0;
 }
@@ -35,7 +37,7 @@ export function forgetProject(projectId: number): void {
     }
   }
 
-  memory.overCapUntil.delete(projectId);
+  memory.overCap.delete(projectId);
 }
 
 // Admin actions and cleanup add their real rows written under project 0,

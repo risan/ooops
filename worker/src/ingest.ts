@@ -111,7 +111,7 @@ export async function handleIngest(request: Request, env: Env): Promise<Response
       return reply({ error: "unknown key" }, 401);
     }
 
-    const overCapUntil = memory.overCapUntil.get(project.id) ?? 0;
+    const overCapUntil = memory.overCap.get(project.id)?.until ?? 0;
 
     if (overCapUntil > now) {
       return tooMany("project daily item cap reached", overCapUntil, now);
@@ -329,6 +329,10 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 
   memory.projects.set(key, { project, expires: now + PROJECT_CACHE_MS });
 
+  if (project && memory.overCap.get(project.id)?.cap !== project.daily_item_cap) {
+    memory.overCap.delete(project.id);
+  }
+
   return project;
 }
 
@@ -396,7 +400,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   }
 
   if (usage.project_items + batch.items.length > project.daily_item_cap) {
-    memory.overCapUntil.set(project.id, nextMidnight(now));
+    memory.overCap.set(project.id, { until: nextMidnight(now), cap: project.daily_item_cap });
 
     return tooMany("project daily item cap reached", nextMidnight(now), now);
   }
@@ -473,7 +477,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   noteStorageSize(env, results, now);
 
   if (usage.project_items + batch.items.length >= project.daily_item_cap) {
-    memory.overCapUntil.set(project.id, nextMidnight(now));
+    memory.overCap.set(project.id, { until: nextMidnight(now), cap: project.daily_item_cap });
   }
 
   if (usage.total + estimate >= budget) {

@@ -79,6 +79,20 @@ describe("project daily item cap", () => {
     expect(counted.queries()).toBe(0);
   });
 
+  it("drops the over-cap flag when a cache refresh shows a new cap", async () => {
+    const project = await createProject("web", { daily_item_cap: 1 });
+    await ingest(project.key, [item({ fp: fp(1) })]);
+    expect((await ingest(project.key, [item({ fp: fp(2) })])).status).toBe(429);
+    // Changed by another isolate: this one only learns it from the database.
+    await env.DB.prepare("UPDATE projects SET daily_item_cap = 10 WHERE id = ?").bind(project.id).run();
+
+    setNow(NOON + 30_000);
+    expect((await ingest(project.key, [item({ fp: fp(2) })])).status).toBe(429);
+
+    setNow(NOON + 61_000);
+    expect((await ingest(project.key, [item({ fp: fp(2) })])).status).toBe(202);
+  });
+
   it("does not block other projects", async () => {
     const web = await createProject("web", { daily_item_cap: 1 });
     const api = await createProject("api");
