@@ -1,5 +1,6 @@
 import { handleAdmin } from "./admin";
 import { handleLogin, handleLogout } from "./auth";
+import { runCleanup } from "./cleanup";
 import { clock, isDailyLimitError, nextMidnight, secondsUntil } from "./budget";
 import { json } from "./http";
 import { handleIngest, preflight } from "./ingest";
@@ -37,6 +38,11 @@ export default {
     }
 
     return json({ error: "not found" }, 404);
+  },
+
+  async scheduled(controller, env, ctx): Promise<void> {
+    const result = await runCleanup(env);
+    console.log("cleanup", JSON.stringify(result));
   },
 } satisfies ExportedHandler<Env>;
 
