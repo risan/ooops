@@ -10,7 +10,7 @@ async function analyticsPage() {
   const range = h("div", { className: "analytics-range", role: "group", ariaLabel: "Time range" });
   const refresh = h("button", { type: "button", title: "Refresh analytics", ariaLabel: "Refresh analytics" }, icon("refresh"));
   const page = h("div", { className: "analytics-page" },
-    h("div", { className: "page-head" }, h("div", {}, h("h1", {}, "Analytics"), h("p", { className: "sub" }, "A little perspective on what's happening in your apps.")),
+    h("div", { className: "page-head" }, h("div", {}, h("h1", {}, "Analytics"), h("p", { className: "sub" }, "Retained event trends across your projects.")),
       h("div", { className: "analytics-controls" }, projectSelect, range, refresh)), content);
   let request = 0;
 
@@ -126,7 +126,7 @@ function analyticsOverview(data) {
     chart.append(bar);
   });
   const trend = h("section", { className: "card analytics-trend" }, h("div", { className: "analytics-section-head" }, h("div", {}, h("h2", {}, "Event activity"), h("p", { className: "sub" }, "Daily event volume · UTC")), h("span", { className: "analytics-total" }, `${number(total)} events`)), chart,
-    h("div", { className: "analytics-axis sub" }, analyticsDate(data.daily[0].day), analyticsDate(data.today)),
+    h("div", { className: "analytics-axis sub" }, h("span", {}, analyticsDate(data.daily[0].day)), h("span", {}, analyticsDate(data.today))),
     h("details", { className: "analytics-daily" }, h("summary", {}, "View daily counts"), h("div", { className: "analytics-daily-grid" }, data.daily.map((row) => h("div", {}, h("span", {}, analyticsDate(row.day)), h("strong", {}, number(row.count)))))));
   const breakdown = h("section", { className: "card analytics-levels" }, h("h2", {}, "Events by level"), h("p", { className: "sub" }, "Where the noise is coming from"));
 

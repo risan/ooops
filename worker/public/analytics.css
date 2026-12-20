@@ -20,7 +20,8 @@
 .analytics-bar { fill: #a78bd6; }
 .analytics-bar:hover { fill: #7957d5; }
 .analytics-bar.empty { fill: #e9e3f2; }
-.analytics-axis { display: flex; justify-content: space-between; margin: 7px 0 19px; font-size: 10px; }
+.analytics-axis { display: flex; justify-content: space-between; gap: 16px; margin: 7px 0 19px; font-size: 10px; }
+.analytics-axis > span { white-space: nowrap; }
 .analytics-daily { border-top: 1px solid var(--line); padding-top: 12px; font-size: 11px; color: var(--muted); }
 .analytics-daily summary { cursor: pointer; }
 .analytics-daily-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px 20px; margin-top: 18px; }
