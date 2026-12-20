@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DAY_MS, NOON, PASSWORD, adminRequest, call, login, resetAll, setNow } from "./helpers";
+import { BASE, DAY_MS, NOON, PASSWORD, adminRequest, call, login, resetAll, setNow } from "./helpers";
 
 beforeEach(async () => {
   await resetAll();
@@ -28,6 +28,25 @@ describe("login", () => {
     const response = await call(adminRequest("POST", "/api/login", { body: { nope: true } }));
 
     expect(response.status).toBe(401);
+  });
+
+  it("reads at most 1 KB of login body", async () => {
+    const response = await call(adminRequest("POST", "/api/login", { body: { password: PASSWORD, pad: "x".repeat(1100) } }));
+
+    expect(response.status).toBe(413);
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+  });
+
+  it("answers a failed login body read with 400", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("client went away"));
+      },
+    });
+
+    const response = await call(new Request(`${BASE}/api/login`, { method: "POST", headers: { Origin: BASE }, body: stream }));
+
+    expect(response.status).toBe(400);
   });
 
   it("sets a strict session cookie for the right password", async () => {

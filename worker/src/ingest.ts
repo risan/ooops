@@ -11,7 +11,7 @@ import {
   secondsUntil,
   type WritePlan,
 } from "./budget";
-import { json } from "./http";
+import { json, readLimitedBody } from "./http";
 
 const KEY_PATTERN = /^[0-9a-f]{32}$/;
 const FP_PATTERN = /^[0-9a-f]{8,64}$/;
@@ -92,7 +92,14 @@ export async function handleIngest(request: Request, env: Env): Promise<Response
     return tooMany("daily write budget used up", memory.budgetExhaustedUntil, now);
   }
 
-  const text = await readLimitedBody(request);
+  let text: string | null;
+
+  try {
+    text = await readLimitedBody(request, MAX_BODY_BYTES);
+  } catch {
+    // The client aborted or the body stream failed.
+    return reply({ error: "could not read body" }, 400);
+  }
 
   if (text === null) {
     return reply({ error: "body too large" }, 413);
@@ -137,50 +144,6 @@ function tooMany(error: string, until: number, now: number): Response {
   response.headers.set("Retry-After", String(retryAfter));
 
   return response;
-}
-
-async function readLimitedBody(request: Request): Promise<string | null> {
-  const declared = Number(request.headers.get("Content-Length") ?? "0");
-
-  if (declared > MAX_BODY_BYTES) {
-    return null;
-  }
-
-  if (!request.body) {
-    return "";
-  }
-
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-
-    if (done) {
-      break;
-    }
-
-    total += value.byteLength;
-
-    if (total > MAX_BODY_BYTES) {
-      await reader.cancel();
-
-      return null;
-    }
-
-    chunks.push(value);
-  }
-
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-
-  return new TextDecoder().decode(bytes);
 }
 
 function optionalLabel(value: unknown): string | null {

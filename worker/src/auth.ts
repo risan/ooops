@@ -1,11 +1,12 @@
 import { clock } from "./budget";
-import { json } from "./http";
+import { json, readLimitedBody } from "./http";
 
 const COOKIE_NAME = "fl_session";
 const SESSION_SECONDS = 30 * 86_400;
 const MIN_PASSWORD_LENGTH = 16;
 const FAILED_LOGIN_DELAY_MS = 250;
 const MAC_BYTES = 32;
+const MAX_LOGIN_BODY_BYTES = 1024;
 const encoder = new TextEncoder();
 
 function passwordConfigured(env: Env): boolean {
@@ -124,10 +125,22 @@ export async function handleLogin(request: Request, env: Env): Promise<Response>
     return json({ error: "not configured" }, 503);
   }
 
+  let text: string | null;
+
+  try {
+    text = await readLimitedBody(request, MAX_LOGIN_BODY_BYTES);
+  } catch {
+    return json({ error: "could not read body" }, 400);
+  }
+
+  if (text === null) {
+    return json({ error: "body too large" }, 413);
+  }
+
   let password: unknown;
 
   try {
-    password = ((await request.json()) as { password?: unknown }).password;
+    password = (JSON.parse(text) as { password?: unknown } | null)?.password;
   } catch {
     password = undefined;
   }

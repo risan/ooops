@@ -96,6 +96,20 @@ describe("ingest request handling", () => {
     expect(response.status).toBe(413);
   });
 
+  it("answers a failed body read with 400 and CORS headers", async () => {
+    const project = await createProject("web");
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("client went away"));
+      },
+    });
+
+    const response = await call(new Request(`${BASE}/api/ingest?key=${project.key}`, { method: "POST", body: stream }));
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
   it("rejects bad JSON and bad shapes with 400", async () => {
     const project = await createProject("web");
     const tooMany = Array.from({ length: 51 }, (_, index) => item({ fp: index.toString(16).padStart(16, "0") }));
