@@ -53,12 +53,21 @@ loadUser/<@https://app.test/assets/user.js:20:1
     expect(cleanFileName("/srv/app/server.js")).toBe("server.js");
   });
 
+  it("removes Astro dot-separated build hashes", () => {
+    expect(cleanFileName("dividend-setting.zgMZs48Q.js")).toBe("dividend-setting.js");
+    expect(cleanFileName("index.astro_astro_type_script_index_0_lang.3jf2fhET.js")).toBe(
+      "index.astro_astro_type_script_index_0_lang.js",
+    );
+    expect(cleanFileName("widget.CVbQfNVr.cjs")).toBe("widget.cjs");
+  });
+
   it("keeps names whose suffix has no digit", () => {
     expect(cleanFileName("use-settings.js")).toBe("use-settings.js");
     expect(cleanFileName("facade.js")).toBe("facade.js");
     expect(cleanFileName("decade.min.js")).toBe("decade.min.js");
     expect(cleanFileName("lib-decade.js")).toBe("lib-decade.js");
     expect(cleanFileName("vendor.cafebabe.js")).toBe("vendor.cafebabe.js");
+    expect(cleanFileName("index.settings.js")).toBe("index.settings.js");
     expect(cleanFileName("index-BxK3a9Qz.js")).toBe("index.js");
     expect(cleanFileName("app.3f2a91c.js")).toBe("app.js");
   });
@@ -92,6 +101,19 @@ describe("fingerprintOf", () => {
 
     expect(fingerprintOf({ ...base, stack: withPositions(V8_STACK, 7) })).toBe(fingerprintOf(base));
     expect(fingerprintOf({ ...base, stack: rebuilt })).toBe(fingerprintOf(base));
+  });
+
+  it("stays the same when Astro dot-separated hashes change", () => {
+    const first = {
+      ...base,
+      stack: "TypeError: x is undefined\n    at renderChart (https://app.test/assets/dividend-setting.zgMZs48Q.js:10:5)",
+    };
+    const rebuilt = {
+      ...first,
+      stack: first.stack.replace("zgMZs48Q", "C2sunxAC"),
+    };
+
+    expect(fingerprintOf(rebuilt)).toBe(fingerprintOf(first));
   });
 
   it("ignores the message when there are frames", () => {
