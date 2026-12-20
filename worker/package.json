@@ -5,8 +5,9 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "test": "vitest run && npm run check:dashboard",
+    "typecheck": "tsc --noEmit",
+    "check:dashboard": "node --check public/app.js && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"'\\'']style' public/"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.0",
