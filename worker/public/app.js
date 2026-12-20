@@ -521,11 +521,13 @@ function projectCard(project) {
       return;
     }
 
+    let calls = 0;
+
     try {
       let done = false;
 
       // Large projects are deleted in bounded chunks, one call each.
-      for (let calls = 0; !done && calls < 200; calls += 1) {
+      for (; !done && calls < 200; calls += 1) {
         message.textContent = calls > 0 ? `Deleting... (${calls})` : "Deleting...";
         const result = await api("DELETE", `/api/admin/projects/${project.id}`);
         done = result.done;
@@ -541,7 +543,14 @@ function projectCard(project) {
 
       projectsPage();
     } catch (error) {
-      message.textContent = error.message;
+      if (error.status !== 429) {
+        message.textContent = error.message;
+      } else if (calls === 0) {
+        message.textContent = `${project.name} was not deleted: today's write budget is used up. Try again after 00:00 UTC.`;
+      } else {
+        // An earlier call already removed the project row.
+        message.textContent = `${project.name} is deleted; its remaining issues are removed by the cleanup, which continues after 00:00 UTC.`;
+      }
     }
   }
 

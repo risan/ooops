@@ -233,8 +233,13 @@ async function deleteProject(env: Env, id: number): Promise<Response> {
   const room = bound.room - 1;
   const retryLater = () => json({ done: false, retry_after: secondsUntil(nextMidnight(now), now) });
 
+  // Not enough room even for the project row: nothing is deleted.
   if (room < PROJECT_ROW_ROWS) {
-    return retryLater();
+    const retryAfter = secondsUntil(nextMidnight(now), now);
+
+    return json({ error: "daily write budget used up; nothing deleted", retry_after: retryAfter }, 429, {
+      "Retry-After": String(retryAfter),
+    });
   }
 
   const removed = await db.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();

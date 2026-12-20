@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, item, login, resetAll, setNow, tableCounts } from "./helpers";
+import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, ingestRequest, item, login, resetAll, setNow, tableCounts } from "./helpers";
 
 const TODAY = Math.floor(NOON / DAY_MS);
 
@@ -22,6 +22,10 @@ async function systemRowsWritten(): Promise<number> {
   const row = await env.DB.prepare("SELECT COALESCE(SUM(rows_written), 0) AS n FROM usage_daily WHERE project_id = 0").first<{ n: number }>();
 
   return row!.n;
+}
+
+function ingestRequestFor(key: string): Request {
+  return ingestRequest(key, { items: [item()] });
 }
 
 function fp(n: number): string {
@@ -179,8 +183,22 @@ describe("projects", () => {
     await env.DB.prepare("UPDATE usage_daily SET rows_written = 1000 WHERE project_id = 999").run();
     const second = await call(adminRequest("DELETE", `/api/admin/projects/${web.id}`, { cookie }), counted);
 
-    expect(await second.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+    expect(second.status).toBe(429);
+    expect(second.headers.get("Retry-After")).toBe(String(12 * 3600));
+    expect(await second.json()).toEqual({ error: expect.any(String), retry_after: 12 * 3600 });
     expect(counted.rowsWritten()).toBe(0);
+  });
+
+  it("deletes nothing and answers 429 when the budget is used up before the call", async () => {
+    const web = await createProject("web");
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 1000)").bind(TODAY).run();
+
+    const response = await call(adminRequest("DELETE", `/api/admin/projects/${web.id}`, { cookie }), { ...env, DAILY_WRITE_BUDGET: "1000" });
+
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({ error: expect.any(String), retry_after: 12 * 3600 });
+    expect((await tableCounts()).projects).toBe(1);
+    expect((await call(ingestRequestFor(web.key))).status).toBe(202);
   });
 
   it("never reuses the id of a deleted project", async () => {
