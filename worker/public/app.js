@@ -41,7 +41,7 @@ function svg(tag, attrs) {
 }
 
 function show(...children) {
-  app.replaceChildren(...children);
+  app.replaceChildren(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
 }
 
 function when(ms) {
@@ -541,7 +541,7 @@ function projectCard(project) {
     { className: "card" },
     h("h2", {}, project.name),
     h("div", { className: "sub" }, `Key ${project.public_key} · created ${when(project.created_at)}`),
-    h("div", { className: "sub" }, `Today: ${project.today_items} of ${project.daily_item_cap} items, ${project.today_dropped} dropped, ~${project.today_rows_written} rows written`),
+    h("div", { className: "sub" }, `Today: ${project.today_items + project.today_dropped} of ${project.daily_item_cap} items (${project.today_dropped} dropped), ~${project.today_rows_written} rows written`),
     h(
       "div",
       { className: "toolbar" },
@@ -574,8 +574,8 @@ async function usagePage() {
       "tr",
       {},
       h("td", {}, project.name),
-      h("td", { className: "num" }, `${project.items.toLocaleString()} / ${project.daily_item_cap.toLocaleString()}`),
-      h("td", {}, h("progress", { max: project.daily_item_cap, value: Math.min(project.items, project.daily_item_cap) })),
+      h("td", { className: "num" }, `${(project.items + project.dropped).toLocaleString()} / ${project.daily_item_cap.toLocaleString()}`),
+      h("td", {}, h("progress", { max: project.daily_item_cap, value: Math.min(project.items + project.dropped, project.daily_item_cap) })),
       h("td", { className: "num" }, project.dropped.toLocaleString()),
       h("td", { className: "num" }, project.rows_written.toLocaleString()),
     ),
