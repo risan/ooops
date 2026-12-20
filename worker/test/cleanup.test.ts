@@ -333,4 +333,109 @@ describe("cleanup cron", () => {
 
     expect(await count("SELECT COUNT(*) AS n FROM issues")).toBe(1);
   });
+
+  it("keeps the backlog when a project delete stops during a 03:00 daily pass", async () => {
+    const cookie = await login();
+    const project = await createProject("web");
+
+    for (let n = 0; n < 5; n += 1) {
+      await addIssue(project.id, n.toString(16).padStart(16, "0"), NOON, [TODAY, TODAY - 1], 2);
+    }
+
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 990)").bind(TODAY).run();
+
+    let triggered = false;
+    const racingEnv = interceptDb(env, (sql) => sql.includes("DELETE FROM issue_daily") && sql.includes("JOIN issue_daily"), async () => {
+      if (triggered) {
+        return;
+      }
+
+      triggered = true;
+      const response = await call(adminRequest("DELETE", `/api/admin/projects/${project.id}`, { cookie }), { ...env, DAILY_WRITE_BUDGET: "1000" });
+      expect(await response.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+    });
+
+    await runCron(racingEnv, THREE_AM);
+
+    expect(triggered).toBe(true);
+    expect(await backlog()).toBe(1);
+    expect(await count("SELECT COUNT(*) AS n FROM issues")).toBeGreaterThan(0);
+
+    await env.DB.prepare("DELETE FROM usage_daily").run();
+    await runCron(env, NOON);
+
+    expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
+    expect(await backlog()).toBe(0);
+  });
+
+  it("keeps the backlog when a project delete stops during an hourly backlog pass", async () => {
+    const cookie = await login();
+    const first = await createProject("first");
+    const second = await createProject("second");
+    await addIssue(first.id, "a".repeat(16), NOON, [TODAY], 1);
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(first.id).run();
+    await setBacklog(1);
+
+    for (let n = 0; n < 5; n += 1) {
+      await addIssue(second.id, n.toString(16).padStart(16, "0"), NOON, [TODAY, TODAY - 1], 2);
+    }
+
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 999, 990)").bind(TODAY).run();
+
+    let triggered = false;
+    const racingEnv = interceptDb(env, (sql) => sql.includes("DELETE FROM issue_daily") && sql.includes("JOIN issue_daily"), async () => {
+      if (triggered) {
+        return;
+      }
+
+      triggered = true;
+      const response = await call(adminRequest("DELETE", `/api/admin/projects/${second.id}`, { cookie }), { ...env, DAILY_WRITE_BUDGET: "1000" });
+      expect(await response.json()).toEqual({ done: false, retry_after: 12 * 3600 });
+    });
+
+    await runCron(racingEnv, NOON);
+
+    expect(triggered).toBe(true);
+    expect(await backlog()).toBe(2);
+    expect(await count("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?", first.id)).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM issues WHERE project_id = ?", second.id)).toBeGreaterThan(0);
+
+    await env.DB.prepare("DELETE FROM usage_daily").run();
+    await runCron(env, NOON + 3600_000);
+
+    expect(await tableCounts()).toMatchObject({ projects: 0, issues: 0, samples: 0, issue_daily: 0 });
+    expect(await backlog()).toBe(0);
+  });
 });
+
+function interceptDb(base: Env, match: (sql: string) => boolean, beforeRun: () => Promise<void>): Env {
+  const realDb = base.DB;
+  const realSymbol = Symbol("real");
+
+  function wrap(sql: string, statement: D1PreparedStatement): D1PreparedStatement {
+    return {
+      [realSymbol]: statement,
+      bind: (...values: unknown[]) => wrap(sql, statement.bind(...values)),
+      first: (column?: string) => (column === undefined ? statement.first() : statement.first(column)),
+      run: async () => {
+        if (match(sql)) {
+          await beforeRun();
+        }
+
+        return statement.run();
+      },
+      all: () => statement.all(),
+      raw: () => statement.raw(),
+    } as unknown as D1PreparedStatement;
+  }
+
+  return {
+    ...base,
+    DB: {
+      prepare: (sql: string) => wrap(sql, realDb.prepare(sql)),
+      batch: (statements: D1PreparedStatement[]) =>
+        realDb.batch(statements.map((statement) => (statement as unknown as { [realSymbol]: D1PreparedStatement })[realSymbol])),
+      exec: (sql: string) => realDb.exec(sql),
+    } as unknown as D1Database,
+  };
+}

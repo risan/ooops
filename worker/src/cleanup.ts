@@ -112,11 +112,29 @@ function issuesThatFit(issues: { project_id: number }[], left: number): number {
   return take;
 }
 
-// Writes only when the value changes; returns the rows written.
-export async function setBacklog(db: D1Database, backlog: boolean): Promise<number> {
+// Bumps the backlog generation so a cleanup run already in progress cannot
+// clear it when it finishes.
+export async function markBacklog(db: D1Database): Promise<number> {
   const result = await db
-    .prepare("UPDATE cleanup_state SET backlog = ?1 WHERE id = 1 AND backlog != ?1")
-    .bind(backlog ? 1 : 0)
+    .prepare("UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1")
+    .run();
+
+  return rowsWrittenBy([result]);
+}
+
+async function ensureBacklog(db: D1Database): Promise<number> {
+  const result = await db
+    .prepare("UPDATE cleanup_state SET backlog = 1 WHERE id = 1 AND backlog = 0")
+    .run();
+
+  return rowsWrittenBy([result]);
+}
+
+// Clears only if no markBacklog bumped the generation since this run started.
+async function clearBacklog(db: D1Database, expected: number): Promise<number> {
+  const result = await db
+    .prepare("UPDATE cleanup_state SET backlog = 0 WHERE id = 1 AND backlog = ?1")
+    .bind(expected)
     .run();
 
   return rowsWrittenBy([result]);
@@ -154,12 +172,11 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
     return { skipped: true, rowsWritten: 0 };
   }
 
-  if (!dailyPass) {
-    const state = await db.prepare("SELECT backlog FROM cleanup_state WHERE id = 1").first<{ backlog: number }>();
+  const state = await db.prepare("SELECT backlog FROM cleanup_state WHERE id = 1").first<{ backlog: number }>();
+  const initialBacklog = state?.backlog ?? 0;
 
-    if (!state || state.backlog === 0) {
-      return { skipped: true, rowsWritten: 0 };
-    }
+  if (!dailyPass && initialBacklog === 0) {
+    return { skipped: true, rowsWritten: 0 };
   }
 
   // One row is kept for the backlog flag update at the end.
@@ -232,7 +249,12 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
     complete = complete && oldUsage;
   }
 
-  written += await setBacklog(db, !complete);
+  if (!complete) {
+    written += await ensureBacklog(db);
+  } else if (initialBacklog > 0) {
+    written += await clearBacklog(db, initialBacklog);
+  }
+
   await recordSystemWrites(db, now, written);
 
   return { skipped: false, rowsWritten: written };

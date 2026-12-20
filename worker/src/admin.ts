@@ -10,7 +10,7 @@ import {
   secondsUntil,
   writeRoom,
 } from "./budget";
-import { deleteIssues, setBacklog } from "./cleanup";
+import { deleteIssues, markBacklog } from "./cleanup";
 import { json } from "./http";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -250,7 +250,7 @@ async function deleteProject(env: Env, id: number): Promise<Response> {
 
   // The project row is gone, so the hourly cleanup can finish the rest.
   if (!result.finished) {
-    written += await setBacklog(db, true);
+    written += await markBacklog(db);
   }
 
   await recordSystemWrites(db, now, written);
