@@ -1,0 +1,37 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "faultline",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "faultline",
+      // Replace with the id printed by `wrangler d1 create faultline`.
+      // Local `wrangler dev` and the tests do not need a real id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 3 * * *"]
+  },
+  "vars": {
+    // Rows written per UTC day this Worker allows itself. The Free plan allows
+    // 100,000 per account, shared with every other D1 database on it.
+    "DAILY_WRITE_BUDGET": "50000",
+    "STORAGE_SOFT_BYTES": "400000000",
+    "RETENTION_DAYS": "30",
+    "ISSUE_RETENTION_DAYS": "90",
+    "CLEANUP_MAX_ROWS": "5000"
+  },
+  // Set with `wrangler secret put ADMIN_PASSWORD` (locally: worker/.dev.vars).
+  "secrets": {
+    "required": ["ADMIN_PASSWORD"]
+  }
+}

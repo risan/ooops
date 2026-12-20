@@ -1,0 +1,16 @@
+{
+  "name": "faultline",
+  "private": true,
+  "workspaces": [
+    "worker",
+    "client"
+  ],
+  "scripts": {
+    "test": "npm run test --workspace worker && npm run test --workspace client",
+    "typecheck": "npm run typecheck --workspace worker && npm run typecheck --workspace client"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261216.1": true
+  }
+}
