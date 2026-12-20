@@ -282,6 +282,119 @@ describe("retry policy", () => {
   });
 });
 
+describe("in-flight sends", () => {
+  function deferredFetch() {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, requestInit: RequestInit) => {
+        sent.push({ url, init: requestInit, body: JSON.parse(String(requestInit.body)), bytes: 0 });
+        calls += 1;
+
+        if (calls === 1) {
+          await gate;
+        }
+
+        return new Response("{}", { status: 202 });
+      }),
+    );
+
+    return () => release();
+  }
+
+  it("flush waits for the send in flight, then sends what came in meanwhile", async () => {
+    const c = client({ flushInterval: 1e9 });
+    const release = deferredFetch();
+
+    c.captureException(errorAt("first"));
+    const first = c.flush();
+    c.captureException(errorAt("second", "later"));
+    const second = c.flush();
+    release();
+    await first;
+    await second;
+
+    expect(sent.map((request) => request.body.items.map((sentItem) => sentItem.message))).toEqual([["boom"], ["later"]]);
+  });
+
+  it("sends a Node crash event even when a periodic send was in flight", async () => {
+    const c = client();
+    const proc = new EventEmitter() as EventEmitter & { exit: ReturnType<typeof vi.fn>; stderr: { write: ReturnType<typeof vi.fn> } };
+    proc.exit = vi.fn();
+    proc.stderr = { write: vi.fn() };
+    installNodeHooks(c, proc as unknown as NodeProcess);
+    const release = deferredFetch();
+
+    c.captureException(errorAt("periodic"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sent).toHaveLength(1);
+
+    proc.emit("uncaughtException", errorAt("crash", "fatal"));
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.body.items[0]!.message).toBe("fatal");
+    expect(proc.exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("timeouts", () => {
+  it("aborts a send after 10 seconds and treats it as a network error", async () => {
+    const c = client({ flushInterval: 1e9 });
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(controller.signal);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (url: string, requestInit: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            sent.push({ url, init: requestInit, body: JSON.parse(String(requestInit.body)), bytes: 0 });
+            requestInit.signal!.addEventListener("abort", () => reject(new DOMException("timed out", "TimeoutError")));
+          }),
+      ),
+    );
+
+    c.captureException(errorAt("render"));
+    const pending = c.flush();
+    controller.abort();
+    await pending;
+
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    expect(sent[0]!.init.signal).toBe(controller.signal);
+
+    c.captureException(errorAt("render"));
+    vi.stubGlobal("fetch", fetchStub());
+    await c.flush();
+    expect(sent).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await c.flush();
+    expect(sent.at(-1)!.body.items[0]!.count).toBe(2);
+    timeout.mockRestore();
+  });
+
+  it("sends without a signal where AbortSignal.timeout is missing", async () => {
+    const original = AbortSignal.timeout;
+    Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true, writable: true });
+
+    try {
+      const c = client();
+      c.captureException(errorAt("render"));
+      await c.flush();
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.init.signal).toBeUndefined();
+    } finally {
+      Object.defineProperty(AbortSignal, "timeout", { value: original, configurable: true, writable: true });
+    }
+  });
+});
+
 describe("limits", () => {
   it("holds at most 100 distinct issues in the buffer", async () => {
     const c = client();

@@ -19,6 +19,7 @@ const MAX_COUNT = 1_000_000;
 const BACKOFF_START_MS = 5000;
 const BACKOFF_MAX_MS = 300_000;
 const DEFAULT_RETRY_AFTER_S = 60;
+const SEND_TIMEOUT_MS = 10_000;
 const LEVELS = new Set(["error", "warning", "info"]);
 const encoder = new TextEncoder();
 
@@ -202,6 +203,16 @@ async function retryAfterSeconds(response: Response): Promise<number> {
   return DEFAULT_RETRY_AFTER_S;
 }
 
+// A hung request must not hold the buffer forever; a timeout counts as a
+// network error (back off, keep the counts).
+function sendTimeout(): AbortSignal | undefined {
+  try {
+    return typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(SEND_TIMEOUT_MS) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export class Client {
   private readonly url: string;
   private readonly base: { release?: string; environment?: string; sdk: string };
@@ -252,19 +263,25 @@ export class Client {
     }
   }
 
-  flush(): Promise<void> {
+  /** Waits for a send in flight, then sends what is buffered. Never rejects. */
+  async flush(): Promise<void> {
     try {
-      if (!this.sending) {
-        this.sending = this.send()
-          .catch(() => {})
-          .finally(() => {
-            this.sending = null;
-          });
+      while (this.sending) {
+        await this.sending;
       }
 
-      return this.sending;
+      if (this.buffer.size === 0 || Date.now() < this.blockedUntil) {
+        return;
+      }
+
+      this.sending = this.send()
+        .catch(() => {})
+        .finally(() => {
+          this.sending = null;
+        });
+      await this.sending;
     } catch {
-      return Promise.resolve();
+      // Never throw into the host app.
     }
   }
 
@@ -368,6 +385,7 @@ export class Client {
           method: "POST",
           headers: { "Content-Type": "text/plain" },
           body: JSON.stringify({ ...this.base, items: chunks[index] }),
+          signal: sendTimeout(),
         });
       } catch {
         this.backOff();
