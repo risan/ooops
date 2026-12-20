@@ -109,6 +109,8 @@ async function localSmoke() {
   check(page.status === 200 && (page.headers.get("Content-Type") ?? "").includes("text/html"), "dashboard is served");
   check(csp.includes("default-src 'self'") && csp.includes("frame-ancestors 'none'"), "dashboard has the CSP header");
   check(page.headers.get("X-Content-Type-Options") === "nosniff", "dashboard has X-Content-Type-Options");
+  const cacheControl = (page.headers.get("Cache-Control") ?? "").split(",").map((directive) => directive.trim().toLowerCase());
+  check(["private", "no-cache", "no-transform"].every((directive) => cacheControl.includes(directive)), "dashboard disables shared caching and automatic beacon injection");
 
   const login = await admin("POST", "/api/login", { password });
   cookie = (login.response.headers.get("Set-Cookie") ?? "").split(";")[0];
