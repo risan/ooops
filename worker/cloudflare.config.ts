@@ -11,6 +11,7 @@ export default defineConfig({
 		assets: {
 			runWorkerFirst: [
 				"/api/*",
+				"/mcp",
 			],
 		},
 		triggers: [
@@ -26,6 +27,7 @@ export default defineConfig({
 			CLEANUP_MAX_ROWS: bindings.text("5000"),
 			AUTH_MODE: bindings.text("access"),
 			ACCESS_TEAM_DOMAIN: bindings.text("risan.cloudflareaccess.com"),
+			ACCESS_MCP_AUD: bindings.text("a33b1a6f6f86c927060af11bfd65332e2ad55735f693dee7b0ae9aa52efa25b5"),
 			ACCESS_AUD: bindings.text("562c3c0ca44d1e06cbe695c3a456665b0c76fdee8ffe61b749c079cb402a1f7f"),
 			DB: bindings.d1({
 				name: "snag",

@@ -1,3 +1,4 @@
+import { handleMcp } from "./mcp";
 import { handleAdmin } from "./admin";
 import { authMode, handleLogin, handleLogout } from "./auth";
 import { runCleanup } from "./cleanup";
@@ -8,6 +9,10 @@ import { handleIngest, preflight } from "./ingest";
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/mcp") {
+      return handleMcp(request, env);
+    }
 
     if (url.pathname === "/api/health") {
       return json({ ok: true });

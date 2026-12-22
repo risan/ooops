@@ -67,6 +67,23 @@ async function publicSmoke() {
     );
   }
 
+  const mcp = await request("/mcp", { headers: { Accept: "application/json, text/event-stream" } });
+  const challenge = mcp.headers.get("WWW-Authenticate") ?? "";
+  const metadata = "/.well-known/cloudflare-access-protected-resource/mcp";
+  check(mcp.status === 401 && /^Bearer /i.test(challenge) && challenge.includes(`resource_metadata="${base}${metadata}"`),
+    "MCP advertises its OAuth resource metadata");
+  const resource = await (await request(metadata)).json();
+  const issuer = "https://risan.cloudflareaccess.com";
+  check(resource.resource === `${base}/mcp` && resource.authorization_servers?.includes(issuer),
+    "MCP discovery points to the expected Access team");
+  const discovery = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
+    redirect: "manual", signal: AbortSignal.timeout(15000),
+  });
+  const server = await discovery.json();
+  check(discovery.ok && server.issuer === issuer &&
+    ["authorization_endpoint", "token_endpoint", "registration_endpoint"].every(key => new URL(server[key]).origin === issuer),
+    "Access advertises OAuth login, token exchange and client registration");
+
   const health = await request("/api/health");
   const healthData = await health.json().catch(() => null);
   check(health.status === 200 && healthData?.ok === true, "health is public");

@@ -23,9 +23,9 @@ export function authMode(request: Request, env: Env): "access" | "password" {
   return "access";
 }
 
-async function hasAccessIdentity(request: Request, env: Env): Promise<boolean> {
+export async function verifyAccess(request: Request, env: Env, audience: string | undefined): Promise<"unconfigured" | "unauthorized" | "ok"> {
   if (env.AUTH_MODE !== undefined && env.AUTH_MODE !== "access") {
-    return false;
+    return "unconfigured";
   }
 
   if (
@@ -33,15 +33,18 @@ async function hasAccessIdentity(request: Request, env: Env): Promise<boolean> {
     !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/.test(env.ACCESS_TEAM_DOMAIN) ||
     typeof env.ACCESS_AUD !== "string" ||
     env.ACCESS_AUD.length === 0 ||
-    env.ACCESS_AUD.trim() !== env.ACCESS_AUD
+    env.ACCESS_AUD.trim() !== env.ACCESS_AUD ||
+    typeof audience !== "string" ||
+    !audience ||
+    audience.trim() !== audience
   ) {
-    return false;
+    return "unconfigured";
   }
 
   const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
 
   if (!assertion) {
-    return false;
+    return "unauthorized";
   }
 
   try {
@@ -54,12 +57,13 @@ async function hasAccessIdentity(request: Request, env: Env): Promise<boolean> {
     const { payload } = await jwtVerify(assertion, accessKeys.keys, {
       algorithms: ["RS256"],
       issuer,
-      audience: env.ACCESS_AUD,
+      audience,
       requiredClaims: ["exp", "iat", "sub", "email", "type"],
       currentDate: new Date(clock.now()),
     });
 
     return (
+      (payload.aud === audience || (Array.isArray(payload.aud) && payload.aud.length === 1 && payload.aud[0] === audience)) &&
       payload.type === "app" &&
       typeof payload.sub === "string" &&
       payload.sub.trim().length > 0 &&
@@ -71,9 +75,9 @@ async function hasAccessIdentity(request: Request, env: Env): Promise<boolean> {
       typeof payload.exp === "number" &&
       Number.isFinite(payload.exp) &&
       payload.exp > payload.iat
-    );
+    ) ? "ok" : "unauthorized";
   } catch {
-    return false;
+    return "unauthorized";
   }
 }
 
@@ -139,7 +143,7 @@ export function sameOrigin(request: Request): boolean {
 
 export async function hasSession(request: Request, env: Env): Promise<boolean> {
   if (authMode(request, env) !== "password") {
-    return hasAccessIdentity(request, env);
+    return (await verifyAccess(request, env, env.ACCESS_AUD)) === "ok";
   }
 
   if (!passwordConfigured(env)) {

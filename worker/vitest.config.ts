@@ -17,6 +17,7 @@ export default defineConfig({
             AUTH_MODE: "password",
             ACCESS_TEAM_DOMAIN: "",
             ACCESS_AUD: "",
+            ACCESS_MCP_AUD: "",
           },
         },
       };

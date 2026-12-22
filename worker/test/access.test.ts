@@ -256,3 +256,128 @@ describe("explicit local password mode", () => {
     expect(response.status).toBe(401);
   });
 });
+
+describe("remote MCP", () => {
+  const endpoint = "https://errors.risanb.com/mcp";
+  const audience = "test-only-mcp";
+  const config = () => accessEnv({ ACCESS_MCP_AUD: audience });
+  const ping = { jsonrpc: "2.0", id: 1, method: "ping" };
+
+  function request(assertion: string, body: unknown = ping, headers: Record<string, string> = {}) {
+    return new Request(endpoint, {
+      method: "POST",
+      headers: {
+        "Cf-Access-Jwt-Assertion": assertion,
+        "Content-Type": "application/json; charset=utf-8",
+        Accept: "application/json, text/event-stream",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("requires a distinct signed MCP human audience and keeps dashboard access separate", async () => {
+    const assertion = await token({ aud: [audience] });
+    const both = await token({ aud: [audience, AUDIENCE] });
+
+    for (const invalid of ["", await token(), both, await token({ aud: audience, type: "service" }), await token({ aud: audience, exp: NOW - 1 })]) {
+      const response = await call(request(invalid, ping, { Authorization: "Bearer fake", Cookie: await login() }), config());
+      expect(response.status).toBe(401);
+      expect(response.headers.get("Cache-Control")).toContain("no-store");
+    }
+
+    for (const invalid of [assertion, both]) {
+      expect((await call(accessRequest("GET", "/api/admin/me", invalid), config())).status).toBe(401);
+    }
+
+    for (const badConfig of [{ ACCESS_MCP_AUD: undefined }, { ACCESS_MCP_AUD: AUDIENCE }, { ACCESS_AUD: "" }, { AUTH_MODE: "password" }]) {
+      expect((await call(request(assertion), { ...config(), ...badConfig })).status).toBe(503);
+    }
+
+    const response = await call(request(assertion), config());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+    expect(response.headers.get("Cache-Control")).toContain("no-store");
+    expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
+    expect(response.headers.has("Mcp-Session-Id")).toBe(false);
+  });
+
+  it("negotiates a stateless connection and discovers the tools in the Worker runtime", async () => {
+    const assertion = await token({ aud: audience });
+    const params = {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    };
+    const init = await call(request(assertion, { ...ping, method: "initialize", params }), config());
+    expect(await init.json()).toMatchObject({ result: { serverInfo: { name: "ooops" }, protocolVersion: params.protocolVersion } });
+    const ready = await call(request(assertion, { jsonrpc: "2.0", method: "notifications/initialized" }), config());
+    expect(ready.status).toBe(202);
+    const list = await call(request(assertion, { ...ping, method: "tools/list" }), config());
+    const data = await list.json<{ result: { tools: unknown[] } }>();
+    expect(data.result.tools).toHaveLength(11);
+  });
+
+  it("rejects browser cross-origin requests and unexpected paths or hosts", async () => {
+    const assertion = await token({ aud: audience });
+
+    for (const origin of ["", "null", "https://sibling.risanb.com", "https://other.test"]) {
+      expect((await call(request(assertion, ping, { Origin: origin }), config())).status).toBe(403);
+    }
+
+    for (const site of ["same-site", "cross-site", "none"]) {
+      expect((await call(request(assertion, ping, { "Sec-Fetch-Site": site }), config())).status).toBe(403);
+    }
+
+    const headers = { Origin: new URL(endpoint).origin, "Sec-Fetch-Site": "same-origin" };
+    expect((await call(request(assertion, ping, headers), config())).status).toBe(200);
+    expect((await call(new Request("https://other.test/mcp", request(assertion)), config())).status).toBe(403);
+    expect((await call(new Request(endpoint + "/", request(assertion)), config())).status).toBe(404);
+  });
+
+  it("rejects unsupported methods, media types, batches and oversized messages", async () => {
+    const assertion = await token({ aud: audience });
+
+    for (const method of ["GET", "DELETE", "HEAD", "OPTIONS", "PUT", "PATCH"]) {
+      const response = await call(new Request(endpoint, { method, headers: { "Cf-Access-Jwt-Assertion": assertion } }), config());
+      expect(response.status).toBe(405);
+      expect(response.headers.get("Allow")).toBe("POST");
+    }
+
+    expect((await call(request(assertion, ping, { "Content-Type": "text/plain" }), config())).status).toBe(415);
+    expect((await call(request(assertion, ping, { Accept: "application/json" }), config())).status).toBe(406);
+    expect((await call(request(assertion, { ...ping, params: { text: "a".repeat(65536) } }), config())).status).toBe(413);
+
+    for (const body of [[ping], null, "string", {}, [ping, ping]]) {
+      expect((await call(request(assertion, body), config())).status).toBe(400);
+    }
+  });
+
+  it("runs the scoped tools against local D1 and only exposes approved mutations", async () => {
+    const assertion = await token({ aud: audience });
+    const { id, key } = await createProject("demo");
+    const sample = { stack: "at /app.js:1:1", url: "https://shop.test/catalog?private=1" };
+    await call(ingestRequest(key, { items: [item({ sample })], release: "v1" }), config());
+    const tool = async (name: string, args: object = {}) => {
+      const response = await call(request(assertion, { ...ping, method: "tools/call", params: { name, arguments: args } }), config());
+      const { result } = await response.json<{ result: { content: { text: string }[] } }>();
+
+      return JSON.parse(result.content[0]!.text);
+    };
+
+    expect(await tool("list_projects")).toEqual([{ id, name: "demo" }]);
+    const issue = (await tool("list_issues")).issues[0];
+    const args = { issue_id: issue.id };
+    const insert = env.DB.prepare("INSERT INTO source_maps (project_id,release,asset,created_at,bytes,payload) VALUES (?, 'v1', '/app.js', ?, ?, ?)");
+    const map = JSON.stringify({ version: 3, file: "app.js", names: [], sources: ["app.ts"], mappings: "AAAA" });
+    await insert.bind(id, NOON, map.length, map).run();
+    expect((await tool("get_issue", args)).samples[0]).toMatchObject({ mapped_stack: "at app.ts:1:1", url: "https://shop.test/catalog" });
+    await env.DB.prepare("UPDATE source_maps SET bytes = 1500000").run();
+    expect(await tool("get_mapped_stack", args)).toMatchObject({ stack: sample.stack, mapped_stack: null, map_lookup_failed: true });
+    expect(await tool("link_fix", { ...args, fix_ref: "abc1234" })).toMatchObject({ ok: true });
+    await tool("resolve_issue", args);
+    expect((await tool("get_issue", args)).issue).toMatchObject({ status: "resolved", fix_ref: "abc1234" });
+    await tool("ignore_issue", args);
+    expect((await tool("get_issue", args)).issue.status).toBe("ignored");
+  });
+});

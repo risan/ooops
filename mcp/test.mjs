@@ -1,28 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer } from "./server.mjs";
-import { origin } from "../scripts/access.mjs";
-import { clients, issuePrompt, login, readTools, writeTools } from "../dashboard/mcp.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { serve } from "./server.mjs";
+import { clients, endpoint, issuePrompt, readTools, writeTools } from "../dashboard/mcp.js";
 
-const fixtureToken = () => "synthetic.token.only";
-
-async function connect(t, request, token = fixtureToken) {
-  const server = createServer(token, request);
+async function connect(t, store) {
   const client = new Client({ name: "test", version: "1" });
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  await Promise.all([client.connect(a), server.connect(b)]);
-  t.after(() => Promise.all([client.close(), server.close()]));
+  const transport = new StreamableHTTPClientTransport(new URL("https://worker.test/mcp"), {
+    fetch: async (url, init) => {
+      const request = new Request(url, init);
+      assert.equal(request.url, "https://worker.test/mcp");
+
+      if (request.method === "GET") {
+        return new Response(null, { status: 405, headers: { Allow: "POST" } });
+      }
+
+      assert.equal(request.method, "POST");
+
+      return serve(request, await request.json(), store);
+    },
+  });
+  await client.connect(transport);
+  t.after(() => client.close());
+
+  return client;
+}
+
+async function toolsFor(t, store) {
+  const client = await connect(t, store);
 
   return (name, args = {}) => client.callTool({ name, arguments: args });
 }
 
-test("stdio handshake exposes only reviewed read tools and explicit writes", async (t) => {
-  const client = new Client({ name: "test", version: "1" });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: ["index.mjs"], cwd: import.meta.dirname }));
-  t.after(() => client.close());
+test("Streamable HTTP handshake exposes only reviewed read tools and explicit writes", async (t) => {
+  const client = await connect(t, {});
+  await client.ping();
   const { tools } = await client.listTools();
   assert.deepEqual(Object.keys(readTools).sort(), tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort());
   assert.deepEqual(Object.keys(writeTools).sort(), tools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort());
@@ -35,92 +48,81 @@ test("stdio handshake exposes only reviewed read tools and explicit writes", asy
 
 test("filters and pages across projects without leaking project keys", async (t) => {
   const requests = [];
-  const call = await connect(t, (url, init) => {
-    requests.push({ url: new URL(url), init });
+  const call = await toolsFor(t, {
+    projects: () => Response.json({ projects: [{ id: 1, name: "app", public_key: "excluded" }] }),
+    list(params) {
+      requests.push(params);
 
-    return Response.json(url.endsWith("projects")
-      ? { projects: [{ id: 1, name: "app", public_key: "excluded" }] }
-      : { issues: [], total: 0 });
+      return Response.json({ issues: [], total: 0 });
+    },
   });
   const result = await call("list_projects");
   assert.deepEqual(JSON.parse(result.content[0].text), [{ id: 1, name: "app" }]);
   await call("list_issues");
   await call("list_issues", { project_id: 2, status: "all", q: "x&y", offset: 10, level: "error" });
-  assert.deepEqual(Object.fromEntries(requests[1].url.searchParams), {
+  assert.deepEqual(Object.fromEntries(requests[0]), {
     project_id: "all", sort: "last_seen", limit: "20", offset: "0", status: "open",
   });
-  assert.deepEqual(Object.fromEntries(requests[2].url.searchParams), {
+  assert.deepEqual(Object.fromEntries(requests[1]), {
     project_id: "2", sort: "last_seen", limit: "20", offset: "10", level: "error", q: "x&y",
   });
-  assert.equal(requests[2].init.method, "GET");
-  assert.equal(requests[2].init.headers.Cookie, "CF_Authorization=" + fixtureToken());
 });
 
 test("returns complete stored stacks and only resolves the requested ID", async (t) => {
   const requests = [];
   const stack = "Error: failed\n at render (bundle.js:12:2)\n at main (bundle.js:22:9)";
-  const call = await connect(t, (url, init) => {
-    requests.push({ url, init });
+  const call = await toolsFor(t, {
+    issue(id) {
+      requests.push(id);
 
-    return Response.json(init.method === "GET"
-      ? { issue: { id: 7 }, daily: [], samples: [{ data: { stack, extra: "excluded" } }, { data: null }] }
-      : { ok: true });
+      return Response.json({ issue: { id }, daily: [], samples: [{ data: { stack, extra: "excluded" } }, { data: null }] });
+    },
+    update(id, changes) {
+      requests.push({ id, changes });
+
+      return Response.json({ ok: true });
+    },
   });
   const issue = await call("get_issue", { issue_id: 7 });
   assert.deepEqual(JSON.parse(issue.content[0].text).samples, [{ stack }, { stack: null }]);
   const result = await call("resolve_issue", { issue_id: 7 });
   assert.deepEqual(JSON.parse(result.content[0].text), { issue_id: 7, ok: true });
-  const { url, init } = requests[1];
-  assert.equal(url, "https://errors.risanb.com/api/admin/issues/7");
-  assert.equal(init.method, "PATCH");
-  assert.equal(init.redirect, "manual");
-  assert.equal(init.headers.Origin, new URL(url).origin);
-  assert.deepEqual(JSON.parse(init.body), { status: "resolved" });
+  assert.deepEqual(requests, [7, { id: 7, changes: { status: "resolved" } }]);
+  assert.ok((await call("delete_issue", { issue_id: 7 })).isError);
   assert.ok((await call("resolve_issue", { issue_id: "../projects" })).isError);
   assert.ok((await call("list_issues", { limit: 101 })).isError);
   assert.equal(requests.length, 2);
 });
 
-test("Access failures and unexpected responses never expose raw diagnostics", async (t) => {
+test("Database failures and unexpected responses never expose raw diagnostics", async (t) => {
   for (const response of [() => new Response("untrusted", { status: 302 }), () => new Response("untrusted"), () => {
     throw new Error("untrusted");
   }]) {
-    const call = await connect(t, response);
+    const call = await toolsFor(t, { list: response });
     const result = await call("list_issues");
     assert.ok(result.isError);
     assert.doesNotMatch(result.content[0].text, /untrusted/);
   }
-
-  let sent = false;
-  const call = await connect(t, () => {
-    sent = true;
-  }, () => "");
-  assert.ok((await call("resolve_issue", { issue_id: 1 })).isError);
-  assert.equal(sent, false);
 });
 
-test("maps exact releases on the fixed admin origin and selects only safe context", async (t) => {
+test("maps exact releases once per asset and selects only safe context", async (t) => {
   const trail = [{ category: "click", message: "button", ts: 17 }];
   const stack = "Error\n at fn (https://untrusted.test/js/app.js:1:1)";
   const sample = { release: "one", ts: 18, context: { bot: "bingbot" }, breadcrumbs: trail,
     data: { stack, url: "https://user:password@site.test/shop?secret#fragment", tags: { key: "private" } } };
   const requests = [];
-  const call = await connect(t, (url, init) => {
-    requests.push({ url, init });
+  const call = await toolsFor(t, {
+    async maps(projectId, keys) {
+      requests.push({ projectId, keys });
+      const payload = JSON.stringify({ version: 3, sources: ["src/cart.ts"], names: ["render"], mappings: "AAAAA" });
 
-    if (url.endsWith("/source-maps")) {
-      return Response.json({ map: JSON.stringify({ version: 3, sources: ["src/cart.ts"], names: ["render"], mappings: "AAAAA" }) });
-    }
-
-    return Response.json({ issue: { project_id: 3 }, samples: [sample, sample], today: 5, daily: [{ day: 5, count: 3 }] });
+      return [{ payload, bytes: payload.length }];
+    },
+    issue: () => Response.json({ issue: { project_id: 3 }, samples: [sample, sample], today: 5, daily: [{ day: 5, count: 3 }] }),
   });
   const read = async (tool, extra) => JSON.parse((await call(tool, { issue_id: 74, ...extra })).content[0].text);
   const result = await read("get_issue");
-  assert.equal(requests.length, 2);
-  assert.equal(requests[1].url, "https://errors.risanb.com/api/admin/source-maps");
-  assert.equal(requests[1].init.method, "POST");
-  assert.equal(requests[1].init.redirect, "manual");
-  assert.deepEqual(JSON.parse(requests[1].init.body), { project_id: 3, release: "one", asset: "/js/app.js" });
+  assert.deepEqual(requests, [{ projectId: 3, keys: [{ release: "one", asset: "/js/app.js" }] }]);
   assert.equal(result.samples[0].stack, stack);
   assert.match(result.samples[0].mapped_stack, /src\/cart.ts:1:1.*render/);
   assert.equal(result.samples[0].url, "https://site.test/shop");
@@ -132,10 +134,17 @@ test("maps exact releases on the fixed admin origin and selects only safe contex
 
 test("scopes release/regression and bot filters and restricts mutations", async (t) => {
   const requests = [];
-  const call = await connect(t, (url, init) => {
-    requests.push({ url: new URL(url), init });
+  const call = await toolsFor(t, {
+    list(params) {
+      requests.push(params);
 
-    return Response.json({ ok: true });
+      return Response.json({ issues: [] });
+    },
+    update(id, changes) {
+      requests.push({ id, changes });
+
+      return Response.json({ ok: true });
+    },
   });
   await call("get_release", { project_id: 2, release: "build&status=ignored" });
   await call("get_regressions");
@@ -144,37 +153,95 @@ test("scopes release/regression and bot filters and restricts mutations", async 
   await call("ignore_issue", { issue_id: 7 });
   assert.ok((await call("link_fix", { issue_id: 7, fix_ref: "https://evil.test" })).isError);
   assert.equal(requests.length, 5);
-  assert.equal(requests[0].url.searchParams.get("release"), "build&status=ignored");
-  assert.equal(requests[1].url.searchParams.get("regressions"), "1");
-  assert.equal(requests[2].url.searchParams.get("bots"), "hide");
-  assert.deepEqual(JSON.parse(requests[3].init.body), { fix_ref: "owner/project#35" });
-  assert.deepEqual(JSON.parse(requests[4].init.body), { status: "ignored" });
+  assert.equal(requests[0].get("release"), "build&status=ignored");
+  assert.equal(requests[1].get("regressions"), "1");
+  assert.equal(requests[2].get("bots"), "hide");
+  assert.deepEqual(requests[3], { id: 7, changes: { fix_ref: "owner/project#35" } });
+  assert.deepEqual(requests[4], { id: 7, changes: { status: "ignored" } });
 });
 
 test("shares failed map lookups without hiding the failure on repeated samples", async (t) => {
   let lookups = 0;
-  const call = await connect(t, (url) => {
-    if (url.endsWith("source-maps")) {
+  const sample = { release: "one", data: { stack: "at /js/app.js:1:1" } };
+  const call = await toolsFor(t, {
+    async maps() {
       lookups++;
       throw new Error("offline");
-    }
-
-    const sample = { release: "one", data: { stack: "at /js/app.js:1:1" } };
-
-    return Response.json({ issue: { project_id: 1 }, samples: [sample, sample] });
+    },
+    issue: () => Response.json({ issue: { project_id: 1 }, samples: [sample, sample] }),
   });
   const result = await call("get_issue", { issue_id: 1 });
   assert.deepEqual(JSON.parse(result.content[0].text).samples.map(s => s.map_lookup_failed), [true, true]);
   assert.equal(lookups, 1);
 });
 
-test("dashboard setup points to the same Access application and stdio entry point", () => {
-  assert.equal(login, "cloudflared access login --quiet " + origin);
-  assert.equal(clients.Codex, 'codex mcp add ooops -- node "$PWD/mcp/index.mjs"');
-  assert.equal(clients["Claude Code"], 'claude mcp add --transport stdio --scope user ooops -- node "$PWD/mcp/index.mjs"');
-  assert.deepEqual(JSON.parse(clients.Cursor).mcpServers.ooops, {
-    type: "stdio", command: "node", args: ["/path/to/ooops/mcp/index.mjs"],
+test("caps map reads and decoding across releases while retaining all raw frames", async (t) => {
+  const stack = Array.from({ length: 7 }, (_, i) => `at /js/${i}.js:1:1`).join("\n");
+  const samples = ["first", "second"].map(release => ({ release, data: { stack } }));
+  const payload = JSON.stringify({ version: 3, sources: ["src/cart.ts"], names: [], mappings: "AAAA" });
+  const requests = [];
+  const call = await toolsFor(t, {
+    issue: () => Response.json({ issue: { project_id: 1 }, samples }),
+    async maps(_, keys) {
+      requests.push(keys);
+
+      return keys.map(() => ({ payload, bytes: 80000 }));
+    },
   });
+  const result = await call("get_issue", { issue_id: 1 });
+  const [first, second] = JSON.parse(result.content[0].text).samples;
+  assert.equal(requests[0].length, 6);
+  assert.equal(first.stack, stack);
+  assert.match(first.mapped_stack, /src\/cart.ts:1:1/);
+  assert.match(first.mapped_stack, /1.js:1:1/);
+  assert.equal(first.map_lookup_failed, true);
+  assert.equal(second.mapped_stack, null);
+  assert.equal(second.map_lookup_failed, true);
+});
+
+test("native-only stacks have stable mapping fields with and without other assets", async (t) => {
+  const native = { release: "one", data: { stack: "at Array.map (<anonymous>)" } };
+  const samples = [native];
+  const call = await toolsFor(t, {
+    issue: () => Response.json({ issue: { project_id: 1 }, samples }),
+    maps: async () => [null],
+  });
+
+  for (const method of ["get_mapped_stack", "get_issue", "get_issue"]) {
+    const result = await call(method, { issue_id: 1 });
+    const info = JSON.parse(result.content[0].text);
+    const sample = info.samples?.[0] ?? info;
+    assert.equal(sample.mapped_stack, null);
+    assert.equal(sample.map_lookup_failed, false);
+
+    if (method === "get_issue") {
+      samples.push({ release: "one", data: { stack: "at /app.js:1:1" } });
+    }
+  }
+});
+
+test("retains raw stacks when frame parsing or source expansion is unsafe", async (t) => {
+  const stacks = ["at " + " ".repeat(6000) + "broken", "at /app.js:1:1"];
+  const samples = stacks.map(stack => ({ release: "one", data: { stack } }));
+  const payload = JSON.stringify({
+    version: 3, sources: Array(1024).fill("x.ts"), names: [], sourceRoot: "a/".repeat(5000), mappings: "AAAA",
+  });
+  const call = await toolsFor(t, {
+    issue: () => Response.json({ issue: { project_id: 1 }, samples }),
+    maps: async () => [{ payload, bytes: payload.length }],
+  });
+  const result = await call("get_issue", { issue_id: 1 });
+  const details = JSON.parse(result.content[0].text).samples;
+  assert.deepEqual(details.map(sample => sample.stack), stacks);
+  assert.deepEqual(details.map(sample => sample.mapped_stack), [null, null]);
+  assert.deepEqual(details.map(sample => sample.map_lookup_failed), [true, true]);
+});
+
+test("dashboard setup uses the remote endpoint for every client", () => {
+  assert.equal(endpoint, "https://errors.risanb.com/mcp");
+  assert.equal(clients.Codex, `codex mcp add ooops --url ${endpoint}`);
+  assert.equal(clients["Claude Code"], `claude mcp add --transport http --scope user ooops ${endpoint}`);
+  assert.deepEqual(JSON.parse(clients.Cursor).mcpServers.ooops, { url: endpoint });
 });
 
 test("issue prompts identify the selected event or explain when no sample exists", () => {

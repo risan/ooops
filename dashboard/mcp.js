@@ -15,20 +15,12 @@ export const writeTools = {
   ignore_issue: "Mark an issue ignored.",
 };
 
-export const login = "cloudflared access login --quiet https://errors.risanb.com";
+export const endpoint = "https://errors.risanb.com/mcp";
 
 export const clients = {
-  Codex: 'codex mcp add ooops -- node "$PWD/mcp/index.mjs"',
-  "Claude Code": 'claude mcp add --transport stdio --scope user ooops -- node "$PWD/mcp/index.mjs"',
-  Cursor: JSON.stringify(
-    {
-      mcpServers: {
-        ooops: { type: "stdio", command: "node", args: ["/path/to/ooops/mcp/index.mjs"] },
-      },
-    },
-    null,
-    2,
-  ),
+  Codex: `codex mcp add ooops --url ${endpoint}`,
+  "Claude Code": `claude mcp add --transport http --scope user ooops ${endpoint}`,
+  Cursor: JSON.stringify({ mcpServers: { ooops: { url: endpoint } } }, null, 2),
 };
 
 // Only pass identifiers to the clipboard. Captured text can contain private data or instructions.

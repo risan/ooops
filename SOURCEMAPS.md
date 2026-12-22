@@ -31,8 +31,8 @@ selected generated filename. Never substitute a map from another build.
 Set the client’s `release` to an immutable build ID. Add the following
 publication step to the build after generating the hidden maps and before
 deploying. Use Node 22.19+ with the Ooops checkout and its dependencies
-installed. Authenticate on that machine with the same owner Access session
-as MCP. A public ingest key cannot publish maps.
+installed. Authenticate the publisher with the dashboard owner session.
+The remote MCP server uses a separate OAuth session. A public ingest key cannot publish maps.
 
 ```sh
 # Sign in once, and renew when Access expires.
@@ -57,7 +57,7 @@ The publisher strips `sourcesContent` and extension fields before transmission.
 File paths, source roots and symbol names are still sensitive. The Worker
 stores only mapping metadata behind the existing admin authentication.
 It never fetches code, follows URLs in stacks or serves public map files.
-The dashboard and MCP decode mappings locally. No source snippets are exposed.
+The dashboard decodes maps in the browser and MCP decodes them in the Worker. No source snippets are exposed.
 
 For mappings over 200,000 characters the Worker checks metadata and encoding
 only. Use the publisher for full position validation, also enforced by both readers.
@@ -69,8 +69,12 @@ The serialized metadata limit is 1,500,000 bytes per file, with an aggregate
 maps older than `RETENTION_DAYS` (30 by default) and maps of deleted projects.
 Each publication uses one row plus write accounting. Uploads stop near
 storage limits and at the 80% write threshold. Automatic lookup tries up to
-six distinct assets per sample (six per MCP request) and stops decoding
-after 4.5 million characters of metadata per sample. Unmatched frames stay raw.
+six distinct assets and 4.5 million characters of metadata per dashboard sample.
+MCP decodes up to six distinct release and asset pairs and 128 KiB of metadata
+across all samples per request. If a map exceeds the budget, the tool flags
+`map_lookup_failed` and keeps the original frames. The same fallback applies to unusually long
+or whitespace-heavy stack lines and source paths that expand excessively.
+Unmatched frames stay raw.
 
 ## Browser-local overrides
 

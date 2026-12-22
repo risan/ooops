@@ -297,7 +297,7 @@ function intParam(params: URLSearchParams, name: string, fallback: number): numb
 // The list reads the project's issues through the UNIQUE (project_id,
 // fingerprint) index prefix and sorts without an index: an index on
 // last_seen or count would cost a row written on every ingest upsert.
-async function listIssues(env: Env, params: URLSearchParams): Promise<Response> {
+export async function listIssues(env: Env, params: URLSearchParams): Promise<Response> {
   const projectId = params.get("project_id") ?? "";
 
   if (projectId !== "all" && !/^[1-9]\d{0,14}$/.test(projectId)) {
@@ -392,7 +392,7 @@ async function listIssues(env: Env, params: URLSearchParams): Promise<Response> 
   return json({ issues: rows!.results, total, counts });
 }
 
-async function getIssue(env: Env, id: number): Promise<Response> {
+export async function getIssue(env: Env, id: number): Promise<Response> {
   const today = dayOf(clock.now());
   const [issue, samples, daily] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare("SELECT i.*, p.name AS project_name FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.id = ?").bind(id),
@@ -428,7 +428,7 @@ function parseSample(data: unknown): unknown {
   }
 }
 
-async function updateIssue(env: Env, id: number, body: Body | null): Promise<Response> {
+export async function updateIssue(env: Env, id: number, body: Body | null): Promise<Response> {
   const status = body?.status;
 
   const fix = body?.fix_ref;

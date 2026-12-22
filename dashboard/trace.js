@@ -50,7 +50,7 @@ export function stackFrames(stack) {
     });
 }
 
-export function parseMap(text) {
+export function parseMap(text, sourceBudget) {
   if (typeof text !== "string" || new TextEncoder().encode(text).length > MAX_MAP_BYTES) {
     throw new Error("Choose a source map smaller than 10 MiB.");
   }
@@ -65,6 +65,17 @@ export function parseMap(text) {
       !map.sourcesContent.every((source) => source === null || typeof source === "string"))
   ) {
     throw new Error("Invalid source content in map.");
+  }
+
+  // TraceMap resolves the root for every source before looking up even one frame.
+  if (sourceBudget) {
+    const cost = map.sources.length * (64 + (map.sourceRoot?.length ?? 0));
+
+    if (cost > sourceBudget.remaining) {
+      throw new Error("Source map exceeds the source path budget.");
+    }
+
+    sourceBudget.remaining -= cost;
   }
 
   return new TraceMap(map);

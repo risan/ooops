@@ -3,7 +3,7 @@ import { ref } from "vue";
 import { Terminal, MessagesSquare, Wrench, ShieldCheck } from "@lucide/vue";
 import CopyButton from "./CopyButton.vue";
 import { useResource } from "./data";
-import { clients, login, readTools, writeTools } from "./mcp.js";
+import { clients, endpoint, readTools, writeTools } from "./mcp.js";
 
 const { data, error, refresh } = useResource("/api/admin/me");
 const client = ref("Codex");
@@ -34,29 +34,12 @@ const prompts = [
           <Terminal />
           Quick setup
         </h2>
-        <p class="sub mt-1">Make sure your agent can run Node.js 22.19+ and cloudflared.</p>
+        <p class="sub mt-1">Connect directly to the Ooops Worker over Streamable HTTP.</p>
+        <div class="command">
+          <code>{{ endpoint }}</code>
+          <CopyButton icon-only label="Copy server URL" :text="endpoint" />
+        </div>
         <ol class="mt-5 space-y-5">
-          <li>
-            <h3>Install the local server</h3>
-            <p class="sub">
-              Run this in a Bash or Zsh terminal at the root of your Ooops repository.
-            </p>
-            <div class="command">
-              <code>npm ci</code>
-              <CopyButton icon-only label="Copy install command" text="npm ci" />
-            </div>
-          </li>
-          <li>
-            <h3>Sign in with Cloudflare Access</h3>
-            <p class="sub">
-              Repeat this command when your session expires. Keep credentials out of your agent
-              configuration.
-            </p>
-            <div class="command">
-              <code>{{ login }}</code>
-              <CopyButton icon-only label="Copy sign-in command" :text="login" />
-            </div>
-          </li>
           <li>
             <h3>Configure your agent</h3>
             <div
@@ -75,14 +58,14 @@ const prompts = [
               </button>
             </div>
             <p v-if="client === 'Cursor'" class="sub mt-2">
-              In
+              Merge this entry into
               <code>~/.cursor/mcp.json</code>
-              merge the entry below. Replace
-              <code>/path/to/ooops</code>
-              with your absolute repository path.
+              , replacing any previous Ooops entry.
             </p>
             <p v-else class="sub mt-2">
-              Run this in the same directory to register Ooops for your user account.
+              Remove any previous
+              <code>ooops</code>
+              entry, then run this in your terminal.
             </p>
             <div class="command">
               <code>{{ clients[client] }}</code>
@@ -95,7 +78,24 @@ const prompts = [
             </div>
           </li>
           <li>
-            <h3>Restart {{ client }}</h3>
+            <h3>Sign in with Cloudflare Access</h3>
+            <p class="sub">
+              <template v-if="client === 'Codex'">
+                Run
+                <code>codex mcp login ooops</code>
+                if prompted to authenticate.
+              </template>
+              <template v-else-if="client === 'Claude Code'">
+                Open
+                <code>/mcp</code>
+                and select Ooops to authenticate.
+              </template>
+              <template v-else>Open MCP settings and connect to Ooops.</template>
+              Complete sign-in in your browser. Repeat this step when access expires.
+            </p>
+          </li>
+          <li>
+            <h3>Check your connection</h3>
             <p class="sub">
               Start a new chat and ask your agent to run
               <code>list_projects</code>

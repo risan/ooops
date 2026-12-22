@@ -189,7 +189,13 @@ The account is pinned in `worker/cloudflare.config.ts`.
 4. Verify `ACCESS_AUD` in `worker/cloudflare.config.ts` matches the staged
    protected app (the AUD is pinned), with `AUTH_MODE=access` and
    `ACCESS_TEAM_DOMAIN=risan.cloudflareaccess.com` (hostname only).
-   The AUD belongs to the protected application, not another application.
+   Create a separate self-hosted application at `errors.risanb.com/mcp`.
+   Reuse the owner-only policy and identity provider, with no public overrides.
+   Enable Managed OAuth and dynamic client registration for loopback and
+   localhost callbacks, plus `cursor://anysphere.cursor-mcp/oauth/callback`.
+   Read back both policies and pin the MCP application's distinct audience
+   in `ACCESS_MCP_AUD`. Check that a GET to `/mcp` returns a 401 Bearer
+   challenge and its metadata identifies the MCP URL and the Access team.
 5. Install dependencies with `npm ci`, then run `npm test`,
    `npm run typecheck`, and `cd worker && cf deploy --dry-run --profile risan`.
    Widen the staged protected app from `/__snag_access_setup` to the
@@ -200,6 +206,9 @@ The account is pinned in `worker/cloudflare.config.ts`.
    Sign in separately in a browser using the owner's email and PIN, verify
    the dashboard and admin API, then confirm another email is denied.
    Check an actual application's ingest and browser preflight still work.
+   Follow [MCP setup](#mcp-for-ai-agents), complete browser sign-in, and
+   verify that `list_projects` returns the expected projects. Public discovery
+   alone cannot verify that the Worker accepts a signed user assertion.
 7. Retain the deployed version, protected app AUD, policy readback and
    verification results with the rollout record. `HANDOFF.md` is a dated
    operational snapshot; it need not be rewritten as part of every rollout.
@@ -389,22 +398,26 @@ Open [MCP in the dashboard](https://errors.risanb.com/#/mcp) for Codex,
 Claude Code and Cursor setup, available tools and sample prompts. On an
 issue, **Copy for AI** copies a read-only investigation prompt with the
 issue ID and selected sample reference. It omits captured text. The agent
-retrieves the issue through your local MCP server.
+retrieves the issue from the remote Worker over Streamable HTTP.
 
-The local stdio server uses Node 22.19+ and `cloudflared` on your PATH.
-It talks only to `https://errors.risanb.com` through the existing admin
-API and your Cloudflare Access user session. Run from the repository root.
+The endpoint is `https://errors.risanb.com/mcp`. Remove any previous local
+registration first (`codex mcp remove ooops` for Codex). Then connect from
+any directory and sign in through your browser.
 
 ```sh
-npm ci
-cloudflared access login --quiet https://errors.risanb.com
-codex mcp add ooops -- node "$PWD/mcp/index.mjs"
+codex mcp add ooops --url https://errors.risanb.com/mcp
+# If the client didn't already open the sign-in flow, or to renew access
+codex mcp login ooops
 ```
 
-For another MCP host, configure `node` with the absolute path to
-`mcp/index.mjs` as its only argument. Restart the host to load the tools.
-Repeat the login command when the session expires. No credentials belong in
-MCP configuration. Remove the Codex entry with `codex mcp remove ooops`.
+Start a new session and ask for `list_projects`. Other clients can use the
+same URL with OAuth. Keep credentials out of client configuration.
+Cloudflare Access Managed OAuth handles discovery and client registration
+on the owner-only `/mcp` application. Its audience must match
+`ACCESS_MCP_AUD` and differ from the dashboard's `ACCESS_AUD`. The Worker
+requires a signed Access user assertion for that audience. Local password
+mode cannot authorize MCP. The public smoke check verifies the OAuth
+challenge and discovery without signing in.
 
 | Tool | Use |
 | --- | --- |
@@ -425,7 +438,6 @@ agents and require confirmation for writes. Review the issue first. Stacks,
 breadcrumbs and source labels may contain private data. MCP never sends
 requests to stack URLs. Browser-local source maps stay in the browser.
 The server exposes no project mutations, arbitrary URLs or delete tools.
-Restart the MCP host after updating the checkout to pick up new tools.
 
 ## Local development and the smoke test
 
