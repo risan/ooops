@@ -9,6 +9,8 @@ export const origin = "https://errors.risanb.com";
 export const USAGE = "Usage: npm run publish:maps -- <project-id> <exact-release> <build-dir> [url-prefix]";
 
 const ATTEMPTS = 3;
+const REQUEST_TIMEOUT = 30_000;
+const OUT_OF_TIME = { problem: "time limit", stop: true };
 
 async function readMap(root, path, prefix) {
   // Escape literal URL delimiters, then use the same pathname rules as browser stacks.
@@ -36,12 +38,19 @@ async function readMap(root, path, prefix) {
 
 // One map. `stop` means that the other maps would fail in the same way, or
 // that waiting for each of them would hold the build for too long.
-async function sendMap(url, headers, body, request, retryDelay) {
+// `left` gives the milliseconds that the whole upload still has.
+async function sendMap(url, headers, body, request, retryDelay, left) {
   let result;
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) {
-      await setTimeout(retryDelay);
+      await setTimeout(Math.min(retryDelay, Math.max(0, left())));
+    }
+
+    const time = left();
+
+    if (time < 1) {
+      return OUT_OF_TIME;
     }
 
     try {
@@ -49,7 +58,7 @@ async function sendMap(url, headers, body, request, retryDelay) {
         method: "PUT",
         headers: { ...headers, "Content-Type": "application/json" },
         redirect: "manual",
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(Math.ceil(Math.min(REQUEST_TIMEOUT, time))),
         body,
       });
       result = { status: response.status, text: await response.text() };
@@ -63,7 +72,7 @@ async function sendMap(url, headers, body, request, retryDelay) {
   }
 
   if (!result) {
-    return { problem: "no answer from the server", stop: true };
+    return left() < 1 ? OUT_OF_TIME : { problem: "no answer from the server", stop: true };
   }
 
   const { status, text } = result;
@@ -86,8 +95,12 @@ function isStored(text) {
 
 // Uploads every map in `directory` that it can, and then throws when any is
 // missing. connect() returns the endpoint path, its headers and body fields;
-// it is called once, when there is something to send.
-export async function sendMaps(release, directory, prefix, connect, request, retryDelay = 1000) {
+// it is called once, when there is something to send. `timeLimit` is for the
+// whole upload in milliseconds, so that a slow server cannot hold a build.
+export async function sendMaps(release, directory, prefix, connect, request, { retryDelay = 1000, timeLimit = 180_000 } = {}) {
+  const end = performance.now() + timeLimit;
+  const left = () => end - performance.now();
+
   if (!release || release.length > 200 || !directory ||
       !/^\/(?!\/)[^?#\\\s]*$/.test(prefix) || new URL(prefix, origin).pathname !== prefix) {
     throw new Error(USAGE);
@@ -108,6 +121,11 @@ export async function sendMaps(release, directory, prefix, connect, request, ret
   let stored = 0;
 
   for (const path of paths) {
+    if (left() < 1) {
+      problems.add(OUT_OF_TIME.problem);
+      break;
+    }
+
     const { asset, map, problem } = await readMap(root, path, prefix);
 
     if (problem) {
@@ -116,7 +134,7 @@ export async function sendMaps(release, directory, prefix, connect, request, ret
     }
 
     const body = JSON.stringify({ ...fields, release, asset, map });
-    const outcome = await sendMap(origin + endpoint, headers, body, request, retryDelay);
+    const outcome = await sendMap(origin + endpoint, headers, body, request, retryDelay, left);
 
     if (!outcome.problem) {
       stored += 1;
@@ -139,7 +157,7 @@ export async function sendMaps(release, directory, prefix, connect, request, ret
 }
 
 // The token decides the project.
-export async function uploadMaps(token, release, directory, prefix = "/", request = fetch, retryDelay) {
+export async function uploadMaps(token, release, directory, prefix = "/", request = fetch, options) {
   if (!/^ooops_[0-9a-f]{64}$/.test(token)) {
     throw new Error("The upload token is malformed. Create one under Projects in the dashboard.");
   }
@@ -147,5 +165,5 @@ export async function uploadMaps(token, release, directory, prefix = "/", reques
   return sendMaps(release, directory, prefix, async () => ({
     path: "/api/source-maps",
     headers: { Authorization: "Bearer " + token },
-  }), request, retryDelay);
+  }), request, options);
 }

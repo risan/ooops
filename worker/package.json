@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs test/dashboard/projects.node.mjs && npm run build:dashboard",
     "build:dashboard": "npm run build -w ooops-dashboard",
-    "test:sourcemaps": "node --test test/dashboard/sourcemaps.node.mjs",
+    "test:sourcemaps": "node --test --test-concurrency=2 test/dashboard/sourcemaps.node.mjs test/dashboard/export.node.mjs",
     "predev": "npm run build:dashboard",
     "predeploy": "npm run build:dashboard"
   },

@@ -10,7 +10,8 @@
   "scripts": {
     "test": "npm run test --workspace worker && npm run test --workspace client && npm run test --workspace mcp",
     "typecheck": "npm run typecheck --workspace worker && npm run typecheck --workspace client",
-    "publish:maps": "node scripts/publish-maps.mjs"
+    "publish:maps": "node scripts/publish-maps.mjs",
+    "export:app": "node scripts/export-app.mjs"
   },
   "allowScripts": {
     "esbuild@0.28.2": true,

@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { exportApp } from "../../../scripts/export-app.mjs";
+
+const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
+const FILES = ["breadcrumbs.js", "fingerprint.js", "index.js", "platform.js", "upload-maps.mjs"];
+
+// A clean repository in place of this one, which has changes during development.
+async function setup(t) {
+  const root = await mkdtemp(join(tmpdir(), "ooops-export-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const checkout = join(root, "checkout");
+  await mkdir(checkout);
+  await writeFile(join(checkout, "file.txt"), "one");
+  const git = (...args) => execFileSync("git", ["-C", checkout, "-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "one");
+
+  return { checkout, git, commit: git("rev-parse", "HEAD"), target: join(root, "app", "vendor", "ooops") };
+}
+
+function sha256(text) {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+// Fast files in place of the real build, for the tests of the target.
+const twoFiles = async () => ({ "a.js": "a", "b.js": "b" });
+
+async function contents(directory) {
+  const names = (await readdir(directory)).sort();
+
+  return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(join(directory, name), "utf8")])));
+}
+
+test("an export matches its manifest, and a second one is identical", async (t) => {
+  const { checkout, commit, target } = await setup(t);
+  await exportApp(target, checkout);
+  const first = await contents(target);
+  assert.deepEqual(Object.keys(first), [...FILES, "manifest.json"].sort());
+  const manifest = JSON.parse(first["manifest.json"]);
+  assert.equal(manifest.generator, "ooops-export");
+  assert.equal(manifest.commit, commit);
+  assert.deepEqual(Object.keys(manifest.files), FILES);
+
+  for (const name of FILES) {
+    assert.equal(manifest.files[name], sha256(first[name]), name);
+
+    // Only node: modules and the files next to it.
+    for (const [, source] of first[name].matchAll(/^(?:import|export)\b[^;]*?from\s*"([^"]+)"/gm)) {
+      assert.ok(source.startsWith("node:") || FILES.includes(source.replace("./", "")), `${name} imports ${source}`);
+    }
+  }
+
+  await exportApp(target, checkout);
+  assert.deepEqual(await contents(target), first);
+  const client = await import(pathToFileURL(join(target, "index.js")));
+  assert.equal(typeof client.init, "function");
+});
+
+test("an export replaces its own files and removes one that no longer exists", async (t) => {
+  const { checkout, target } = await setup(t);
+  await exportApp(target, checkout, async () => ({ "a.js": "old", "gone.js": "gone" }));
+  await exportApp(target, checkout, twoFiles);
+  const { "manifest.json": manifest, ...files } = await contents(target);
+  assert.deepEqual(files, await twoFiles());
+  assert.deepEqual(JSON.parse(manifest).files, { "a.js": sha256("a"), "b.js": sha256("b") });
+});
+
+test("an export refuses uncommitted changes and leaves the target alone", async (t) => {
+  const { checkout, git, target } = await setup(t);
+  // A user setting must not hide a new module.
+  git("config", "status.showUntrackedFiles", "no");
+
+  for (const name of ["file.txt", "new.txt"]) {
+    await writeFile(join(checkout, name), "two");
+    await assert.rejects(exportApp(target, checkout, twoFiles), /uncommitted changes/);
+    await assert.rejects(readdir(target), /ENOENT/);
+    await writeFile(join(checkout, "file.txt"), "one");
+  }
+
+  await assert.rejects(exportApp(undefined, checkout, twoFiles), /Usage/);
+});
+
+test("an export refuses when the commit or the working tree changes during the build", async (t) => {
+  const { checkout, git, target } = await setup(t);
+  const during = (change) => exportApp(target, checkout, async () => {
+    await change();
+
+    return twoFiles();
+  });
+
+  await assert.rejects(during(() => writeFile(join(checkout, "file.txt"), "two")), /uncommitted changes/);
+  await assert.rejects(readdir(target), /ENOENT/);
+  await writeFile(join(checkout, "file.txt"), "one");
+  await assert.rejects(during(() => git("commit", "-q", "--allow-empty", "-m", "two")), /commit of Ooops changed/);
+  await assert.rejects(readdir(target), /ENOENT/);
+});
+
+test("an export refuses files that it did not write or that changed, and touches nothing", async (t) => {
+  const { checkout, target } = await setup(t);
+  const refuses = async (names, build = twoFiles) => {
+    await assert.rejects(exportApp(target, checkout, build), (error) => {
+      assert.match(error.message, new RegExp(": " + names.replaceAll(".", "\\.") + "\\. Restore the directory with git or remove"));
+
+      return true;
+    });
+  };
+  const commit = "0".repeat(40);
+  const foreign = [
+    { "a.js": "a" },
+    { "manifest.json": '{"name":"app"}' },
+    { "manifest.json": "{" },
+    { "manifest.json": '{"generator":"ooops-export"}', "a.js": "a" },
+    // An entry with the right hash, but without the identifier.
+    { "a.js": "a", "manifest.json": JSON.stringify({ commit, files: { "a.js": sha256("a") } }) },
+  ];
+
+  for (const files of foreign) {
+    await mkdir(target, { recursive: true });
+
+    for (const [name, text] of Object.entries(files)) {
+      await writeFile(join(target, name), text);
+    }
+
+    await refuses(Object.keys(files).sort().join(", "));
+    assert.deepEqual(await contents(target), files);
+    await rm(target, { recursive: true });
+  }
+
+  await exportApp(target, checkout, twoFiles);
+  const before = await contents(target);
+  const mine = join(target, "mine.js");
+
+  for (const add of [() => writeFile(mine, "app"), () => mkdir(mine), () => symlink(checkout, mine)]) {
+    await add();
+    await refuses("mine.js");
+    await rm(mine, { recursive: true });
+    assert.deepEqual(await contents(target), before);
+  }
+
+  // A file that appears during the build counts too.
+  await refuses("mine.js", async () => {
+    await writeFile(mine, "app");
+
+    return twoFiles();
+  });
+  assert.deepEqual(await contents(target), { ...before, "mine.js": "app" });
+  await rm(mine);
+
+  // Changed by hand, which is also what an export that stopped halfway leaves.
+  await writeFile(join(target, "a.js"), "changed");
+  await refuses("a.js", async () => ({ "b.js": "new" }));
+  assert.deepEqual(await contents(target), { ...before, "a.js": "changed" });
+});
+
+test("the exported uploader works on its own and makes no request on import", async (t) => {
+  const { checkout, target } = await setup(t);
+  await exportApp(target, checkout);
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Unexpected network request");
+  });
+  const uploader = await import(pathToFileURL(join(target, "upload-maps.mjs")));
+  assert.deepEqual(Object.keys(uploader), ["uploadMaps"]);
+  const code = await readFile(join(target, "upload-maps.mjs"), "utf8");
+  assert.doesNotMatch(code, /cloudflared|CF_Authorization|child_process|process\.argv|api\/admin/);
+  // Readable: names and lines are kept.
+  assert.match(code, /async function uploadMaps\(token, release, directory/);
+
+  const build = join(target, "..", "dist");
+  await mkdir(build);
+  await writeFile(join(build, "app.js.map"), JSON.stringify({ version: 3, sources: ["a.ts"], names: [], mappings: "AAAA" }));
+  const requests = [];
+  const count = await uploader.uploadMaps(TOKEN, "abc", build, "/", async (url, init) => {
+    requests.push({ url, init });
+
+    return Response.json({ ok: true });
+  });
+  assert.equal(count, 1);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://errors.risanb.com/api/source-maps");
+  assert.equal(requests[0].init.redirect, "manual");
+  assert.equal(requests[0].init.headers.Authorization, "Bearer " + TOKEN);
+  assert.equal(JSON.parse(requests[0].init.body).asset, "/app.js");
+  assert.equal(fetch.mock.callCount(), 0);
+});

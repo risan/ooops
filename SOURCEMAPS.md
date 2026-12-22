@@ -59,10 +59,17 @@ The publisher handles each map on its own, so one bad file does not keep the
 others from being stored. It tries network and server errors three times. A
 rejected token, a quota or a server that does not answer ends the upload. If any
 map is missing at the end, the command fails and says how many were stored and
-why the others were not. Running it again is safe.
+why the others were not. Running it again is safe. The whole upload takes at
+most three minutes.
 
-A build in another repo can bundle `uploadMaps` from `scripts/upload-maps.mjs`.
-That file has no owner login.
+An app in another repo does not need an Ooops checkout in its build. From a clean
+commit on `main`, run `npm run export:app -- /path/to/app/src/lib/vendor/ooops`.
+It writes the built client, a self-contained `upload-maps.mjs` without any owner
+login, and a `manifest.json` with the commit and the SHA-256 of each file, for
+the app to check in a test. The app's build then calls
+`uploadMaps(token, release, directory)`. Use a directory of its own: the script
+stops when it finds a file that it did not write, or one that changed since. If
+an export stops halfway, restore the directory with git and run it again.
 
 ### With the owner session
 

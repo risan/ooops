@@ -306,7 +306,7 @@ test("a malformed upload token never falls back to the owner login, and errors n
   ];
 
   for (const failure of failures) {
-    await assert.rejects(publishFromCommand(["3", "release-a", root], { OOOPS_UPLOAD_TOKEN: TOKEN }, login, failure, 0), (error) => {
+    await assert.rejects(publishFromCommand(["3", "release-a", root], { OOOPS_UPLOAD_TOKEN: TOKEN }, login, failure, { retryDelay: 0 }), (error) => {
       assert.match(error.message, /Map publication failed/);
       assert.ok(!(error.stack + String(error.cause)).includes(TOKEN));
 
@@ -349,8 +349,8 @@ async function uploads(root, answers) {
       return turns[Math.min(turn, turns.length - 1)]();
     };
     const run = mode === "token"
-      ? uploadMaps(TOKEN, "one", root, "/", request, 0)
-      : publish("3", "one", root, "/", async () => "synthetic.token.only", request, 0);
+      ? uploadMaps(TOKEN, "one", root, "/", request, { retryDelay: 0 })
+      : publish("3", "one", root, "/", async () => "synthetic.token.only", request, { retryDelay: 0 });
     const outcome = await run.then((count) => ({ count }), (error) => ({ message: error.message }));
     results.push({ requests, ...outcome });
   }
@@ -396,6 +396,80 @@ test("a refused login, a quota, a redirect and a dead server end the upload", as
   const dead = await uploads(root, { "/a.js": [() => Promise.reject(new Error("offline " + TOKEN))] });
   assert.deepEqual(dead.requests, ["/a.js", "/a.js", "/a.js"]);
   assert.match(dead.message, /0 stored, 3 failed or not sent \(no answer from the server\)/);
+});
+
+test("the time limit cuts off a running request and ends the upload", async (t) => {
+  const { createServer } = await import("node:http");
+  const { publish, uploadMaps } = await import("../../../scripts/publish-maps.mjs");
+  const root = await buildWith(t, { a: plainMap, b: plainMap, c: plainMap });
+  let requests = 0;
+  const server = createServer((_, response) => {
+    requests += 1;
+
+    // The second map never gets an answer.
+    if (requests % 2) {
+      response.setHeader("Content-Type", "application/json");
+      response.end('{"ok":true}');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const local = (url, init) => fetch("http://127.0.0.1:" + server.address().port, init);
+  const options = { retryDelay: 0, timeLimit: 300 };
+
+  for (const run of [
+    () => uploadMaps(TOKEN, "one", root, "/", local, options),
+    () => publish("3", "one", root, "/", async () => "synthetic.token.only", local, options),
+  ]) {
+    const start = performance.now();
+    await assert.rejects(run(), /1 stored, 2 failed or not sent \(time limit\)/);
+    assert.ok(performance.now() - start < 5000);
+  }
+
+  assert.equal(requests, 4);
+});
+
+test("a retry does not wait past the time limit", async (t) => {
+  const { uploadMaps } = await import("../../../scripts/upload-maps.mjs");
+  const root = await buildWith(t, { a: plainMap, b: plainMap });
+  const request = t.mock.fn(async () => new Response("x", { status: 503 }));
+  const start = performance.now();
+  await assert.rejects(
+    uploadMaps(TOKEN, "one", root, "/", request, { retryDelay: 60_000, timeLimit: 200 }),
+    /0 stored, 2 failed or not sent \(time limit\)/,
+  );
+  assert.ok(performance.now() - start < 5000);
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test("the whole upload has three minutes when no limit is given", async (t) => {
+  const { publish, uploadMaps } = await import("../../../scripts/publish-maps.mjs");
+  const root = await buildWith(t, { a: plainMap, b: plainMap, c: plainMap });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+
+  for (const [taken, expected] of [[89_000, 3], [90_000, 2]]) {
+    const request = async () => {
+      now += taken;
+
+      return ok();
+    };
+    const slow = (error) => new RegExp(`${expected} stored, 1 failed or not sent .time limit.`).test(error.message);
+
+    for (const run of [
+      () => uploadMaps(TOKEN, "one", root, "/", request),
+      () => publish("3", "one", root, "/", async () => "synthetic.token.only", request),
+    ]) {
+      if (expected === 3) {
+        assert.equal(await run(), 3);
+      } else {
+        await assert.rejects(run(), slow);
+      }
+    }
+  }
 });
 
 test("a bundle of the token upload has no owner login and does nothing on import", async (t) => {
