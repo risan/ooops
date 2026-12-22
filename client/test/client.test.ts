@@ -729,3 +729,151 @@ describe("safety", () => {
     expect(items()).toHaveLength(1);
   });
 });
+
+describe("breadcrumbs and display", () => {
+  it("retains a bounded snapshot of the first event and respects opt-outs", async () => {
+    const c = client();
+
+    for (let i = 0; i < 35; i += 1) {
+      c.addBreadcrumb("step " + i);
+    }
+
+    c.captureException(errorAt("render"));
+    c.addBreadcrumb("after");
+    c.captureException(errorAt("render"));
+    await c.flush();
+    const steps = items()[0]!.sample!.breadcrumbs as { message: string }[];
+    expect(steps).toHaveLength(15);
+    expect(steps[0]!.message).toBe("step 20");
+    expect(steps.at(-1)!.message).toBe("step 34");
+    const disabled = client({ breadcrumbs: false });
+    disabled.addBreadcrumb("secret");
+    disabled.captureException(errorAt("other"));
+    await disabled.flush();
+    expect(items()[1]!.sample!.breadcrumbs).toBeUndefined();
+  });
+
+  it("bounds multibyte steps and keeps a stack when context is large", async () => {
+    const c = client();
+
+    for (let i = 0; i < 20; i += 1) {
+      c.addBreadcrumb("🐛".repeat(160));
+    }
+
+    const error = errorAt("render");
+    error.stack += "x".repeat(9000);
+    c.captureException(error, { extra: { a: "x".repeat(4000) }, tags: { b: "x".repeat(4000) } });
+    await c.flush();
+    const sample = items()[0]!.sample!;
+    expect(new TextEncoder().encode(JSON.stringify(sample)).byteLength).toBeLessThanOrEqual(8192);
+    expect(new TextEncoder().encode(JSON.stringify(sample.breadcrumbs)).byteLength).toBeLessThanOrEqual(2400);
+    expect(String(sample.stack)).toContain("at render");
+  });
+
+  it("records browser actions without console content, click text, query, fragment or ingest calls, and unhooks", async () => {
+    class ClickTarget extends EventTarget {
+      localName = "button";
+      textContent = "private text";
+      closest() {
+        return this;
+      }
+    }
+
+    const pushState = vi.fn();
+    const warn = vi.fn();
+    const failed = new Error("private message");
+    const original = vi.fn(async (path: string) => {
+      if (path === "/reject") {
+        throw failed;
+      }
+
+      return new Response(null, { status: 503 });
+    });
+    const win = Object.assign(new ClickTarget(), {
+      innerWidth: 600, innerHeight: 900, screen: { width: 1024, height: 768 },
+      history: { pushState }, console: { warn }, fetch: original,
+      location: { href: "https://shop.test/cart?private#private" },
+    });
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("Element", ClickTarget);
+    const c = client();
+    const other = client();
+    other.close();
+    win.location.href = "https://shop.test/checkout?private";
+    win.history.pushState();
+    win.dispatchEvent(new Event("click"));
+    win.console.warn("private warning");
+    await win.fetch("/order?private");
+    await win.fetch(ENDPOINT + "?key=private");
+    await win.fetch("/api/ingest?private");
+    await expect(win.fetch("/reject")).rejects.toBe(failed);
+    c.captureMessage("test");
+    await c.flush();
+    const sample = items()[0]!.sample!;
+    expect(sample.display).toEqual({ viewport: [600, 900], screen: [1024, 768] });
+    expect((sample.breadcrumbs as { message: string }[]).map(s => s.message)).toEqual([
+      "/cart", "/checkout", "button", "console.warn", "GET /order · 503", "GET /api/ingest · 503", "GET /reject · failed",
+    ]);
+    expect(JSON.stringify(sample)).not.toContain("private");
+    expect(warn).toHaveBeenCalledWith("private warning");
+    expect(pushState).toHaveBeenCalledTimes(1);
+    c.close();
+    expect(win.fetch).toBe(original);
+    expect(win.history.pushState).toBe(pushState);
+    expect(win.console.warn).toBe(warn);
+    const disabled = client({ captureDisplay: false, breadcrumbs: false });
+    disabled.captureMessage("another");
+    await disabled.flush();
+    expect(items()[1]!.sample?.display).toBeUndefined();
+    expect(win.fetch).toBe(original);
+  });
+});
+
+it("retires hooks retained by third-party wrappers across repeated browser initialization", async () => {
+  const win = Object.assign(new EventTarget(), {
+    history: { pushState: () => {} }, console: { warn: () => {} },
+    fetch: async (_path: string) => new Response(null, { status: 500 }),
+    location: { href: "https://shop.test/" },
+  });
+  vi.stubGlobal("window", win);
+
+  for (let i = 0; i < 3; i += 1) {
+    const c = client();
+    const { fetch } = win;
+    const { warn } = win.console;
+    const { pushState } = win.history;
+    win.fetch = path => fetch(path);
+    win.history.pushState = () => pushState();
+    win.console.warn = () => warn();
+    c.close();
+  }
+
+  const c = client();
+  await win.fetch("/failed");
+  win.history.pushState();
+  win.console.warn();
+  c.captureMessage("test");
+  await c.flush();
+  const steps = items()[0]!.sample!.breadcrumbs as { message: string }[];
+  expect(steps.map(step => step.message)).toEqual(["/", "GET /failed · 500", "/", "console.warn"]);
+});
+
+it("uses the document base at fetch start even after navigation", async () => {
+  let finish!: (response: Response) => void;
+  const win = Object.assign(new EventTarget(), {
+    location: { href: "https://shop.test/cart/" },
+    document: { baseURI: "https://shop.test/api/" },
+    fetch: (_path: string) => new Promise<Response>(resolve => {
+      finish = resolve;
+    }),
+  });
+  vi.stubGlobal("window", win);
+  const c = client();
+  const pending = win.fetch("order?private");
+  win.document.baseURI = win.location.href = "https://shop.test/checkout/";
+  finish(new Response(null, { status: 500 }));
+  await pending;
+  c.captureMessage("test");
+  await c.flush();
+  expect(items()[0]!.sample!.breadcrumbs).toMatchObject([{ message: "/cart/" }, { message: "GET /api/order · 500" }]);
+});

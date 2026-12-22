@@ -1,3 +1,4 @@
+import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.js";
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 
@@ -36,6 +37,10 @@ export type Options = {
   captureUnhandled?: boolean;
   /** Turn console.error and console.warn into events. Default false. */
   captureConsole?: boolean;
+  /** Collect a bounded trail of browser actions. Default true. */
+  breadcrumbs?: boolean;
+  /** Include screen and viewport dimensions. Default true. */
+  captureDisplay?: boolean;
 };
 
 export type CaptureOptions = {
@@ -49,6 +54,8 @@ type Sample = {
   stack?: string;
   url?: string;
   user_agent?: string;
+  display?: ReturnType<typeof displayContext>;
+  breadcrumbs?: Breadcrumb[];
   tags?: unknown;
   extra?: unknown;
 };
@@ -132,7 +139,7 @@ function userAgent(): string | undefined {
   }
 }
 
-function buildSample(stack: string | undefined, opts: CaptureOptions | undefined): Sample | undefined {
+function buildSample(stack: string | undefined, opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean): Sample | undefined {
   const sample: Sample = {};
   const url = currentUrl();
   const agent = userAgent();
@@ -145,6 +152,18 @@ function buildSample(stack: string | undefined, opts: CaptureOptions | undefined
 
   if (agent) {
     sample.user_agent = agent;
+  }
+
+  if (display) {
+    const dimensions = displayContext();
+
+    if (dimensions) {
+      sample.display = dimensions;
+    }
+  }
+
+  if (trail.length) {
+    sample.breadcrumbs = trail.slice();
   }
 
   if (tags !== undefined) {
@@ -162,6 +181,10 @@ function buildSample(stack: string | undefined, opts: CaptureOptions | undefined
 
   if (byteLength(JSON.stringify(sample)) > MAX_SAMPLE_BYTES * 0.75) {
     delete sample.tags;
+  }
+
+  while (sample.breadcrumbs?.length && byteLength(JSON.stringify(sample)) > MAX_SAMPLE_BYTES * 0.75) {
+    sample.breadcrumbs.shift();
   }
 
   if (stack) {
@@ -216,6 +239,9 @@ function sendTimeout(): AbortSignal | undefined {
 export class Client {
   private readonly url: string;
   private readonly base: { release?: string; environment?: string; sdk: string };
+  private readonly trail: Breadcrumb[] = [];
+  private readonly display: boolean;
+  private readonly collect: boolean;
   private readonly buffer = new Map<string, Item>();
   private readonly session = new Set<string>();
   private readonly cleanups: (() => void)[] = [];
@@ -236,12 +262,31 @@ export class Client {
     // Node: the flush timer alone must not keep the process alive.
     (this.timer as { unref?: () => void }).unref?.();
 
+    this.display = options.captureDisplay !== false;
+    this.collect = options.breadcrumbs !== false;
+
+    if (this.collect) {
+      this.cleanups.push(observeBrowser(options.endpoint, (message, category) => this.addBreadcrumb(message, category)));
+    }
+
     if (options.captureUnhandled !== false) {
       this.cleanups.push(installDefaultHooks(this));
     }
 
     if (options.captureConsole === true) {
       this.cleanups.push(installConsoleCapture(this, console));
+    }
+  }
+
+  addBreadcrumb(message: string, category = "manual"): void {
+    if (!this.collect || typeof message !== "string" || !message || typeof category !== "string") {
+      return;
+    }
+
+    this.trail.push({ ts: Date.now(), category: category.slice(0, 24), message: message.slice(0, 160) });
+
+    while (this.trail.length > 15 || byteLength(JSON.stringify(this.trail)) > 2400) {
+      this.trail.shift();
     }
   }
 
@@ -323,7 +368,7 @@ export class Client {
   close(): void {
     clearInterval(this.timer);
 
-    for (const cleanup of this.cleanups.splice(0)) {
+    for (const cleanup of this.cleanups.splice(0).reverse()) {
       try {
         cleanup();
       } catch {
@@ -364,7 +409,7 @@ export class Client {
       count: 1,
       first_ts: now,
       last_ts: now,
-      sample: buildSample(stack, opts),
+      sample: buildSample(stack, opts, this.trail, this.display),
     });
   }
 
@@ -488,6 +533,10 @@ export function init(options: Options): Client | null {
   } catch {
     return null;
   }
+}
+
+export function addBreadcrumb(message: string, category = "manual"): void {
+  current?.addBreadcrumb(message, category);
 }
 
 export function captureException(error: unknown, opts?: CaptureOptions): void {

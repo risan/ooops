@@ -49,3 +49,25 @@ test("an Access redirect stops further requests until the user reconnects", asyn
   await assert.rejects(api("GET", "/api/admin/projects"), /reconnect/i);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test("optional map failures preserve a loaded issue but still honor Access redirects", async (t) => {
+  session.mode = "access";
+  t.after(() => {
+    session.mode = null;
+    session.problem = null;
+  });
+
+  const request = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("unavailable");
+  });
+  const read = () => api("POST", "/api/admin/source-maps", {}, { optional: true, signal: AbortSignal.timeout(5000) });
+  await assert.rejects(read(), /reach Ooops/);
+  assert.equal(session.problem, null);
+  assert.ok(request.mock.calls[0].arguments[1].signal);
+  request.mock.mockImplementation(async () => new Response("unavailable", { status: 502 }));
+  await assert.rejects(read(), /unexpected/);
+  assert.equal(session.problem, null);
+  request.mock.mockImplementation(async () => new Response(null, { status: 302 }));
+  await assert.rejects(read(), /reconnect/);
+  assert.equal(session.problem, "expired");
+});

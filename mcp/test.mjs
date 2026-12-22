@@ -17,13 +17,16 @@ async function connect(t, request, token = fixtureToken) {
   return (name, args = {}) => client.callTool({ name, arguments: args });
 }
 
-test("stdio handshake exposes only three reads and one explicit write", async (t) => {
+test("stdio handshake exposes only reviewed read tools and explicit writes", async (t) => {
   const client = new Client({ name: "test", version: "1" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ["index.mjs"], cwd: import.meta.dirname }));
   t.after(() => client.close());
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["get_issue", "list_issues", "list_projects", "resolve_issue"]);
-  assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name), ["resolve_issue"]);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+    "get_breadcrumbs", "get_issue", "get_issue_trend", "get_mapped_stack", "get_regressions", "get_release",
+    "ignore_issue", "link_fix", "list_issues", "list_projects", "resolve_issue",
+  ]);
+  assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["ignore_issue", "link_fix", "resolve_issue"]);
 });
 
 test("filters and pages across projects without leaking project keys", async (t) => {
@@ -90,4 +93,73 @@ test("Access failures and unexpected responses never expose raw diagnostics", as
   }, () => "");
   assert.ok((await call("resolve_issue", { issue_id: 1 })).isError);
   assert.equal(sent, false);
+});
+
+test("maps exact releases on the fixed admin origin and selects only safe context", async (t) => {
+  const trail = [{ category: "click", message: "button", ts: 17 }];
+  const stack = "Error\n at fn (https://untrusted.test/js/app.js:1:1)";
+  const sample = { release: "one", ts: 18, context: { bot: "bingbot" }, breadcrumbs: trail,
+    data: { stack, url: "https://user:password@site.test/shop?secret#fragment", tags: { key: "private" } } };
+  const requests = [];
+  const call = await connect(t, (url, init) => {
+    requests.push({ url, init });
+
+    if (url.endsWith("/source-maps")) {
+      return Response.json({ map: JSON.stringify({ version: 3, sources: ["src/cart.ts"], names: ["render"], mappings: "AAAAA" }) });
+    }
+
+    return Response.json({ issue: { project_id: 3 }, samples: [sample, sample], today: 5, daily: [{ day: 5, count: 3 }] });
+  });
+  const read = async (tool, extra) => JSON.parse((await call(tool, { issue_id: 74, ...extra })).content[0].text);
+  const result = await read("get_issue");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].url, "https://errors.risanb.com/api/admin/source-maps");
+  assert.equal(requests[1].init.method, "POST");
+  assert.equal(requests[1].init.redirect, "manual");
+  assert.deepEqual(JSON.parse(requests[1].init.body), { project_id: 3, release: "one", asset: "/js/app.js" });
+  assert.equal(result.samples[0].stack, stack);
+  assert.match(result.samples[0].mapped_stack, /src\/cart.ts:1:1.*render/);
+  assert.equal(result.samples[0].url, "https://site.test/shop");
+  assert.doesNotMatch(JSON.stringify(result), /secret|private|password/);
+  assert.equal((await read("get_mapped_stack")).mapped_stack, result.samples[0].mapped_stack);
+  assert.deepEqual((await read("get_breadcrumbs")).breadcrumbs, trail);
+  assert.deepEqual(await read("get_issue_trend", { days: 2 }), [{ date: "1970-01-05", count: 0 }, { date: "1970-01-06", count: 3 }]);
+});
+
+test("scopes release/regression and bot filters and restricts mutations", async (t) => {
+  const requests = [];
+  const call = await connect(t, (url, init) => {
+    requests.push({ url: new URL(url), init });
+
+    return Response.json({ ok: true });
+  });
+  await call("get_release", { project_id: 2, release: "build&status=ignored" });
+  await call("get_regressions");
+  await call("list_issues", { bots: "hide" });
+  await call("link_fix", { issue_id: 7, fix_ref: "owner/project#35" });
+  await call("ignore_issue", { issue_id: 7 });
+  assert.ok((await call("link_fix", { issue_id: 7, fix_ref: "https://evil.test" })).isError);
+  assert.equal(requests.length, 5);
+  assert.equal(requests[0].url.searchParams.get("release"), "build&status=ignored");
+  assert.equal(requests[1].url.searchParams.get("regressions"), "1");
+  assert.equal(requests[2].url.searchParams.get("bots"), "hide");
+  assert.deepEqual(JSON.parse(requests[3].init.body), { fix_ref: "owner/project#35" });
+  assert.deepEqual(JSON.parse(requests[4].init.body), { status: "ignored" });
+});
+
+test("shares failed map lookups without hiding the failure on repeated samples", async (t) => {
+  let lookups = 0;
+  const call = await connect(t, (url) => {
+    if (url.endsWith("source-maps")) {
+      lookups++;
+      throw new Error("offline");
+    }
+
+    const sample = { release: "one", data: { stack: "at /js/app.js:1:1" } };
+
+    return Response.json({ issue: { project_id: 1 }, samples: [sample, sample] });
+  });
+  const result = await call("get_issue", { issue_id: 1 });
+  assert.deepEqual(JSON.parse(result.content[0].text).samples.map(s => s.map_lookup_failed), [true, true]);
+  assert.equal(lookups, 1);
 });

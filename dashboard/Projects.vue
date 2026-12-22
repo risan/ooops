@@ -303,6 +303,13 @@ async function save(action) {
             <Copy />
             {{ copied ? "Copied" : "Copy snippet" }}
           </button>
+          <p class="sub">
+            Use the same unique release ID in the client and build. Publish hidden maps from the
+            Ooops checkout, then exclude .map files from your deployment.
+          </p>
+          <code class="block rounded-lg bg-paper p-3 text-xs wrap-anywhere">
+            npm run publish:maps -- {{ project.id }} 1.0.0 /path/to/dist
+          </code>
         </section>
         <section v-else class="space-y-4">
           <p class="sub">Created {{ when(project.created_at) }}</p>

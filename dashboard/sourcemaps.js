@@ -1,183 +1,13 @@
-import { TraceMap, decodedMappings, originalPositionFor } from "@jridgewell/trace-mapping";
-
-export const MAX_MAP_BYTES = 10 * 1024 * 1024;
-
-export function assetPath(value) {
-  try {
-    const url = new URL(value, "https://local.invalid");
-
-    if (!["https:", "http:"].includes(url.protocol)) {
-      return null;
-    }
-
-    return url.pathname + url.search;
-  } catch {
-    return null;
-  }
-}
-
-export function stackFrames(stack) {
-  return String(stack)
-    .split("\n")
-    .map((text) => {
-      // V8/Chromium and Firefox/WebKit put the location at the end of a frame.
-      const match = text.match(/((?:https?:\/\/|\/)[^\s()]+):(\d+):(\d+)\)?\s*$/);
-
-      if (!match) {
-        return { text };
-      }
-
-      const line = Number(match[2]);
-      const column = Number(match[3]);
-
-      if (!Number.isSafeInteger(line) || !Number.isSafeInteger(column) || line < 1 || column < 1) {
-        return { text };
-      }
-
-      return {
-        text,
-        asset: assetPath(match[1]),
-        line,
-        column,
-        location: match[0].replace(/\)\s*$/, ""),
-      };
-    });
-}
-
-export function parseMap(text) {
-  if (typeof text !== "string" || new TextEncoder().encode(text).length > MAX_MAP_BYTES) {
-    throw new Error("Choose a source map smaller than 10 MiB.");
-  }
-
-  const map = JSON.parse(text);
-
-  if (
-    !map ||
-    map.version !== 3 ||
-    !Array.isArray(map.sources) ||
-    !Array.isArray(map.names) ||
-    typeof map.mappings !== "string" ||
-    map.sections ||
-    !map.sources.every((source) => typeof source === "string") ||
-    !map.names.every((name) => typeof name === "string") ||
-    (map.sourceRoot !== undefined && typeof map.sourceRoot !== "string") ||
-    !/^[A-Za-z0-9+/,;]*$/.test(map.mappings)
-  ) {
-    throw new Error("Unsupported source map. Choose a standard version 3 .map file.");
-  }
-
-  if (
-    map.sourcesContent !== undefined &&
-    (!Array.isArray(map.sourcesContent) ||
-      !map.sourcesContent.every((source) => source === null || typeof source === "string"))
-  ) {
-    throw new Error("Invalid source content in map.");
-  }
-
-  let separators = 0;
-
-  for (const character of map.mappings) {
-    if (character === ";" || character === ",") {
-      separators += 1;
-
-      if (separators > 500000) {
-        throw new Error("Source map has too many lines or segments.");
-      }
-    }
-  }
-
-  // Reject truncated VLQ fields instead of letting a permissive decoder fill zeros.
-  for (const line of map.mappings.split(";")) {
-    if (!line) {
-      continue;
-    }
-
-    for (const segment of line.split(",")) {
-      let fields = 0;
-      let continued = false;
-
-      for (const character of segment) {
-        const digit = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(
-          character,
-        );
-        continued = digit >= 32;
-
-        if (!continued) {
-          fields += 1;
-        }
-      }
-
-      if (continued || ![1, 4, 5].includes(fields)) {
-        throw new Error("Invalid source map mappings.");
-      }
-    }
-  }
-
-  const trace = new TraceMap(map);
-  let segments = 0;
-
-  for (const line of decodedMappings(trace)) {
-    let previous = -1;
-
-    for (const segment of line) {
-      segments += 1;
-
-      if (
-        segments > 500000 ||
-        ![1, 4, 5].includes(segment.length) ||
-        !segment.every((value) => Number.isSafeInteger(value) && value >= 0) ||
-        segment[0] < previous ||
-        (segment.length > 1 && segment[1] >= map.sources.length) ||
-        (segment.length === 5 && segment[4] >= map.names.length)
-      ) {
-        throw new Error("Invalid or overly complex source map.");
-      }
-
-      previous = segment[0];
-    }
-  }
-
-  return trace;
-}
-
-export function checkMapAsset(trace, asset) {
-  if (trace.file !== undefined && trace.file !== null) {
-    if (
-      typeof trace.file !== "string" ||
-      trace.file.split("/").pop() !== asset.split("?")[0].split("/").pop()
-    ) {
-      throw new Error(
-        "Map file does not match the selected asset. Choose its exact generated asset path.",
-      );
-    }
-  }
-}
-
-export function mappedFrame(frame, trace) {
-  if (!frame.asset) {
-    return frame.text;
-  }
-
-  try {
-    // Browser stacks use one-based columns; source maps use zero-based columns.
-    const original = originalPositionFor(trace, { line: frame.line, column: frame.column - 1 });
-
-    if (original.source === null || original.line === null || original.column === null) {
-      return frame.text;
-    }
-
-    const name = original.name ? ` [${original.name}]` : "";
-
-    return (
-      frame.text.replace(
-        frame.location,
-        () => `${original.source}:${original.line}:${original.column + 1}`,
-      ) + name
-    );
-  } catch {
-    return frame.text;
-  }
-}
+import { api } from "./api.js";
+import {
+  MAX_MAP_BYTES,
+  checkMapAsset,
+  parseMap,
+  publishedMaps,
+  renderTrace,
+  stackFrames,
+} from "./trace.js";
+export * from "./trace.js";
 
 export function openStore(indexedDB = globalThis.indexedDB) {
   return new Promise((resolve, reject) => {
@@ -244,12 +74,14 @@ export function attach({ projectId, release, stack, container, onChange }) {
   const frames = stackFrames(stack);
   const assets = [...new Set(frames.map((frame) => frame.asset).filter(Boolean))];
   const traces = new Map();
+  let published = new Map();
   const panel = element("details", "", "source-maps");
-  panel.append(element("summary", "Private source maps"));
+  const summary = element("summary", "Private source maps");
+  panel.append(summary);
   panel.append(
     element(
       "p",
-      "Import hidden .map files from your build to read original frames. Maps stay in this browser; nothing is uploaded or fetched.",
+      "Published mappings load automatically. Import a local .map to override them in this browser. Local files stay on this device.",
       "sub",
     ),
   );
@@ -283,11 +115,13 @@ export function attach({ projectId, release, stack, container, onChange }) {
   let busy = false;
 
   function refresh() {
-    const mapped = frames
-      .map((frame) =>
-        traces.has(frame.asset) ? mappedFrame(frame, traces.get(frame.asset)) : frame.text,
-      )
-      .join("\n");
+    const mapped = renderTrace(frames, new Map([...published, ...traces]));
+    summary.textContent =
+      mapped === stack
+        ? "Private source maps"
+        : rawMode
+          ? "Private source maps · Raw trace"
+          : "Private source maps · Mapped trace";
     raw.disabled = mapped === stack;
     raw.textContent = rawMode ? "Show mapped trace" : "Show raw trace";
     raw.setAttribute("aria-pressed", String(rawMode));
@@ -385,6 +219,12 @@ export function attach({ projectId, release, stack, container, onChange }) {
 
   setBusy(true);
   async function load() {
+    let signal;
+    const lookup = publishedMaps(projectId, release, frames, (body) => {
+      signal ??= AbortSignal.timeout(5000);
+
+      return api("POST", "/api/admin/source-maps", body, { optional: true, signal });
+    });
     let failed = false;
 
     for (const asset of assets) {
@@ -401,15 +241,27 @@ export function attach({ projectId, release, stack, container, onChange }) {
       }
     }
 
-    status.textContent = failed
-      ? "Some local maps could not be read. Import again or forget maps for this release."
-      : traces.size
-        ? `${traces.size} local map(s) loaded. Unmapped frames keep their raw locations.`
-        : "Choose the exact generated asset, then import its .map file.";
     setBusy(false);
+    const remote = await lookup;
+    published = remote.maps;
+    refresh();
+
+    if (status.textContent) {
+      return;
+    }
+
+    status.textContent =
+      failed || remote.failed
+        ? "Some maps were unavailable. Unmapped frames keep their original locations."
+        : traces.size || published.size
+          ? `${published.size} published and ${traces.size} local map(s) loaded. Unmapped frames keep their raw locations.`
+          : "Choose the exact generated asset, then import its .map file.";
   }
 
-  load();
+  load().catch(() => {
+    setBusy(false);
+    status.textContent = "Automatic mapping unavailable. You can still import a local map.";
+  });
 }
 
 export async function forgetScope(project, release, indexedDB) {

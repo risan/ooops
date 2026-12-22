@@ -1,3 +1,4 @@
+import { botName } from "./context";
 import {
   type CachedProject,
   clock,
@@ -44,6 +45,7 @@ type Item = {
   firstTs: number;
   lastTs: number;
   sample: string | null;
+  botCount: number;
 };
 
 type Batch = {
@@ -215,6 +217,7 @@ function parseItem(raw: unknown, now: number): Item | string {
     firstTs: Math.min(firstTs, lastTs),
     lastTs: Math.max(firstTs, lastTs),
     sample: sampleJson(value.sample),
+    botCount: botName(value.sample) ? value.count : 0,
   };
 }
 
@@ -255,6 +258,7 @@ function parseBatch(text: string, now: number): Batch | string {
       continue;
     }
 
+    seen.botCount += parsed.botCount;
     seen.count += parsed.count;
     seen.firstTs = Math.min(seen.firstTs, parsed.firstTs);
     seen.lastTs = Math.max(seen.lastTs, parsed.lastTs);
@@ -262,7 +266,7 @@ function parseBatch(text: string, now: number): Batch | string {
   }
 
   return {
-    release: optionalLabel(release),
+    release: typeof release === "string" && release.length <= MAX_LABEL ? optionalLabel(release) : null,
     environment: optionalLabel(environment),
     items: [...merged.values()],
   };
@@ -299,12 +303,15 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
   return project;
 }
 
-const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END)
+const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   count = count + excluded.count,
   last_seen = MAX(last_seen, excluded.last_seen),
   last_release = COALESCE(excluded.last_release, last_release),
+  bot_count = bot_count + excluded.bot_count,
+  first_release = COALESCE(first_release, last_release, excluded.first_release),
+  regressed_at = CASE WHEN status = 'resolved' THEN ?11 ELSE regressed_at END,
   status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END,
   sample_seq = sample_seq + ?10,
   last_sample_at = CASE WHEN ?10 = 1 THEN ?11 ELSE last_sample_at END`;
@@ -404,6 +411,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
           batch.release,
           takeSample ? 1 : 0,
           now,
+          item.botCount,
         ),
     );
 

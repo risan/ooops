@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import {
   ArrowDownWideNarrow,
+  Bot,
   ChevronRight,
   ChevronLeft,
   Folder,
@@ -24,7 +25,11 @@ const tabs = [
 const { projects, project, error: projectError, refresh: retry } = useProjectFilter();
 const query = ref(filters.value.q);
 const filtered = computed(
-  () => filters.value.level || filters.value.q || filters.value.status !== "open",
+  () =>
+    filters.value.bots !== "all" ||
+    filters.value.level ||
+    filters.value.q ||
+    filters.value.status !== "open",
 );
 const limit = 50;
 watch(
@@ -38,7 +43,13 @@ watch(
   { flush: "sync" },
 );
 watch(
-  () => [filters.value.level, filters.value.sort, filters.value.q, filters.value.status],
+  () => [
+    filters.value.level,
+    filters.value.bots,
+    filters.value.sort,
+    filters.value.q,
+    filters.value.status,
+  ],
   () => {
     filters.value.offset = 0;
   },
@@ -49,11 +60,12 @@ const { data, loading, error, refresh } = useResource(() => {
     return null;
   }
 
-  const { status, level, q, sort, offset } = filters.value;
+  const { status, level, bots, q, sort, offset } = filters.value;
   const params = new URLSearchParams({
     project_id: project.value,
     status,
     level,
+    bots,
     q,
     sort,
     limit,
@@ -76,7 +88,7 @@ const counts = computed(() => {
 });
 function clear() {
   query.value = "";
-  Object.assign(filters.value, { q: "", level: "", status: "open", offset: 0 });
+  Object.assign(filters.value, { q: "", level: "", bots: "all", status: "open", offset: 0 });
 }
 
 function search() {
@@ -152,6 +164,16 @@ function search() {
         ]"
         :icon="ListFilter"
       />
+      <Picker
+        v-model="filters.bots"
+        label="Filter by traffic"
+        :options="[
+          ['all', 'All traffic'],
+          ['hide', 'Hide bots'],
+          ['only', 'Bots only'],
+        ]"
+        :icon="Bot"
+      />
       <button
         v-if="filtered"
         class="issues-clear text-muted hover:text-ink max-sm:order-last"
@@ -217,6 +239,20 @@ function search() {
                     <span class="truncate">{{ issue.project_name }}</span>
                   </span>
                   <span class="capitalize">{{ issue.status }}</span>
+                  <span
+                    v-if="issue.traffic === 1 || issue.traffic === 3"
+                    class="inline-flex items-center gap-1 font-medium"
+                    title="Estimated from reported user agents"
+                  >
+                    <Bot class="size-4" />
+                    {{ issue.traffic === 1 ? "Likely bot" : "Mixed traffic" }}
+                  </span>
+                  <span
+                    v-if="issue.regressed_at && issue.status === 'open'"
+                    class="text-accent font-medium"
+                  >
+                    Regressed
+                  </span>
                   <span :title="when(issue.first_seen)">
                     First seen {{ ago(issue.first_seen) }}
                   </span>

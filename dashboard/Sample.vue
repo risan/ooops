@@ -1,6 +1,19 @@
 <script setup>
 import { computed, onMounted, ref } from "vue";
-import { CodeXml, Copy, WrapText, Box, Globe, Clock } from "@lucide/vue";
+import {
+  CodeXml,
+  Copy,
+  WrapText,
+  Box,
+  Globe,
+  Clock,
+  Bot,
+  MousePointer2,
+  Compass,
+  Terminal,
+  Network,
+  CircleDot,
+} from "@lucide/vue";
 import { attach } from "./sourcemaps";
 import { when } from "./time";
 const props = defineProps({ sample: Object, projectId: Number });
@@ -20,9 +33,36 @@ const lines = computed(() =>
 const maps = ref(null);
 const wrapped = ref(true);
 const copied = ref("");
-const context = computed(() =>
-  Object.entries(props.sample.data || {}).filter(([key]) => key !== "stack"),
+const details = computed(() =>
+  Object.entries(props.sample.context || {}).filter(([key]) => key !== "bot"),
 );
+const labels = {
+  browser: "Browser",
+  os: "Operating system",
+  device: "Device",
+  viewport: "Viewport",
+  screen: "Screen",
+};
+const icons = new Map([
+  ["navigation", Compass],
+  ["click", MousePointer2],
+  ["fetch", Network],
+  ["console", Terminal],
+]);
+const context = computed(() =>
+  Object.entries(props.sample.data || {}).filter(
+    ([key]) => !["stack", "breadcrumbs", "display"].includes(key),
+  ),
+);
+function offset(ts) {
+  const seconds = (ts - props.sample.ts) / 1000;
+  if (Math.abs(seconds) < 1) {
+    return Math.round(seconds * 1000) + "ms";
+  }
+
+  return (seconds > 0 ? "+" : "") + seconds.toFixed(2) + "s";
+}
+
 onMounted(() => {
   if (stack) {
     attach({
@@ -59,6 +99,13 @@ async function copy() {
     <span class="inline-flex items-center gap-2 font-mono wrap-anywhere" title="Sample release">
       <Box class="size-4" />
       {{ sample.release || "Unversioned" }}
+    </span>
+    <span
+      v-if="sample.context?.bot"
+      class="inline-flex items-center gap-1.5 rounded-md border border-zinc-300 px-2 py-0.5 text-xs font-medium text-ink wrap-anywhere"
+    >
+      <Bot class="size-4" />
+      Likely bot · {{ sample.context.bot }}
     </span>
   </div>
   <section class="bg-[#1d1d21] text-white overflow-hidden rounded-xl shadow-xs">
@@ -110,8 +157,35 @@ async function copy() {
     <p v-else class="p-4 text-zinc-300">No stack trace was included in this event.</p>
     <div ref="maps" class="text-[13px] wrap-anywhere" />
   </section>
+  <section v-if="sample.breadcrumbs?.length" class="card mt-5 overflow-hidden">
+    <div class="flex items-center justify-between gap-2 px-4 py-3 border-b border-line">
+      <h2>Breadcrumbs</h2>
+      <span class="text-xs text-muted">Time from event</span>
+    </div>
+    <ol class="py-1.5 px-4 text-[13px]">
+      <li v-for="(step, i) in sample.breadcrumbs" :key="i" class="flex gap-2.5 items-start py-2">
+        <component :is="icons.get(step.category) || CircleDot" class="text-muted mt-0.5 size-4" />
+        <div class="flex flex-wrap gap-x-3 gap-y-1 items-baseline flex-1 min-w-0 wrap-anywhere">
+          <span class="w-20 font-medium capitalize">{{ step.category }}</span>
+          <code class="flex-1 min-w-[min(100%,10rem)]">{{ step.message }}</code>
+        </div>
+        <span class="text-muted text-xs tabular-nums mt-0.5" :title="when(step.ts)">
+          {{ offset(step.ts) }}
+        </span>
+      </li>
+    </ol>
+  </section>
   <section class="card mt-5 overflow-hidden">
     <h2 class="px-4 py-3">Event context</h2>
+    <dl
+      v-if="details.length"
+      class="grid grid-cols-2 sm:grid-cols-3 gap-4 px-4 py-3 border-t border-line bg-paper/60"
+    >
+      <div v-for="[key, value] in details" :key="key">
+        <dt class="text-xs text-muted">{{ labels[key] }}</dt>
+        <dd class="font-medium text-[13px] mt-1">{{ value }}</dd>
+      </div>
+    </dl>
     <dl v-if="context.length">
       <div
         v-for="[key, value] in context"
@@ -124,7 +198,7 @@ async function copy() {
         </dd>
       </div>
     </dl>
-    <p v-else class="sub px-4 pb-4">No additional context was included.</p>
+    <p v-else-if="!details.length" class="sub px-4 pb-4">No additional context was included.</p>
   </section>
 </template>
 <style scoped>

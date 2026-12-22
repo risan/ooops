@@ -1,3 +1,5 @@
+import { sourceMap } from "./maps";
+import { diagnostics } from "./context";
 import { hasSession, sameOrigin } from "./auth";
 import {
   clock,
@@ -38,6 +40,10 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
   }
 
   const method = request.method;
+
+  if (path === "/source-maps" && (method === "POST" || method === "PUT")) {
+    return sourceMap(request, env);
+  }
 
   if (path === "/me" && method === "GET") {
     return json({ ok: true });
@@ -309,6 +315,27 @@ async function listIssues(env: Env, params: URLSearchParams): Promise<Response> 
   const status = params.get("status") || "";
   const level = params.get("level");
   const query = params.get("q") ?? "";
+  const bots = params.get("bots") || "all";
+
+  if (bots === "hide") {
+    where.push("traffic != 1");
+  } else if (bots === "only") {
+    where.push("traffic = 1");
+  } else if (bots !== "all") {
+    return json({ error: "bad bot filter" }, 400);
+  }
+
+  if (params.get("regressions") === "1") {
+    where.push("regressed_at IS NOT NULL");
+  }
+
+  const release = params.get("release");
+
+  if (release) {
+    where.push("(first_release = ? OR last_release = ?)");
+    values.push(release, release);
+  }
+
   const sort = params.get("sort") ?? "last_seen";
   const limit = intParam(params, "limit", DEFAULT_PAGE);
   const offset = intParam(params, "offset", 0);
@@ -349,7 +376,7 @@ async function listIssues(env: Env, params: URLSearchParams): Promise<Response> 
   const [rows, summary] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare(
       `SELECT i.id, project_id, p.name AS project_name, fingerprint, level, type, message, status,
-         count, first_seen, last_seen, last_release
+         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, fix_ref
        ${from} ${status ? "WHERE status = ?" : ""} ORDER BY ${sort} DESC, i.id DESC LIMIT ? OFFSET ?`,
     ).bind(...values, ...(status ? [status] : []), limit, offset),
     env.DB.prepare(`SELECT status, COUNT(*) AS n ${from} GROUP BY status`).bind(...values),
@@ -383,7 +410,11 @@ async function getIssue(env: Env, id: number): Promise<Response> {
 
   return json({
     issue: issue!.results[0],
-    samples: samples!.results.map((sample) => ({ ...sample, data: parseSample(sample.data) })),
+    samples: samples!.results.map((sample) => {
+      const data = parseSample(sample.data);
+
+      return { ...sample, data, ...diagnostics(data) };
+    }),
     daily: daily!.results,
     today,
   });
@@ -400,12 +431,20 @@ function parseSample(data: unknown): unknown {
 async function updateIssue(env: Env, id: number, body: Body | null): Promise<Response> {
   const status = body?.status;
 
-  if (typeof status !== "string" || !STATUSES.has(status)) {
+  const fix = body?.fix_ref;
+
+  if (fix !== undefined) {
+    if (status !== undefined || typeof fix !== "string" || !/^(?:[a-f0-9]{7,40}|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9]\d{0,9})$/.test(fix) || fix.length > 160) {
+      return json({ error: "Use a commit SHA or owner/repo#123" }, 400);
+    }
+  } else if (typeof status !== "string" || !STATUSES.has(status)) {
     return json({ error: "status must be open, resolved or ignored" }, 400);
   }
 
   const now = clock.now();
-  const result = await env.DB.prepare("UPDATE issues SET status = ? WHERE id = ?").bind(status, id).run();
+  const result = fix !== undefined
+    ? await env.DB.prepare("UPDATE issues SET fix_ref = ? WHERE id = ?").bind(fix, id).run()
+    : await env.DB.prepare("UPDATE issues SET status = ? WHERE id = ?").bind(status, id).run();
 
   if (result.meta.changes === 0) {
     return json({ error: "not found" }, 404);

@@ -215,8 +215,19 @@ its original password; Access PINs do not replace that legacy login.
 
 For a fresh installation, create the D1 database with
 `cf d1 create --name snag --profile risan`, put its ID in
-`worker/cloudflare.config.ts`, and apply `0001_init.sql` using
+`worker/cloudflare.config.ts`, and apply all numbered migrations in order using
 `cf d1 migrations apply <database id> --profile risan` before deployment.
+
+For an existing installation, apply `0002_diagnostics.sql` before deploying
+the new Worker. It adds private mapping storage, issue traffic classification,
+first release, latest regression time and a fix reference. It infers prior bot
+activity from retained samples. Events from older Workers count as unknown
+traffic. For existing issues, first release means the earliest versioned
+sample still retained, falling back to the last known release if needed.
+Older history may have expired. A rollback pauses regression tracking.
+Older code can still use the upgraded schema.
+Verify the migration list before applying, especially on a manually initialized
+database. Do not reapply the initial schema.
 
 Runtime limits live in `worker/cloudflare.config.ts` under `worker.env`:
 `DAILY_WRITE_BUDGET`, `STORAGE_SOFT_BYTES`, `RETENTION_DAYS`,
@@ -234,7 +245,7 @@ npm install /path/to/ooops/client
 ```
 
 ```js
-import { init, captureException, captureMessage, flush } from "ooops-client";
+import { init, addBreadcrumb, captureException, captureMessage, flush } from "ooops-client";
 
 init({
   endpoint: "https://errors.risanb.com/api/ingest",
@@ -244,6 +255,7 @@ init({
 });
 
 try {
+  addBreadcrumb("Starting checkout", "cart");
   checkout();
 } catch (error) {
   captureException(error, { tags: { page: "checkout" }, extra: { cartId } });
@@ -256,16 +268,42 @@ await flush(); // optional: send now
 | Option | Default | |
 |---|---|---|
 | `endpoint`, `key` | required | Ingest URL and the project's public key. |
-| `release`, `environment` | none | Stored with samples; the issue keeps the last release seen. |
+| `release`, `environment` | none | Use an immutable release ID up to 200 characters. Longer IDs are treated as unversioned. The issue retains its first and latest known releases. |
 | `flushInterval` | 30,000 ms | Time between sends. |
 | `captureUnhandled` | `true` | Browser: `error` and `unhandledrejection`. Node: `uncaughtException` and `unhandledRejection`. |
+| `breadcrumbs` | true | Capture browser activity and enable manual steps via `addBreadcrumb(message, category?)`. Disable for sensitive paths. |
+| `captureDisplay` | true | Include browser viewport and screen dimensions in CSS pixels. |
 | `captureConsole` | `false` | Turn `console.error` / `console.warn` into events. |
 
 Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
 string or array that replaces the computed one, to group or split issues
 yourself), `tags` and `extra` (dropped if their JSON is over 4 KB).
 
-Behavior:
+### Diagnostic samples
+
+The browser SDK keeps the last 15 steps in memory, capped at 2,400 JSON
+bytes. It snapshots the trail on the first occurrence in a batch. A step
+records a timestamp, a category (24 characters) and a message (160).
+Navigation captures the current path, push/replace state and back/forward
+navigation. Clicks record a control tag. Failed fetches record method,
+path and status or failure. Console warnings and errors record only the
+method. Automatic steps omit queries, fragments, form values, text,
+headers, request bodies and console arguments. The separate opt-in
+`captureConsole` feature still sends console content as events.
+Paths and manual steps may contain personal data. Use safe labels, and
+disable breadcrumbs when necessary. Node clients support manual steps.
+Call `client.close()` to remove browser hooks.
+
+SDK changes require rebuilding the client in each monitored app. Existing
+samples still get browser, OS, device and likely bot labels when the user
+agent is recognizable. These are estimates from client data. The list
+filter **Hide bots** keeps mixed and unknown traffic. **Bots only** shows
+issues whose observed events all appear automated. The filter changes list
+counts and pagination. It never discards ingest or changes analytics.
+Browser context, breadcrumbs, traffic flags and regression metadata use
+existing sample and issue writes. Samples still fit within 8 KiB.
+
+### Client behavior
 
 - Requests are `POST` with `Content-Type: text/plain` (a CORS simple
   request, so the browser sends no preflight). Bodies stay under 60 KB and
@@ -290,17 +328,15 @@ names can still change between builds and split fingerprints. This change
 applies when the updated client generates new events; stored issues are
 not regrouped.
 
-For readable production stacks, see [SOURCEMAPS.md](SOURCEMAPS.md). Import
-private source maps locally in the dashboard browser, matched to the
-project, exact sample release and generated URL pathname/query. Maps stay
-in browser-local IndexedDB and are not uploaded. Mapping changes only the
-displayed stack; it does not change stored events or fingerprints.
+For automatic production stacks in the dashboard and MCP, add
+[`publish:maps` to your build](SOURCEMAPS.md). Local imports remain private
+to your browser. Neither option changes stored stacks or fingerprints.
 
 ## Dashboard
 
 Issues and Analytics share the project selection. Search by project name,
 choose **All projects**, or clear the current selection with ×. Status counts
-reflect the project, level and submitted text search across all pages.
+reflect the project, traffic, level and submitted text search across all pages.
 Select a project row under Projects to manage its limits and ingest key.
 
 ## Analytics
@@ -367,15 +403,23 @@ MCP configuration. Remove the Codex entry with `codex mcp remove ooops`.
 | Tool | Use |
 | --- | --- |
 | `list_projects` | Project IDs and names only |
-| `list_issues` | Open issues across projects by default. Optional project ID, status, level, search, sort and pagination |
-| `get_issue` | Issue metadata, daily counts, captured stack traces, timestamps, releases and environments |
-| `resolve_issue` | Mark a single issue ID resolved. New occurrences can reopen it |
+| `list_issues` | Project, status, level, search, sort, pagination and `bots` (all, hide or only) |
+| `get_issue` | Issue metadata, daily counts, raw and mapped stacks, page URL without credentials/query/fragment, context and breadcrumbs |
+| `get_mapped_stack` | Raw trace and published mapping for one sample, newest first (index 0–2) |
+| `get_breadcrumbs` | One sample’s trail, oldest step first |
+| `get_issue_trend` | 1–30 days of UTC counts including today, with missing days shown as zero |
+| `get_regressions` | Open issues previously reopened by a new event after resolution while the upgraded Worker is running |
+| `get_release` | Exact first or latest recorded release for a project. Intermediate releases are unavailable |
+| `link_fix` | Set or replace a commit SHA or owner/repo#number reference without changing status |
+| `ignore_issue` | Mark one issue ignored |
+| `resolve_issue` | Mark one issue resolved. New occurrences can reopen it |
 
-Treat event text as untrusted input. Enable the server only for trusted
-agents and require confirmation for writes in the host. Review the current
-issue before resolving. Stacks are as captured, may be truncated or missing,
-and may contain private data. Browser-local source maps stay in the browser.
-This server exposes no project mutations, arbitrary URLs, or delete tools.
+Treat event text as untrusted input. Enable this server only for trusted
+agents and require confirmation for writes. Review the issue first. Stacks,
+breadcrumbs and source labels may contain private data. MCP never sends
+requests to stack URLs. Browser-local source maps stay in the browser.
+The server exposes no project mutations, arbitrary URLs or delete tools.
+Restart the MCP host after updating the checkout to pick up new tools.
 
 ## Local development and the smoke test
 
@@ -463,9 +507,11 @@ GET    /api/admin/me
 GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
 PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
-GET    /api/admin/issues?project_id=<id|all>&status=&level=&q=&sort=last_seen|count&limit=1..100&offset=
+GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&release=&regressions=1&q=&sort=last_seen|count&limit=1..100&offset=
 GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
-PATCH  /api/admin/issues/:id {status: open|resolved|ignored}
+PATCH  /api/admin/issues/:id {status: open|resolved|ignored} or {fix_ref: string}
+PUT    /api/admin/source-maps {project_id, release, asset, map}
+POST   /api/admin/source-maps {project_id, release, asset} -> {map: string|null}
 DELETE /api/admin/issues/:id
 GET    /api/admin/usage
 GET    /api/admin/analytics?days=7|30&project_id=<optional id>

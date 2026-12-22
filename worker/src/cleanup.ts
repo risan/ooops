@@ -244,6 +244,14 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
   );
   complete = complete && oldDaily;
 
+  const oldMaps = await boundedRun(
+    `DELETE FROM source_maps WHERE (project_id, release, asset) IN (
+       SELECT project_id, release, asset FROM source_maps
+       WHERE created_at < ? OR NOT EXISTS (SELECT 1 FROM projects WHERE id = project_id) LIMIT ?)`,
+    [now - intVar(env.RETENTION_DAYS, 30) * DAY_MS],
+  );
+  complete = complete && oldMaps;
+
   if (dailyPass) {
     const oldUsage = await boundedRun(
       `DELETE FROM usage_daily WHERE (day, project_id) IN (

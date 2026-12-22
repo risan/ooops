@@ -60,5 +60,12 @@ export function useProjectFilter() {
   return { projects, project, error, refresh };
 }
 
-export const filters = ref({ status: "open", level: "", q: "", sort: "last_seen", offset: 0 });
+export const filters = ref({
+  status: "open",
+  level: "",
+  bots: "all",
+  q: "",
+  sort: "last_seen",
+  offset: 0,
+});
 export const days = ref(30);

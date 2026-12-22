@@ -9,14 +9,14 @@ class ApiError extends Error {
   }
 }
 
-export async function api(method, path, body) {
+export async function api(method, path, body, { optional = false, signal } = {}) {
   if (session.problem) {
     throw new ApiError(0, "Reconnect before trying again.");
   }
 
   // Access redirects must be handled by a top-level navigation, never by
   // forwarding a mutation body to the identity provider.
-  const init = { method, credentials: "same-origin", redirect: "manual", headers: {} };
+  const init = { method, signal, credentials: "same-origin", redirect: "manual", headers: {} };
 
   if (body !== undefined) {
     init.headers["Content-Type"] = "application/json";
@@ -28,7 +28,7 @@ export async function api(method, path, body) {
   try {
     response = await fetch(path, init);
   } catch {
-    if (session.mode !== "password") {
+    if (!optional && session.mode !== "password") {
       session.problem = "offline";
     }
 
@@ -59,7 +59,7 @@ export async function api(method, path, body) {
 
     data = await response.json();
   } catch {
-    if (session.mode !== "password") {
+    if (!optional && session.mode !== "password") {
       session.problem = response.status === 403 ? "denied" : "unavailable";
     }
 

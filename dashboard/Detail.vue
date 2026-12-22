@@ -171,6 +171,21 @@ async function change(status) {
               <dt class="text-muted shrink-0">Latest release</dt>
               <dd class="font-mono">{{ issue.last_release || "Unversioned" }}</dd>
             </div>
+            <div
+              v-if="issue.first_release && issue.first_release !== issue.last_release"
+              class="flex justify-between gap-4"
+            >
+              <dt class="text-muted shrink-0">First release</dt>
+              <dd class="font-mono">{{ issue.first_release }}</dd>
+            </div>
+            <div v-if="issue.regressed_at" class="flex justify-between gap-4">
+              <dt class="text-muted">Last regression</dt>
+              <dd :title="when(issue.regressed_at)">{{ ago(issue.regressed_at) }}</dd>
+            </div>
+            <div v-if="issue.fix_ref" class="flex justify-between gap-4">
+              <dt class="text-muted shrink-0">Linked fix</dt>
+              <dd class="font-mono">{{ issue.fix_ref }}</dd>
+            </div>
           </dl>
           <details class="mt-4 border-t border-line pt-3 text-[13px]">
             <summary class="font-medium">Issue fingerprint</summary>
