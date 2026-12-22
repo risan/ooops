@@ -220,7 +220,7 @@ describe("the alert run", () => {
     expect(mails[0]).toMatchObject({ from: { name: "Ooops!", email: "alerts@example.test" }, to: "owner@example.test", subject: "2 new issues in web" });
     expect(mails[0]!.text).toContain("release abc1234");
     expect(mails[1]!.subject).toBe("1 new issue, 1 came back in web");
-    expect(mails[1]!.text).toContain("CAME BACK  TypeError: x is undefined\n  web | error | 2 events | Came back ");
+    expect(mails[1]!.text).toContain("CAME BACK  TypeError: x is undefined\n  web | error | 2 events | came back ");
     expect(mails[1]!.text).toContain(`https://errors.risanb.com/#/issue/${(await row()).id}`);
     expect(mails[1]!.text).toContain("likely bot");
     expect(await marked()).toBe(0);
@@ -250,7 +250,8 @@ describe("the alert run", () => {
     await run();
     expect(mails[0]!.subject).toBe("200 new issues in web");
     expect(mails[0]!.text.match(/#\/issue\//g)).toHaveLength(20);
-    expect(mails[0]!.html.match(/#\/issue\//g)).toHaveLength(20);
+    expect(mails[0]!.html.match(/#\/issue\/\d+/g)).toEqual(mails[0]!.text.match(/#\/issue\/\d+/g));
+    expect(new Set(mails[0]!.html.match(/#\/issue\/\d+/g)).size).toBe(20);
     expect(mails[0]!.html).toContain("And 180 more issues");
     expect(mails[0]!.html).toContain('href="https://errors.risanb.com/#/issues/all"');
     expect(mails[0]!.text).toContain("And 180 more: https://errors.risanb.com/#/issues/all");
@@ -421,6 +422,8 @@ describe("the cron", () => {
 });
 
 describe("mail text", () => {
+  const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, url, text]) => `${text} ${url}`);
+
   it("cannot hold links, extra lines or hidden characters", () => {
     const hostile = [
       "see https://evil.test/a?b=1 or www.evil.test",
@@ -450,14 +453,17 @@ describe("mail text", () => {
     const { html } = compose([{ ...issue, type: hostile, message: hostile, last_release: hostile }]);
 
     expect(html).not.toMatch(/<(?:img|script|b)\b/);
-    expect([...html.matchAll(/<a href="([^"]*)"/g)].map(([, url]) => url)).toEqual(["https://errors.risanb.com/#/issue/7"]);
+    expect(links(html)).toEqual(["View issue https://errors.risanb.com/#/issue/7"]);
     expect(html).toContain("&lt;b&gt;web&lt;/b&gt;");
     expect(html.replaceAll("\u200B", "").split("&lt;img src=x onerror=&quot;y&quot;&gt;")).toHaveLength(1 + 5);
     // An invisible space keeps mail clients from linking these.
-    expect(html.replace("https://errors.risanb.com/#/issue/7", "")).not.toMatch(/https:\/\/|evil\.test|a@evil/);
+    expect(html.replaceAll("https://errors.risanb.com/#/issue/7", "")).not.toMatch(/https:\/\/|evil\.test|a@evil/);
   });
 
-  const cards = (html: string) => html.replaceAll("\u200B", "").split("border-left:4px").slice(1);
+  // The visible text of each issue, without the invisible spaces.
+  const rows = (html: string) =>
+    html.replaceAll("\u200B", "").split('border-top:1px solid #e4e4e8;word-break:break-word">').slice(1)
+      .map((part) => part.replace(/<[^>]*(?:>|$)/g, "").replaceAll("&middot;", "|").trim());
 
   it("breaks up phone numbers in the HTML part", () => {
     const numbers = ["+1 (415) 555-0123", "tel:+628123456789", "0812.3456.789", "4155550123"];
@@ -466,7 +472,7 @@ describe("mail text", () => {
     };
     const { html } = compose(numbers.map((number) => ({ ...issue, type: number, message: number, last_release: number })));
 
-    cards(html).forEach((card, index) => expect(card.split(numbers[index]!)).toHaveLength(1 + 3));
+    rows(html).forEach((row, index) => expect(row.split(numbers[index]!)).toHaveLength(1 + 3));
     expect(html.replace(/<[^>]*>/g, "|")).not.toMatch(/\d(?:[ ()+./-]*\d){6,}/);
   });
 
@@ -478,10 +484,9 @@ describe("mail text", () => {
     const { subject, text, html } = compose([issue]);
 
     expect(subject).toBe("1 new issue in web app");
-    expect(text).toContain("NEW  (no message)\n  web app | error | 1 event | First seen ");
+    expect(text).toContain("NEW  (no message)\n  web app | error | 1 event | first seen ");
     expect(text).not.toContain("release");
-    expect(cards(html)[0]).toContain(">(no message)<");
-    expect(cards(html)[0]).toContain(">Unknown<");
+    expect(rows(html)[0]).toMatch(/^New \(no message\)\n1 event \| first seen [^|]+ \| View issue$/);
   });
 
   it("names the projects, the state and the time of each issue", () => {
@@ -494,21 +499,16 @@ describe("mail text", () => {
       regressed_at: Date.UTC(2026, 11, 22, 17, 5), traffic: 2,
     };
     const { subject, text, html } = compose([issue, returned]);
-    const [first, second] = cards(html);
 
     expect(subject).toBe("1 new issue, 1 came back in 2 projects");
-    expect(text).toContain("NEW  slow\n  web | warning | 1,482 events | First seen 22 Dec, 23:52 GMT+7 | likely bot");
-    expect(text).toContain("CAME BACK  TypeError: x is <undefined>\n  api | error | 3 events | Came back 23 Dec, 00:05 GMT+7 | release 4f2a91c");
+    expect(text).toContain("NEW  slow\n  web | warning | 1,482 events | first seen 22 Dec, 23:52 | likely bot");
+    expect(text).toContain("CAME BACK  TypeError: x is <undefined>\n  api | error | 3 events | came back 23 Dec, 00:05 | release 4f2a91c");
 
-    for (const part of [">New<", ">Warning<", ">Likely a bot<", ">web<", ">slow<", ">1,482<", ">22 Dec, 23:52 GMT+7<", "/#/issue/7\""]) {
-      expect(first).toContain(part);
-    }
-
-    for (const part of [">Came back<", ">api<", ">TypeError<", ">x is &lt;undefined&gt;<", ">3<", ">23 Dec, 00:05 GMT+7<", ">4f2a91c<", "/#/issue/8\""]) {
-      expect(second).toContain(part);
-    }
-
-    expect(second).not.toMatch(/>(?:New|Warning|Likely a bot)</);
+    expect(rows(html)).toEqual([
+      "New slow\nweb | warning | 1,482 events | first seen 22 Dec, 23:52 | likely bot | View issue",
+      "Came back TypeError: x is &lt;undefined&gt;\napi | 3 events | came back 23 Dec, 00:05 | release 4f2a91c | View issue",
+    ]);
+    expect(links(html)).toEqual([7, 8].map((id) => `View issue https://errors.risanb.com/#/issue/${id}`));
   });
 
   it("keeps ordinary messages readable and cuts long ones", () => {
