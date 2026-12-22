@@ -1,4 +1,4 @@
-// Snag dashboard. Event text comes from anyone holding a public key, so
+// Ooops! dashboard. Event text comes from anyone holding a public key, so
 // every value goes into the page through textContent or a DOM property,
 // never through HTML parsing.
 "use strict";
@@ -131,16 +131,16 @@ function accessProblem(kind) {
   const denied = kind === "denied";
   const offline = kind === "offline";
   const unavailable = kind === "unavailable";
-  document.title = "Reconnect · Snag";
+  document.title = "Reconnect · Ooops!";
   const panel = h("div", { className: "login-form" },
     h("div", { className: "login-welcome-icon" }, icon(denied ? "lock" : "issues")),
     h("h2", {}, denied ? "Access denied" : offline ? "Connection lost" : unavailable ? "Temporarily unavailable" : "Let's reconnect"),
     h("p", { className: "sub", role: "alert" }, denied
       ? "Your account doesn't have access to this workspace. Check your Cloudflare Access account or ask the workspace owner."
-      : offline ? "Snag couldn't reach the server. Check your connection, then try again."
-        : unavailable ? "Snag couldn't load your workspace. Please try again in a moment."
+      : offline ? "The dashboard couldn't reach the server. Check your connection, then try again."
+        : unavailable ? "The dashboard couldn't load your workspace. Please try again in a moment."
           : "Your Cloudflare Access session may have ended. Continue to securely sign in again."),
-    h("button", { type: "button", className: "primary login-submit", onclick: () => location.reload() }, denied || offline || unavailable ? "Try again" : "Continue to Snag", icon("arrow-right")),
+    h("button", { type: "button", className: "primary login-submit", onclick: () => location.reload() }, denied || offline || unavailable ? "Try again" : "Continue to Ooops!", icon("arrow-right")),
     h("p", { className: "sub auth-retry-note" }, "Your place is saved. Any unfinished action has not been confirmed; check its result after reconnecting."));
   app.replaceChildren(loginLayout(panel));
 }
@@ -168,17 +168,17 @@ async function api(method, path, body) {
       accessProblem("offline");
     }
 
-    throw new ApiError(0, "Couldn't reach Snag. Check your connection and try again.");
+    throw new ApiError(0, "Couldn't reach Ooops! Check your connection and try again.");
   }
 
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
     accessProblem("expired");
-    throw new ApiError(401, "Please reconnect to Snag.");
+    throw new ApiError(401, "Please reconnect to Ooops!");
   }
 
   if ((response.status === 401 || response.status === 403) && authMode !== "password") {
     accessProblem(response.status === 403 ? "denied" : "expired");
-    throw new ApiError(response.status, "Please reconnect to Snag.");
+    throw new ApiError(response.status, "Please reconnect to Ooops!");
   }
 
   if (response.status === 401 && path !== "/api/login") {
@@ -199,7 +199,7 @@ async function api(method, path, body) {
       accessProblem(response.status === 403 ? "denied" : "unavailable");
     }
 
-    throw new ApiError(response.status || 0, "Snag returned an unexpected response. Please try again.");
+    throw new ApiError(response.status || 0, "The server returned an unexpected response. Please try again.");
   }
 
   if (!response.ok) {
@@ -245,7 +245,7 @@ function renderNav(active) {
 
 async function logOut() {
   if (authMode === "access") {
-    if (confirm("Log out of Cloudflare Access? This logs you out across connected Access apps, including Snag.")) {
+    if (confirm("Log out of Cloudflare Access? This logs you out across connected Access apps, including Ooops!")) {
       location.assign("/cdn-cgi/access/logout");
     }
 
@@ -304,7 +304,7 @@ function loginPage() {
   },
   h("div", { className: "login-welcome-icon" }, icon("issues")),
   h("h2", {}, "Welcome back"),
-  h("p", { className: "sub" }, "Log in to your Snag dashboard."),
+  h("p", { className: "sub" }, "Log in to your Ooops! dashboard."),
   h("div", { className: "login-label-row" }, h("label", { htmlFor: "admin-password" }, "Admin password")),
   h("div", { className: "password-field" }, password, reveal),
   message,
@@ -314,8 +314,8 @@ function loginPage() {
 }
 
 function loginLayout(panel) {
-  const brand = h("a", { className: "brand", href: "#/issues" }, h("img", { src: "/mark.svg", width: 32, height: 32, alt: "" }), h("span", {}, "snag", h("span", { className: "brand-dot" }, ".")));
-  brand.setAttribute("aria-label", "Snag home");
+  const brand = h("a", { className: "brand", href: "#/issues" }, h("img", { src: "/mark.svg", width: 32, height: 32, alt: "" }), h("span", {}, "Ooops", h("span", { className: "brand-dot" }, "!")));
+  brand.setAttribute("aria-label", "Ooops! home");
   return h("div", { className: "login-layout" },
     h("section", { className: "login-story" },
       brand,
@@ -825,7 +825,7 @@ function setupSnippet(project) {
   const endpoint = `${location.origin}/api/ingest`;
 
   return [
-    'import { init } from "snag-client";',
+    'import { init } from "ooops-client";',
     "",
     "init({",
     `  endpoint: "${endpoint}",`,
@@ -901,7 +901,7 @@ async function projectsPage(created) {
     const copyMessage = h("p", { className: "error-text", role: "status" });
     const copy = h("button", { type: "button", onclick: () => copyProjectValue(snippet, copy, copyMessage) }, icon("copy"), "Copy snippet");
     setup = h("section", { className: "card project-setup" },
-      h("div", { className: "settings-card-head" }, h("div", {}, h("h2", {}, `Connect ${created.name}`), h("p", { className: "sub" }, "Install snag-client, then initialize it in your app.")), copy),
+      h("div", { className: "settings-card-head" }, h("div", {}, h("h2", {}, `Connect ${created.name}`), h("p", { className: "sub" }, "Install ooops-client, then initialize it in your app.")), copy),
       h("pre", {}, h("code", {}, snippet)),
       h("p", { className: "sub" }, "The public ingest key identifies this project. It does not grant dashboard access."),
       copyMessage,
@@ -1083,7 +1083,7 @@ async function usagePage() {
     h("div", { className: "page-head" }, h("h1", {}, "Usage"), h("span", { className: "usage-day" }, icon("clock"), `${new Date(usage.day * 86400000).toISOString().slice(0, 10)} · UTC`)),
     h("div", { className: "usage-metrics" }, metric("Ingest items", totalItems, "Grouped items, including dropped"), metric("Items dropped", totalDropped, "New issues blocked by collection limits"), metric("System writes", usage.system_rows_written, "Admin operations and cleanup")),
     h("section", { className: `card usage-budget ${percent >= 80 ? "usage-budget-warning" : ""}` },
-      h("div", { className: "settings-card-head" }, h("div", {}, h("h2", {}, "Daily write budget"), h("p", { className: "sub" }, "Estimated D1 rows written across the account's Snag database.")), h("span", { className: `usage-status ${percent >= 80 ? "usage-status-warning" : ""}` }, status)),
+      h("div", { className: "settings-card-head" }, h("div", {}, h("h2", {}, "Daily write budget"), h("p", { className: "sub" }, "Estimated D1 rows written across the account's D1 database.")), h("span", { className: `usage-status ${percent >= 80 ? "usage-status-warning" : ""}` }, status)),
       h("div", { className: "usage-budget-total" }, h("strong", {}, usage.rows_written.toLocaleString()), h("span", { className: "sub" }, ` / ${usage.budget.toLocaleString()} rows`), h("span", { className: "usage-percent settings-mono" }, `${percent.toFixed(1)}% used`)),
       budgetProgress,
       h("div", { className: "usage-budget-scale sub" }, h("span", {}, "0"), h("span", {}, `Counts only at ${usage.counts_only_at.toLocaleString()}`), h("span", {}, usage.budget.toLocaleString())),
@@ -1121,27 +1121,27 @@ async function route() {
 
   try {
     if (hash === "#/login") {
-      document.title = "Log in · Snag";
+      document.title = "Log in · Ooops!";
       renderNav("login");
       loginPage();
     } else if (issueMatch) {
-      document.title = "Issue details · Snag";
+      document.title = "Issue details · Ooops!";
       renderNav("issues");
       await issuePage(Number(issueMatch[1]));
     } else if (hash === "#/projects") {
-      document.title = "Projects · Snag";
+      document.title = "Projects · Ooops!";
       renderNav("projects");
       await projectsPage();
     } else if (hash === "#/analytics") {
-      document.title = "Analytics · Snag";
+      document.title = "Analytics · Ooops!";
       renderNav("activity");
       await analyticsPage();
     } else if (hash === "#/usage") {
-      document.title = "Usage · Snag";
+      document.title = "Usage · Ooops!";
       renderNav("usage");
       await usagePage();
     } else {
-      document.title = "Issues · Snag";
+      document.title = "Issues · Ooops!";
       renderNav("issues");
       await issuesPage();
     }

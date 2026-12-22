@@ -27,7 +27,7 @@ Hidden maps suppress the sourceMappingURL comment; the files still need to be
 excluded from deployment. A source map containing a `file` field must match the
 selected generated filename. Never substitute a map from another build.
 
-Initialize the Snag client with the same immutable `release` identifier used for
+Initialize the Ooops! client with the same immutable `release` identifier used for
 that build. Imports are stored in IndexedDB under project ID, the selected
 sample's exact release and generated URL pathname plus query. Different hostnames
 with the same path and query share that asset identity within a project/release.
@@ -39,7 +39,7 @@ that a map belongs to a build.
 Maps survive page reloads in this browser/profile and origin. **Forget selected
 map** removes the selected asset's map. **Forget maps for this release** removes
 all maps for that project and release, including assets absent from this sample.
-Clearing Snag's browser site data removes every saved map. Browser eviction,
+Clearing browser site data removes every saved map. Browser eviction,
 private mode or storage limits can make persistence unavailable; the raw trace
 remains usable. Maps are accessible to other users of the same browser profile
 and to scripts running on the dashboard origin, so use a trusted browser.

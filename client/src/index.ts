@@ -1,7 +1,7 @@
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 
-export const SDK_NAME = "snag-js/0.1.0";
+export const SDK_NAME = "ooops-js/0.1.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;

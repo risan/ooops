@@ -1,20 +1,20 @@
-# Snag
+# Ooops!
 
 A small error tracker for personal web apps that runs entirely on the
 Cloudflare Workers **Free** plan: one Worker, one D1 database, static assets
 for the dashboard, and one Cron Trigger. No Durable Objects, KV writes or
 Queues.
 
-A thin JavaScript client (`snag-client`, browser and Node 18+) groups
+A thin JavaScript client (`ooops-client`, browser and Node 18+) groups
 errors on the device, counts repeats, and sends one small batch every 30
 seconds. The Worker stores one row per issue, a few samples, and a daily
 count, and it guards the account's free D1 limits so a noisy app cannot use
 up the quota your other D1 apps share.
 
 ```
-snag/
+ooops/
   worker/   the Worker: ingest API, admin API, cleanup cron, dashboard (public/)
-  client/   snag-client
+  client/   ooops-client
   scripts/  smoke.mjs, the end-to-end check against `cf dev` or a live instance
 ```
 
@@ -25,7 +25,7 @@ day per account, 5 GB storage per account and **500 MB per database**. After
 a daily limit D1 fails every query on the account until 00:00 UTC. Workers
 Free allows 100,000 requests per day and 10 ms CPU per request.
 
-Snag is built around writing few rows:
+Ooops! is built around writing few rows:
 
 - **Grouping on the device.** The client computes a fingerprint (level, error
   type and the top 5 stack frames: function and file name, without line,
@@ -60,7 +60,7 @@ still one item per 30-second flush, at most 2,880 items a day for that tab.
 
 With the default `DAILY_WRITE_BUDGET` of **50,000** (half the account's daily
 allowance, leaving the rest for your other D1 apps) and about 3 rows per
-item, Snag takes roughly **16,000 items a day** across all projects. The
+item, Ooops! takes roughly **16,000 items a day** across all projects. The
 default per-project cap of 5,000 items a day (about 15,000 rows) lets three
 projects run at their cap at once.
 
@@ -162,8 +162,11 @@ deleted by the cron.
 Production authentication uses Cloudflare Access on the whole hostname,
 with only the two public route overrides described below. The one-time
 migration runbook also supports installations moving from password auth.
-The target URL is https://snag.risanb.com; `workers.dev` and preview URLs stay
+The target URL is https://errors.risanb.com; `workers.dev` and preview URLs stay
 disabled. Use only the `cf` CLI with `--profile risan` for Cloudflare commands.
+The existing Worker and D1 database retain the name `snag`. The old host
+`snag.risanb.com` remains available for clients with the previous ingest URL.
+
 The account is pinned in `worker/cloudflare.config.ts`.
 
 ### One-time Access migration runbook
@@ -172,7 +175,7 @@ The account is pinned in `worker/cloudflare.config.ts`.
    rollback. Keep the existing password secret in private storage until the
    migration is verified; never print it.
 2. Create or verify the self-hosted Access application, initially scoped to
-   `snag.risanb.com/__snag_access_setup` for preparation. Enable One-time PIN
+   `errors.risanb.com/__snag_access_setup` for preparation. Enable One-time PIN
    and allow only the owner's explicit email address. Read back the app and
    policy configuration: the allowed email list must contain exactly that
    one address, with no email-domain, Everyone or service-token grant.
@@ -189,10 +192,10 @@ The account is pinned in `worker/cloudflare.config.ts`.
 5. Install dependencies with `npm ci`, then run `npm test`,
    `npm run typecheck`, and `cd worker && cf deploy --dry-run --profile risan`.
    Widen the staged protected app from `/__snag_access_setup` to the
-   **entire** `snag.risanb.com` hostname before deploying the new Worker with
+   **entire** `errors.risanb.com` hostname before deploying the new Worker with
    `cf deploy --profile risan`. This auth change needs no D1 migration.
 6. From the repo root, run the credential-free check:
-   `SNAG_URL=https://snag.risanb.com node scripts/smoke.mjs`.
+   `SNAG_URL=https://errors.risanb.com node scripts/smoke.mjs`.
    Sign in separately in a browser using the owner's email and PIN, verify
    the dashboard and admin API, then confirm another email is denied.
    Check an actual application's ingest and browser preflight still work.
@@ -226,14 +229,14 @@ Build it and add it to your app (it is not on npm):
 ```sh
 npm run build -w client
 # then, in your app:
-npm install /path/to/snag/client
+npm install /path/to/ooops/client
 ```
 
 ```js
-import { init, captureException, captureMessage, flush } from "snag-client";
+import { init, captureException, captureMessage, flush } from "ooops-client";
 
 init({
-  endpoint: "https://snag.risanb.com/api/ingest",
+  endpoint: "https://errors.risanb.com/api/ingest",
   key: "<project public key>",
   release: "1.4.0",
   environment: "production",
@@ -369,7 +372,7 @@ Ctrl+C when done.
 For the public instance, run:
 
 ```sh
-SNAG_URL=https://snag.risanb.com node scripts/smoke.mjs
+SNAG_URL=https://errors.risanb.com node scripts/smoke.mjs
 ```
 
 Every non-loopback URL uses a separate credential-free mode: it never reads
@@ -386,7 +389,7 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
-{ "release": "1.2.3", "environment": "production", "sdk": "snag-js/0.1.0",
+{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.1.0",
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12,
               "first_ts": 1766224800000, "last_ts": 1766224830000,

@@ -87,7 +87,7 @@ describe("batching", () => {
     expect(sent[0]!.init.method).toBe("POST");
     expect(new Headers(sent[0]!.init.headers).get("Content-Type")).toBe("text/plain");
     expect(sent[0]!.init.keepalive).toBeUndefined();
-    expect(sent[0]!.body).toMatchObject({ release: "1.2.3", environment: "test", sdk: expect.stringMatching(/^snag-js\//) });
+    expect(sent[0]!.body).toMatchObject({ release: "1.2.3", environment: "test", sdk: expect.stringMatching(/^ooops-js\//) });
     expect(sent[0]!.body.items[0]).toMatchObject({ level: "warning", message: "hello", count: 1 });
   });
 

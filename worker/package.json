@@ -1,5 +1,5 @@
 {
-  "name": "snag-worker",
+  "name": "ooops-worker",
   "private": true,
   "type": "module",
   "scripts": {
