@@ -5,6 +5,10 @@ import { checkMapAsset, publishableAsset, validateMap } from "./map-validation.j
 export { checkMapAsset, publishableAsset };
 
 export const MAX_MAP_BYTES = 10 * 1024 * 1024;
+// Limits for stored maps, in the dashboard and in MCP: a small map can expand
+// to a huge trace through its source root or a long symbol name.
+export const SOURCE_BUDGET = 256 * 1024;
+const MAX_TRACE_LENGTH = 65536;
 
 export function assetPath(value) {
   try {
@@ -118,6 +122,7 @@ export async function publishedMaps(projectId, release, frames, lookup) {
   }
 
   const assets = [...new Set(frames.map((frame) => frame.asset).filter(publishableAsset))];
+  const sourceBudget = { remaining: SOURCE_BUDGET };
   let size = 0;
 
   for (const asset of assets.slice(0, 6)) {
@@ -132,7 +137,7 @@ export async function publishedMaps(projectId, release, frames, lookup) {
           break;
         }
 
-        const trace = parseMap(map);
+        const trace = parseMap(map, sourceBudget);
         checkMapAsset(trace, asset);
         maps.set(asset, trace);
       }
@@ -144,10 +149,20 @@ export async function publishedMaps(projectId, release, frames, lookup) {
   return { maps, failed };
 }
 
-export function renderTrace(frames, maps) {
-  return frames
-    .map((frame) =>
-      maps.has(frame.asset) ? mappedFrame(frame, maps.get(frame.asset)) : frame.text,
-    )
-    .join("\n");
+// The trace with every frame mapped that has a map under its `key`, or null
+// when it gets longer than `limit`. Checked per frame, so it never builds the
+// whole trace.
+export function renderTrace(frames, maps, { key = "asset", limit = MAX_TRACE_LENGTH } = {}) {
+  let text = "";
+
+  for (const [index, frame] of frames.entries()) {
+    const trace = maps.get(frame[key]);
+    text += (index ? "\n" : "") + (trace ? mappedFrame(frame, trace) : frame.text);
+
+    if (text.length > limit) {
+      return null;
+    }
+  }
+
+  return text;
 }

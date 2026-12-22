@@ -237,6 +237,20 @@ test("retains raw stacks when frame parsing or source expansion is unsafe", asyn
   assert.deepEqual(details.map(sample => sample.map_lookup_failed), [true, true]);
 });
 
+test("retains the raw stack when a long symbol name repeats over many frames", async (t) => {
+  const stack = Array(100).fill("at /app.js:1:1").join("\n");
+  const payload = JSON.stringify({ version: 3, sources: ["a.ts"], names: ["n".repeat(60000)], mappings: "AAAAA" });
+  const call = await toolsFor(t, {
+    issue: () => Response.json({ issue: { project_id: 1 }, samples: [{ release: "one", data: { stack } }] }),
+    maps: async () => [{ payload, bytes: payload.length }],
+  });
+  const result = await call("get_issue", { issue_id: 1 });
+  const [sample] = JSON.parse(result.content[0].text).samples;
+  assert.equal(sample.stack, stack);
+  assert.equal(sample.mapped_stack, null);
+  assert.equal(sample.map_lookup_failed, true);
+});
+
 test("dashboard setup uses the remote endpoint for every client", () => {
   assert.equal(endpoint, "https://errors.risanb.com/mcp");
   assert.equal(clients.Codex, `codex mcp add ooops --url ${endpoint}`);

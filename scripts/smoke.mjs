@@ -55,7 +55,8 @@ function check(condition, message) {
 }
 
 async function publicSmoke() {
-  for (const path of ["/", "/app.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child"]) {
+  for (const path of ["/", "/app.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child",
+    "/api/source-maps/", "/api/source-maps/child"]) {
     const response = await request(path);
     const location = response.headers.get("Location");
     const challenge = location ? new URL(location, base) : null;
@@ -105,6 +106,15 @@ async function publicSmoke() {
   const ingestData = await ingest.json().catch(() => null);
   check(ingest.status === 401 && ingestData?.error === "unknown key", "no-key ingest reaches Worker and is rejected");
   check(ingest.headers.get("Access-Control-Allow-Origin") === "*", "ingest rejection has CORS");
+
+  const upload = await request("/api/source-maps", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Origin: "https://example.com" },
+    body: "{}",
+  });
+  const uploadData = await upload.json().catch(() => null);
+  check(upload.status === 401 && uploadData?.error === "unauthorized", "map upload without a token reaches Worker and is rejected");
+  check(upload.headers.get("Access-Control-Allow-Origin") === null, "map upload has no CORS");
   console.log("public Access smoke test passed (no credentials or project writes)");
 }
 

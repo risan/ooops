@@ -31,8 +31,40 @@ selected generated filename. Never substitute a map from another build.
 Set the client’s `release` to an immutable build ID. Add the following
 publication step to the build after generating the hidden maps and before
 deploying. Use Node 22.19+ with the Ooops checkout and its dependencies
-installed. Authenticate the publisher with the dashboard owner session.
-The remote MCP server uses a separate OAuth session. A public ingest key cannot publish maps.
+installed. The publisher signs in with an upload token in an automatic build,
+or with the dashboard owner session on your own machine. A public ingest key
+cannot publish maps.
+
+### In an automatic build
+
+1. In the dashboard, open **Projects**, select the project and choose
+   **Create token**. The token is shown once. Ooops! stores only its SHA-256.
+2. Save it as the build secret `OOOPS_UPLOAD_TOKEN`, for **production builds
+   only**. Preview builds run code from any branch, so they must not have it.
+3. Run the publisher in the build, after the maps are generated:
+
+```sh
+npm run publish:maps -- 3 "$RELEASE" /path/to/app/dist
+```
+
+The token decides the project, so the project ID in the command is not used.
+The token can only add maps to that project. It cannot read or replace maps,
+and it opens no other route. **Rotate token** replaces it and **Revoke token**
+removes it. Both take effect immediately, also for an upload that is still
+running. When
+`OOOPS_UPLOAD_TOKEN` is set but malformed or empty, the publisher stops. It
+does not try the owner session.
+
+The publisher handles each map on its own, so one bad file does not keep the
+others from being stored. It tries network and server errors three times. A
+rejected token, a quota or a server that does not answer ends the upload. If any
+map is missing at the end, the command fails and says how many were stored and
+why the others were not. Running it again is safe.
+
+A build in another repo can bundle `uploadMaps` from `scripts/upload-maps.mjs`.
+That file has no owner login.
+
+### With the owner session
 
 ```sh
 # Sign in once, and renew when Access expires.
@@ -47,15 +79,14 @@ It derives public paths relative to the build directory. Supply an optional
 fourth argument such as `/shop/` for a URL prefix. Use the same exact ID,
 including its length and case, everywhere. Applications appending a query
 to a script URL require a matching query in the explicit API asset key.
-The CLI handles paths without queries. Never give a browser or public build
-a dashboard session. On unattended builders without owner Access, preserve
-the exact artifacts privately and run the command on a signed-in machine.
+The CLI handles paths without queries. Never give a browser or a build
+a dashboard session.
 
 **Exclude .map files from the deployed output.** The publisher reads the
 build directory without modifying it. Hidden source maps still contain code.
 The publisher strips `sourcesContent` and extension fields before transmission.
 File paths, source roots and symbol names are still sensitive. The Worker
-stores only mapping metadata behind the existing admin authentication.
+stores only mapping metadata, and only the admin API and MCP can read it.
 It never fetches code, follows URLs in stacks or serves public map files.
 The dashboard decodes maps in the browser and MCP decodes them in the Worker. No source snippets are exposed.
 
@@ -65,11 +96,25 @@ only. Use the publisher for full position validation, also enforced by both read
 Maps are immutable per project ID, release and exact asset path plus query.
 A repeat upload of identical metadata succeeds. A conflicting upload fails.
 The serialized metadata limit is 1,500,000 bytes per file, with an aggregate
-32 MiB payload cap and 512 files across projects. The daily sweep removes
-maps older than `RETENTION_DAYS` (30 by default) and maps of deleted projects.
+32 MiB payload cap and 1,500 files across projects. One release can hold at
+most 6 MiB and 300 files, so that it cannot take the room of other projects. An
+upload over a cap gets `429` and stores nothing.
+
+The daily cleanup keeps the maps of the newest 20 releases of each project,
+whatever their age. A release is as old as its first map. While more than
+24 MiB or 1,100 files would remain, the cleanup also deletes the oldest
+releases of all projects, but never a project's newest one. Maps of deleted
+projects go too. A cleanup run that is cut off by its row limit while it makes
+room can leave an old release partly mapped.
+
 Each publication uses one row plus write accounting. Uploads stop near
 storage limits and at the 80% write threshold. Automatic lookup tries up to
 six distinct assets and 4.5 million characters of metadata per dashboard sample.
+For stored maps the dashboard and MCP share two more limits: how far source
+paths may expand, and 65,536 characters for the mapped stack. Over the first
+one the frames of that map stay raw, over the second one the whole stack does.
+Maps that you import in the browser have no such limits, unless a stored map is
+used in the same stack.
 MCP decodes up to six distinct release and asset pairs and 128 KiB of metadata
 across all samples per request. If a map exceeds the budget, the tool flags
 `map_lookup_failed` and keeps the original frames. The same fallback applies to unusually long

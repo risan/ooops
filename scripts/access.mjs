@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { origin } from "./upload-maps.mjs";
 
-export const origin = "https://errors.risanb.com";
 const run = promisify(execFile);
 
 export async function accessToken() {

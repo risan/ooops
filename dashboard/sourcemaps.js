@@ -94,6 +94,10 @@ export function attach({ projectId, release, stack, container, onChange }) {
   );
   const status = element("p", "", "source-map-status");
   status.setAttribute("role", "status");
+  // Apart from the status, because it belongs to what is rendered now and not
+  // to the last action.
+  const lengthNote = element("p", "", "source-map-status");
+  lengthNote.setAttribute("role", "status");
   const select = element("select");
   select.setAttribute("aria-label", "Generated asset path for this source map");
 
@@ -115,7 +119,16 @@ export function attach({ projectId, release, stack, container, onChange }) {
   let busy = false;
 
   function refresh() {
-    const mapped = renderTrace(frames, new Map([...published, ...traces]));
+    // The owner's own files have no limit. Published maps come from builds.
+    const usesPublished = frames.some(({ asset }) => published.has(asset) && !traces.has(asset));
+    const rendered = renderTrace(
+      frames,
+      new Map([...published, ...traces]),
+      usesPublished ? {} : { limit: Infinity },
+    );
+    lengthNote.textContent =
+      rendered === null ? "The mapped trace is too long to show. This is the original trace." : "";
+    const mapped = rendered ?? stack;
     summary.textContent =
       mapped === stack
         ? "Private source maps"
@@ -201,7 +214,7 @@ export function attach({ projectId, release, stack, container, onChange }) {
       setBusy(false);
     }
   });
-  panel.append(select, input, element("div", "", "source-map-controls"), status);
+  panel.append(select, input, element("div", "", "source-map-controls"), lengthNote, status);
   panel.querySelector(".source-map-controls").append(raw, forget, forgetRelease);
   container.append(panel);
 

@@ -6,6 +6,7 @@ import { runCleanup } from "./cleanup";
 import { clock, isDailyLimitError, nextMidnight, secondsUntil } from "./budget";
 import { json } from "./http";
 import { handleIngest, preflight } from "./ingest";
+import { uploadSourceMap } from "./maps";
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
@@ -25,6 +26,13 @@ export default {
       }
 
       return handleIngest(request, env);
+    }
+
+    if (url.pathname === "/api/source-maps") {
+      const response = await uploadSourceMap(request, env).catch(failed);
+      response.headers.set("Cache-Control", "private, no-store");
+
+      return response;
     }
 
     if (url.pathname === "/api/auth") {

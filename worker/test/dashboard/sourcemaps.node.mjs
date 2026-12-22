@@ -239,3 +239,337 @@ test("a missing timeout API leaves saved local mappings available", async (t) =>
   await t.waitFor(() => rendered?.includes("checkout.ts"));
   assert.equal(fetch.mock.callCount(), 0);
 });
+
+const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
+
+async function buildDirectory(t) {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "ooops-token-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "app.min.js.map"), map);
+
+  return root;
+}
+
+test("an upload token publishes to the token endpoint without any owner credential", async (t) => {
+  const { publishFromCommand } = await import("../../../scripts/publish-maps.mjs");
+  const root = await buildDirectory(t);
+  const requests = [];
+  const login = t.mock.fn(async () => "synthetic.token.only");
+  const request = async (url, init) => {
+    requests.push({ url, init });
+
+    return Response.json({ ok: true });
+  };
+
+  assert.equal(await publishFromCommand(["3", "release-a", root], { OOOPS_UPLOAD_TOKEN: TOKEN }, login, request), 1);
+  assert.equal(login.mock.callCount(), 0);
+  const { url, init } = requests[0];
+  assert.equal(url, "https://errors.risanb.com/api/source-maps");
+  assert.equal(init.method, "PUT");
+  assert.equal(init.redirect, "manual");
+  assert.deepEqual(init.headers, { Authorization: "Bearer " + TOKEN, "Content-Type": "application/json" });
+  assert.deepEqual(Object.keys(JSON.parse(init.body)), ["release", "asset", "map"]);
+
+  await publishFromCommand(["3", "release-a", root], {}, login, request);
+  assert.equal(login.mock.callCount(), 1);
+  assert.equal(requests[1].url, "https://errors.risanb.com/api/admin/source-maps");
+  assert.equal(requests[1].init.headers.Authorization, undefined);
+});
+
+test("a malformed upload token never falls back to the owner login, and errors never show it", async (t) => {
+  const { publishFromCommand } = await import("../../../scripts/publish-maps.mjs");
+  const root = await buildDirectory(t);
+  const login = t.mock.fn(async () => "synthetic.token.only");
+  const request = t.mock.fn(async () => Response.json({ ok: true }));
+
+  for (const token of ["", "synthetic.token.only", TOKEN + "\n", TOKEN + "0", TOKEN.toUpperCase(), "Bearer " + TOKEN]) {
+    await assert.rejects(publishFromCommand(["3", "release-a", root], { OOOPS_UPLOAD_TOKEN: token }, login, request), (error) => {
+      assert.match(error.message, /malformed/);
+      assert.ok(!token || !error.message.includes(token));
+
+      return true;
+    });
+  }
+
+  assert.equal(login.mock.callCount(), 0);
+  assert.equal(request.mock.callCount(), 0);
+
+  const failures = [
+    async () => new Response(null, { status: 302, headers: { Location: "https://evil.test/" + TOKEN } }),
+    async () => Response.json({ error: TOKEN }, { status: 401 }),
+    async () => {
+      throw new Error(TOKEN);
+    },
+  ];
+
+  for (const failure of failures) {
+    await assert.rejects(publishFromCommand(["3", "release-a", root], { OOOPS_UPLOAD_TOKEN: TOKEN }, login, failure, 0), (error) => {
+      assert.match(error.message, /Map publication failed/);
+      assert.ok(!(error.stack + String(error.cause)).includes(TOKEN));
+
+      return true;
+    });
+  }
+});
+
+async function buildWith(t, files) {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "ooops-many-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  for (const [name, content] of Object.entries(files)) {
+    await writeFile(join(root, name + ".js.map"), content);
+  }
+
+  return root;
+}
+
+const plainMap = JSON.stringify({ version: 3, sources: ["a.ts"], names: [], mappings: "AAAA" });
+const ok = () => Response.json({ ok: true });
+
+// Runs an upload in both modes: `answers` maps an asset to its answers in turn,
+// the last one repeating.
+async function uploads(root, answers) {
+  const { publish, uploadMaps } = await import("../../../scripts/publish-maps.mjs");
+  const results = [];
+
+  for (const mode of ["token", "owner"]) {
+    const requests = [];
+    const request = async (_, init) => {
+      const { asset } = JSON.parse(init.body);
+      const turns = answers[asset] ?? [ok];
+      const turn = requests.filter((sent) => sent === asset).length;
+      requests.push(asset);
+
+      return turns[Math.min(turn, turns.length - 1)]();
+    };
+    const run = mode === "token"
+      ? uploadMaps(TOKEN, "one", root, "/", request, 0)
+      : publish("3", "one", root, "/", async () => "synthetic.token.only", request, 0);
+    const outcome = await run.then((count) => ({ count }), (error) => ({ message: error.message }));
+    results.push({ requests, ...outcome });
+  }
+
+  assert.deepEqual(results[0], results[1]);
+
+  return results[0];
+}
+
+test("one bad map does not keep the others of a release from being stored", async (t) => {
+  const root = await buildWith(t, { a: "broken", b: plainMap, c: plainMap, d: plainMap, e: " ".repeat(10 * 1024 * 1024 + 1) });
+  const secret = () => Response.json({ error: "private " + TOKEN }, { status: 409 });
+  const { requests, message } = await uploads(root, { "/c.js": [secret] });
+  assert.deepEqual(requests, ["/b.js", "/c.js", "/d.js"]);
+  assert.match(message, /2 stored, 3 failed or not sent/);
+  assert.match(message, /\(invalid source map[^;]*; HTTP 409; map over 10 MiB\)/);
+  assert.doesNotMatch(message, /private|ooops_/);
+});
+
+test("a rejected size goes on, and a server error is tried again", async (t) => {
+  const root = await buildWith(t, { a: plainMap, b: plainMap, c: plainMap });
+  const status = (code) => () => new Response("x", { status: code });
+  const lost = () => Promise.reject(new Error("reset"));
+
+  const recovered = await uploads(root, { "/a.js": [status(500), ok], "/b.js": [lost, status(503), ok] });
+  assert.deepEqual(recovered, { count: 3, requests: ["/a.js", "/a.js", "/b.js", "/b.js", "/b.js", "/c.js"] });
+
+  const kept = await uploads(root, { "/a.js": [status(413)], "/b.js": [status(500)] });
+  assert.deepEqual(kept.requests, ["/a.js", "/b.js", "/b.js", "/b.js", "/c.js"]);
+  assert.match(kept.message, /1 stored, 2 failed or not sent \(HTTP 413; HTTP 500\)/);
+});
+
+test("a refused login, a quota, a redirect and a dead server end the upload", async (t) => {
+  const root = await buildWith(t, { a: plainMap, b: plainMap, c: plainMap });
+  const status = (code) => () => new Response("x", { status: code });
+
+  for (const code of [401, 429, 302]) {
+    const { requests, message } = await uploads(root, { "/b.js": [status(code)] });
+    assert.deepEqual(requests, ["/a.js", "/b.js"]);
+    assert.match(message, new RegExp("1 stored, 2 failed or not sent .*HTTP " + code));
+  }
+
+  const dead = await uploads(root, { "/a.js": [() => Promise.reject(new Error("offline " + TOKEN))] });
+  assert.deepEqual(dead.requests, ["/a.js", "/a.js", "/a.js"]);
+  assert.match(dead.message, /0 stored, 3 failed or not sent \(no answer from the server\)/);
+});
+
+test("a bundle of the token upload has no owner login and does nothing on import", async (t) => {
+  const { build } = await import("esbuild");
+  const { fileURLToPath } = await import("node:url");
+  const { outputFiles } = await build({
+    stdin: {
+      contents: 'export { uploadMaps } from "./upload-maps.mjs";',
+      resolveDir: fileURLToPath(new URL("../../../scripts/", import.meta.url)),
+    },
+    bundle: true, format: "esm", platform: "node", write: false,
+  });
+  const code = outputFiles[0].text;
+  assert.doesNotMatch(code, /cloudflared|CF_Authorization|child_process|process\.argv|api\/admin/);
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Unexpected network request");
+  });
+  const bundle = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  assert.deepEqual(Object.keys(bundle), ["uploadMaps"]);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("stored maps share one source path budget with MCP", async () => {
+  const { publishedMaps, renderTrace } = await import("../../../dashboard/trace.js");
+  const stack = "at /one.js:1:1\nat /two.js:1:1\nat /three.js:1:1";
+  const expanding = (sources, sourceRoot) => JSON.stringify({ version: 3, sources, sourceRoot, names: [], mappings: "AAAA" });
+  const stored = {
+    // 1,024 sources of 10,064 characters each are over the budget at once.
+    "/one.js": expanding(Array(1024).fill("x.ts"), "a/".repeat(5000)),
+    // Each of these uses more than half of it.
+    "/two.js": expanding(Array(16).fill("x.ts"), "b/".repeat(5000)),
+    "/three.js": expanding(Array(16).fill("x.ts"), "c/".repeat(5000)),
+  };
+  const frames = stackFrames(stack);
+  const { maps, failed } = await publishedMaps(1, "one", frames, async ({ asset }) => ({ map: stored[asset] }));
+  assert.equal(failed, true);
+  assert.deepEqual([...maps.keys()], ["/two.js"]);
+  const lines = renderTrace(frames, maps).split("\n");
+  assert.equal(lines[0], "at /one.js:1:1");
+  assert.match(lines[1], /^at b\/b\//);
+  assert.equal(lines[2], "at /three.js:1:1");
+});
+
+test("a mapped trace stops growing at the limit", async (t) => {
+  const { renderTrace } = await import("../../../dashboard/trace.js");
+  const long = (length) => parseMap(JSON.stringify({ version: 3, sources: ["a.ts"], names: ["n".repeat(length)], mappings: "AAAAA" }));
+  let mapped = 0;
+  const frames = stackFrames(Array(200).fill("at /app.js:1:1").join("\n")).map((frame) => ({
+    ...frame,
+    get asset() {
+      mapped++;
+
+      return "/app.js";
+    },
+  }));
+
+  assert.equal(renderTrace(frames, new Map([["/app.js", long(30000)]])), null);
+  // Three frames reach the limit; each reads its asset at most a few times.
+  assert.ok(mapped < 20, `read ${mapped} times`);
+  assert.equal(renderTrace(frames.slice(0, 2), new Map([["/app.js", long(30000)]])).split("\n").length, 2);
+});
+
+test("the length limit counts newlines only between frames", async () => {
+  const { renderTrace } = await import("../../../dashboard/trace.js");
+
+  for (const [length, fits] of [[65535, true], [65536, true], [65537, false]]) {
+    const stack = "a".repeat(1000) + "\n" + "b".repeat(length - 1001);
+    assert.equal(stack.length, length);
+    assert.equal(renderTrace(stackFrames(stack), new Map()), fits ? stack : null);
+  }
+});
+
+const long = JSON.stringify({ version: 3, sources: ["a.ts"], names: ["n".repeat(60000)], mappings: "AAAAA" });
+const NOTE = /too long to show/;
+
+// The panel on a minimal DOM, with the last rendered trace and its controls.
+async function openPanel(t, stack, fetch) {
+  const { attach } = await import("../../../dashboard/sourcemaps.js");
+  const previous = { indexedDB: globalThis.indexedDB, document: globalThis.document };
+  t.after(() => {
+    globalThis.document = previous.document;
+    globalThis.indexedDB = previous.indexedDB;
+  });
+  const nodes = [];
+  globalThis.indexedDB = new IDBFactory();
+  globalThis.document = {
+    createElement(tag) {
+      const node = {
+        tag,
+        listeners: {},
+        append(child) {
+          this.value ??= child?.value;
+        },
+        setAttribute() {},
+        addEventListener(name, listener) {
+          this.listeners[name] = listener;
+        },
+        querySelector() {
+          return this;
+        },
+      };
+      nodes.push(node);
+
+      return node;
+    },
+  };
+  t.mock.method(globalThis, "fetch", fetch);
+  const panel = {
+    text: null,
+    open: () => attach({ projectId: 1, release: "abc", stack, container: document.createElement("section"), onChange: (text) => {
+      panel.text = text;
+    } }),
+    status: () => nodes.filter((node) => node.className === "source-map-status").map((node) => node.textContent).join("|"),
+    ready: () => t.waitFor(() => assert.match(panel.status(), /loaded|import its|unavailable/)),
+    async import(asset, text) {
+      nodes.find((node) => node.tag === "select").value = asset;
+      const input = nodes.find((node) => node.tag === "input");
+      input.files = [{ size: text.length, text: async () => text }];
+      await input.listeners.change();
+    },
+    click: (label) => nodes.find((node) => node.tag === "button" && node.textContent === label).listeners.click(),
+  };
+
+  return panel;
+}
+
+test("the note about a long trace always matches what is rendered", async (t) => {
+  const stack = Array(100).fill("at /app.js:1:1").join("\n");
+  const panel = await openPanel(t, stack, async () => Response.json({ map: long }));
+  panel.open();
+  await panel.ready();
+  assert.equal(panel.text, stack);
+  assert.match(panel.status(), NOTE);
+
+  await panel.import("/app.js", plainMap);
+  assert.match(panel.text, /a\.ts:1:1/);
+  assert.doesNotMatch(panel.status(), NOTE);
+
+  await panel.click("Forget selected map");
+  assert.equal(panel.text, stack);
+  assert.match(panel.status(), NOTE);
+  assert.match(panel.status(), /forgotten/);
+});
+
+test("the note also shows when the user acts before the lookup ends", async (t) => {
+  const stack = "at /local.js:1:1\n" + Array(100).fill("at /app.js:1:1").join("\n");
+  const answer = Promise.withResolvers();
+  const panel = await openPanel(t, stack, async (_, init) =>
+    JSON.parse(init.body).asset === "/app.js" ? answer.promise : Response.json({ map: null }));
+  panel.open();
+  await panel.import("/local.js", plainMap);
+  assert.match(panel.text, /a\.ts:1:1/);
+  assert.doesNotMatch(panel.status(), NOTE);
+
+  answer.resolve(Response.json({ map: long }));
+  await t.waitFor(() => assert.match(panel.status(), NOTE));
+  assert.equal(panel.text, stack);
+  assert.match(panel.status(), /Saved locally/);
+});
+
+test("maps that the owner imported have no limits", async (t) => {
+  const stack = Array(100).fill("at /app.js:1:1").join("\n");
+  const expanding = JSON.stringify({
+    version: 3, sources: Array(1024).fill("x.ts"), sourceRoot: "a/".repeat(5000), names: [], mappings: "AAAA",
+  });
+  // Published too, but the local map takes its place.
+  const panel = await openPanel(t, stack, async () => Response.json({ map: long }));
+  panel.open();
+  await panel.ready();
+
+  for (const local of [long, expanding]) {
+    await panel.import("/app.js", local);
+    assert.ok(panel.text.length > 65536 * 2);
+    assert.equal(panel.text.split("\n").length, 100);
+    assert.doesNotMatch(panel.status(), NOTE);
+  }
+});

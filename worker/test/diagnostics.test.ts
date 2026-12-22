@@ -18,7 +18,7 @@ function maps(method: string, body: unknown, config: Env = env) {
   return call(adminRequest(method, path, { cookie, body }), config);
 }
 
-it("publishes immutable metadata to an exact authenticated scope and expires it", async () => {
+it("publishes immutable metadata to an exact authenticated scope and keeps it past 30 days", async () => {
   const { id } = await createProject("web");
   const other = await createProject("other");
   const scope = { project_id: id, release: "abc", asset: "/js/app.js?v=2" };
@@ -51,7 +51,7 @@ it("publishes immutable metadata to an exact authenticated scope and expires it"
   }
 
   await runCleanup(env, Date.UTC(2026, 11, 21, 3), NOON + 31 * DAY_MS);
-  expect(await (await maps("POST", scope)).json()).toEqual({ map: null });
+  expect(await (await maps("POST", scope)).json()).toEqual(result);
 });
 
 it("identifies bot-only issues, preserves mixed and unknown traffic and returns bounded context", async () => {
@@ -179,7 +179,7 @@ it("holds back the last 20 percent and keeps retries free at both aggregate map 
   expect((await maps("PUT", body)).status).toBe(200);
   await env.DB.prepare("UPDATE source_maps SET bytes = 100").run();
   await env.DB.prepare(
-    `WITH RECURSIVE batch(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM batch WHERE n < 511)
+    `WITH RECURSIVE batch(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM batch WHERE n < 1499)
      INSERT INTO source_maps SELECT ?, 'seed', '/' || n, ?, 100, '{}' FROM batch`,
   ).bind(id, NOON).run();
   expect((await maps("PUT", next)).status).toBe(429);

@@ -3,11 +3,11 @@ import { ref, nextTick, computed } from "vue";
 import { Plus, Folder, ChevronRight, X, Copy, Trash2 } from "@lucide/vue";
 import { api } from "./api";
 import { useResource } from "./data";
+import { useProjectDialog } from "./project-dialog";
 import { when } from "./time";
 const { data, error, refresh } = useResource("/api/admin/projects");
+const { view, project, message, notice, show, close, change } = useProjectDialog(data, refresh);
 const dialog = ref(null);
-const view = ref("");
-const project = ref({});
 const fields = {
   daily_item_cap: "Daily items",
   daily_new_issue_cap: "New issues / day",
@@ -17,14 +17,14 @@ const busy = ref(false);
 const savedCap = ref(0);
 const visible = ref(false);
 const copied = ref(false);
-const message = ref("");
-const notice = ref("");
 const title = computed(() =>
   view.value === "create"
     ? "Create project"
     : view.value === "setup"
       ? "Connect " + project.value.name
-      : project.value.name,
+      : view.value === "token"
+        ? "Upload token of " + project.value.name
+        : project.value.name,
 );
 const snippet = computed(() =>
   [
@@ -44,20 +44,24 @@ function today(p) {
 
 let backdrop = false;
 function dismiss(event) {
-  if (backdrop && event.target === dialog.value && !busy.value) {
+  // The token is shown once, so a stray click must not close it.
+  if (backdrop && event.target === dialog.value && !busy.value && view.value !== "token") {
     dialog.value.close();
   }
 
   backdrop = false;
 }
 
-async function open(mode, item = { name: "", daily_item_cap: 5000 }) {
-  project.value = { ...item };
-  savedCap.value = item.daily_item_cap;
-  message.value = "";
+function open(mode, item = { name: "", daily_item_cap: 5000 }) {
+  show(mode, item);
+
+  return reveal();
+}
+
+async function reveal() {
+  savedCap.value = project.value.daily_item_cap;
   copied.value = false;
   visible.value = false;
-  view.value = mode;
   await nextTick();
   if (!dialog.value?.open) {
     dialog.value?.showModal();
@@ -136,32 +140,37 @@ async function save(action) {
     return;
   }
 
+  if (
+    action === "rotate-token" &&
+    !confirm(
+      "Rotate the upload token of " +
+        item.name +
+        "? Builds using the old token stop publishing maps.",
+    )
+  ) {
+    return;
+  }
+
+  if (
+    action === "revoke-token" &&
+    !confirm("Revoke the upload token of " + item.name + "? Builds stop publishing maps.")
+  ) {
+    return;
+  }
+
   busy.value = true;
   message.value = "";
   notice.value = "";
   try {
-    let setup;
-    if (action === "create") {
-      setup = await api("POST", "/api/admin/projects", item);
-    } else if (action === "delete") {
+    if (action === "delete") {
       await remove(item);
-    } else {
-      const body =
-        action === "rotate"
-          ? { rotate_key: true }
-          : Object.fromEntries(Object.keys(fields).map((key) => [key, item[key]]));
-      const updated = await api("PATCH", "/api/admin/projects/" + item.id, body);
-      if (action === "rotate") {
-        setup = updated;
-      }
+      refresh();
+    } else if (await change(action)) {
+      await reveal();
+      return;
     }
 
-    refresh();
-    if (setup) {
-      await open("setup", setup);
-    } else {
-      dialog.value?.close();
-    }
+    dialog.value?.close();
   } catch (e) {
     message.value = e.message;
   } finally {
@@ -242,10 +251,7 @@ async function save(action) {
     @pointerdown="backdrop = $event.target === dialog"
     @click="dismiss"
     @cancel="busy && $event.preventDefault()"
-    @close="
-      view = '';
-      project = {};
-    "
+    @close="close"
   >
     <div v-if="view">
       <header
@@ -311,6 +317,24 @@ async function save(action) {
             npm run publish:maps -- {{ project.id }} 1.0.0 /path/to/dist
           </code>
         </section>
+        <section v-else-if="view === 'token'" class="project-setup space-y-4">
+          <p>Copy this token now. It is not shown again.</p>
+          <input
+            readonly
+            :value="project.upload_token"
+            aria-label="Upload token"
+            class="field bg-paper font-mono"
+            @focus="$event.target.select()"
+          />
+          <p class="sub">
+            Save it as the secret OOOPS_UPLOAD_TOKEN of the production build only, never in the
+            repository or in preview builds.
+          </p>
+          <button class="btn" @click="copy(project.upload_token)">
+            <Copy />
+            {{ copied ? "Copied" : "Copy token" }}
+          </button>
+        </section>
         <section v-else class="space-y-4">
           <p class="sub">Created {{ when(project.created_at) }}</p>
           <div>
@@ -329,6 +353,33 @@ async function save(action) {
               <button class="btn" @click="copy(project.public_key)">
                 <Copy />
                 {{ copied ? "Copied" : "Copy" }}
+              </button>
+            </div>
+          </div>
+          <div>
+            <p class="font-medium mb-1">Source map upload token</p>
+            <p class="sub mb-2">
+              {{
+                project.has_upload_token
+                  ? "Active. It can only add source maps to this project."
+                  : "Lets a build publish source maps to this project without your login."
+              }}
+            </p>
+            <div class="flex gap-2 flex-wrap">
+              <button
+                class="btn"
+                :disabled="busy"
+                @click="save(project.has_upload_token ? 'rotate-token' : 'create-token')"
+              >
+                {{ project.has_upload_token ? "Rotate token" : "Create token" }}
+              </button>
+              <button
+                v-if="project.has_upload_token"
+                class="btn danger"
+                :disabled="busy"
+                @click="save('revoke-token')"
+              >
+                Revoke token
               </button>
             </div>
           </div>

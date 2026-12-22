@@ -1,4 +1,4 @@
-import { checkMapAsset, mappedFrame, parseMap, publishableAsset, stackFrames } from "../dashboard/trace.js";
+import { SOURCE_BUDGET, checkMapAsset, parseMap, publishableAsset, renderTrace, stackFrames } from "../dashboard/trace.js";
 
 export const MAP_BUDGET = 128 * 1024;
 
@@ -60,7 +60,7 @@ export async function sampleDetails(projectId, samples, lookup) {
 
   // One lookup batch and one decode per release and asset across all retained samples.
   let remaining = MAP_BUDGET;
-  const sourceBudget = { remaining: 256 * 1024 };
+  const sourceBudget = { remaining: SOURCE_BUDGET };
   const maps = new Map();
   const rows = await lookup(projectId, [...keys.values()]).catch(() => []);
   let i = 0;
@@ -89,21 +89,12 @@ export async function sampleDetails(projectId, samples, lookup) {
 
   for (const [sample, frames] of traces) {
     sample.map_lookup_failed = frames.some(frame => frame.key && !maps.has(frame.key));
-    let mapped = "";
+    const mapped = renderTrace(frames, maps, { key: "key" });
 
-    for (const frame of frames) {
-      const trace = maps.get(frame.key);
-      mapped += (trace ? mappedFrame(frame, trace) : frame.text) + "\n";
-
-      if (mapped.length > 65536) {
-        sample.map_lookup_failed = true;
-        mapped = "";
-        break;
-      }
-    }
-
-    if (mapped && mapped.slice(0, -1) !== sample.stack) {
-      sample.mapped_stack = mapped.slice(0, -1);
+    if (mapped === null) {
+      sample.map_lookup_failed = true;
+    } else if (mapped !== sample.stack) {
+      sample.mapped_stack = mapped;
     }
   }
 

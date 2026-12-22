@@ -572,6 +572,150 @@ describe("cleanup cron", () => {
   });
 });
 
+describe("source map cleanup", () => {
+  const MIB = 1024 * 1024;
+
+  // `files` maps, the first at `createdAt` and each next one a second later.
+  async function addRelease(projectId: number, release: string, createdAt: number, files = 1, bytes = 100) {
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1)
+       INSERT INTO source_maps (project_id, release, asset, created_at, bytes, payload)
+       SELECT ?2, ?3, '/' || i || '.js', ?4 + i * 1000, ?5, '{}' FROM n`,
+    )
+      .bind(files, projectId, release, createdAt, bytes)
+      .run();
+  }
+
+  async function releases(projectId: number): Promise<string[]> {
+    const { results } = await env.DB.prepare("SELECT DISTINCT release FROM source_maps WHERE project_id = ? ORDER BY release")
+      .bind(projectId)
+      .all<{ release: string }>();
+
+    return results.map((row) => row.release);
+  }
+
+  function names(from: number, to: number): string[] {
+    return Array.from({ length: to - from + 1 }, (_, index) => `r${String(from + index).padStart(2, "0")}`);
+  }
+
+  it("keeps the newest 20 releases of a site with no deploys for 90 days", async () => {
+    const quiet = await createProject("quiet");
+    const busy = await createProject("busy");
+
+    for (const [index, release] of names(1, 23).entries()) {
+      await addRelease(quiet.id, release, NOON - (200 - index) * DAY_MS, 2);
+      await addRelease(busy.id, release, NOON - (24 - index) * 3600_000);
+    }
+
+    // A map that arrives late does not make its release newer, and neither
+    // does an event that names it.
+    await env.DB.prepare("INSERT INTO source_maps VALUES (?, 'r01', '/late.js', ?, 100, '{}')").bind(quiet.id, NOON).run();
+    await ingest(quiet.key, [item()], env, { release: "r02" });
+    await ingest(quiet.key, [item({ fp: "b".repeat(16) })], env, { release: "zz" });
+    const counted = countingEnv();
+    await runCron(counted);
+
+    expect(await releases(quiet.id)).toEqual(names(4, 23));
+    expect(await releases(busy.id)).toEqual(names(4, 23));
+    expect(await count("SELECT COUNT(*) AS n FROM source_maps WHERE project_id = ?", quiet.id)).toBe(40);
+    expect(counted.sqls.filter((sql) => sql.includes("payload"))).toEqual([]);
+    expect(await backlog()).toBe(0);
+  });
+
+  it("breaks ties between releases of the same moment by name", async () => {
+    const web = await createProject("web");
+
+    for (const release of names(1, 22).reverse()) {
+      await addRelease(web.id, release, NOON - DAY_MS);
+    }
+
+    await runCron();
+
+    expect(await releases(web.id)).toEqual(names(3, 22));
+  });
+
+  it("deletes the oldest releases of all projects over 24 MiB, but never a project's newest", async () => {
+    const quiet = await createProject("quiet");
+    const web = await createProject("web");
+    const api = await createProject("api");
+    await addRelease(quiet.id, "only", NOON - 300 * DAY_MS, 1, 4 * MIB);
+    await addRelease(web.id, "r01", NOON - 9 * DAY_MS, 2, 2 * MIB);
+    await addRelease(api.id, "r02", NOON - 8 * DAY_MS, 2, 2 * MIB);
+    await addRelease(web.id, "r03", NOON - 7 * DAY_MS, 2, 2 * MIB);
+    await addRelease(api.id, "r04", NOON - 6 * DAY_MS, 2, 2 * MIB);
+    await addRelease(web.id, "r05", NOON - 5 * DAY_MS, 2, 2 * MIB);
+    await addRelease(api.id, "r06", NOON - 4 * DAY_MS, 2, 2 * MIB);
+    await addRelease(api.id, "r07", NOON - 3 * DAY_MS, 2, 2 * MIB);
+
+    await runCron();
+
+    // 32 MiB: the two oldest go, and exactly 24 MiB may stay.
+    expect(await releases(quiet.id)).toEqual(["only"]);
+    expect(await releases(web.id)).toEqual(["r03", "r05"]);
+    expect(await releases(api.id)).toEqual(["r04", "r06", "r07"]);
+    expect(await backlog()).toBe(0);
+  });
+
+  it("deletes the oldest releases over 1,100 files and counts only maps that would stay", async () => {
+    const quiet = await createProject("quiet");
+    const web = await createProject("web");
+    const gone = await createProject("gone");
+    await addRelease(quiet.id, "only", NOON - 300 * DAY_MS, 300);
+    await addRelease(web.id, "r01", NOON - 3 * DAY_MS, 100);
+    await addRelease(web.id, "r02", NOON - 2 * DAY_MS, 400);
+    await addRelease(web.id, "r03", NOON - DAY_MS, 400);
+    await addRelease(gone.id, "gone", NOON, 300);
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(gone.id).run();
+
+    await runCron();
+
+    // 1,100 without the deleted project's maps.
+    expect(await count("SELECT COUNT(*) AS n FROM source_maps")).toBe(1100);
+    expect(await releases(gone.id)).toEqual([]);
+
+    // One more file is over the limit, and a release goes as a whole.
+    await addRelease(web.id, "r04", NOON, 1);
+    await runCron();
+
+    expect(await releases(web.id)).toEqual(["r03", "r04"]);
+    expect(await releases(quiet.id)).toEqual(["only"]);
+  });
+
+  it("keeps the newest releases even when they alone are over the target", async () => {
+    const web = await createProject("web");
+    const api = await createProject("api");
+    await addRelease(web.id, "r01", NOON - 2 * DAY_MS, 1, 15 * MIB);
+    await addRelease(api.id, "r01", NOON - DAY_MS, 1, 15 * MIB);
+
+    await runCron();
+
+    expect(await count("SELECT COUNT(*) AS n FROM source_maps")).toBe(2);
+    expect(await backlog()).toBe(0);
+  });
+
+  it("stays in its room and goes on in the hourly runs without changing the ranks", async () => {
+    const web = await createProject("web");
+
+    for (const [index, release] of names(1, 22).entries()) {
+      await addRelease(web.id, release, NOON - (30 - index) * 3600_000, release === "r01" ? 9 : 1);
+    }
+
+    // The other maps of r01 arrived last: without its first map it would rank newest.
+    await env.DB.prepare("UPDATE source_maps SET created_at = ? WHERE release = 'r01' AND asset != '/0.js'").bind(NOON).run();
+    const counted = countingEnv({ CLEANUP_MAX_ROWS: "10" });
+    await runCron(counted);
+
+    expect(counted.rowsWritten()).toBeLessThanOrEqual(10);
+    expect(await backlog()).toBe(1);
+    expect(await releases(web.id)).toContain("r01");
+
+    await runCron({ ...env, CLEANUP_MAX_ROWS: "10" }, NOON);
+
+    expect(await releases(web.id)).toEqual(names(3, 22));
+    expect(await backlog()).toBe(2);
+  });
+});
+
 function interceptDb(base: Env, match: (sql: string) => boolean, beforeRun: () => Promise<void>): Env {
   const realDb = base.DB;
   const realSymbol = Symbol("real");

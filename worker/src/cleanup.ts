@@ -11,6 +11,10 @@ import {
   writeRoom,
 } from "./budget";
 
+const KEEP_RELEASES = 20;
+// Room for new maps under the caps in maps.ts: 8 of 32 MiB, 400 of 1,500 files.
+const MAP_BYTES_TARGET = 24 * 1024 * 1024;
+const MAP_FILES_TARGET = 1100;
 const MAX_ISSUE_CHUNK = 200;
 // Each round is up to three D1 queries, and a cron run calls this twice and
 // may send alerts; Workers Free allows 50 queries per invocation.
@@ -145,6 +149,30 @@ async function clearBacklog(db: D1Database, expected: number): Promise<number> {
   return rowsWrittenBy([result]);
 }
 
+// Selects the maps to delete: those of deleted projects, those past a
+// project's newest KEEP_RELEASES releases, and then the oldest releases while
+// more than the targets would remain, but never a project's newest.
+//
+// bytes and files are what remains when all releases older than this one are
+// gone; the newest of each project come last because they always stay. Within
+// a release the first map goes last, so a run that stops halfway does not
+// change the release's place. The query never reads payload.
+const OLD_MAPS = `WITH releases AS (
+  SELECT project_id, release, MIN(created_at) AS first, SUM(bytes) AS bytes, COUNT(*) AS files
+  FROM source_maps WHERE project_id IN (SELECT id FROM projects) GROUP BY project_id, release
+), ranked AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY first DESC, release DESC) AS position FROM releases
+), kept AS (
+  SELECT project_id, release, first, position, SUM(bytes) OVER remaining AS bytes, SUM(files) OVER remaining AS files
+  FROM ranked WHERE position <= ?
+  WINDOW remaining AS (
+    ORDER BY position = 1, first, project_id, release ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
+)
+SELECT m.project_id, m.release, m.asset
+FROM source_maps m LEFT JOIN kept k ON k.project_id = m.project_id AND k.release = m.release
+WHERE k.release IS NULL OR (k.position > 1 AND (k.bytes > ? OR k.files > ?))
+ORDER BY k.first, k.project_id, k.release, m.created_at DESC LIMIT ?`;
+
 export type CleanupResult = { skipped: boolean; rowsWritten: number };
 
 // Cleanup runs hourly. Each run keeps this share of the daily budget back
@@ -246,10 +274,8 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
   complete = complete && oldDaily;
 
   const oldMaps = await boundedRun(
-    `DELETE FROM source_maps WHERE (project_id, release, asset) IN (
-       SELECT project_id, release, asset FROM source_maps
-       WHERE created_at < ? OR NOT EXISTS (SELECT 1 FROM projects WHERE id = project_id) LIMIT ?)`,
-    [now - intVar(env.RETENTION_DAYS, 30) * DAY_MS],
+    `DELETE FROM source_maps WHERE (project_id, release, asset) IN (${OLD_MAPS})`,
+    [KEEP_RELEASES, MAP_BYTES_TARGET, MAP_FILES_TARGET],
   );
   complete = complete && oldMaps;
 

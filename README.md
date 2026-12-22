@@ -102,12 +102,13 @@ the reserve is left. Its writes count toward the budget.
 
 - The **03:00 UTC run** does everything: issues past `ISSUE_RETENTION_DAYS`,
   issues left behind by deleted projects, the per-project issue count
-  recompute, and daily and usage rows past `RETENTION_DAYS`.
+  recompute, daily and usage rows past `RETENTION_DAYS`, and
+  [old source maps](SOURCEMAPS.md).
 - If a run or a project delete runs out of room, it sets a one-row
   **backlog** flag. The **other hourly runs** read only that flag (1 row read)
   and stop when it is clear. While it is set they remove issues of deleted
-  projects and old daily rows within their room, and they clear it once
-  nothing is left.
+  projects, old daily rows and old source maps within their room, and they
+  clear it once nothing is left.
 
 At the defaults a backlog clears at up to 5,000 rows an hour while the budget
 allows. In steady state the 03:00 run is the only one that works, and it
@@ -165,7 +166,7 @@ deleted by the cron.
 ## Deploy
 
 Production authentication uses Cloudflare Access on the whole hostname,
-with only the two public route overrides described below. The one-time
+with only the three public route overrides described below. The one-time
 migration runbook also supports installations moving from password auth.
 The target URL is https://errors.risanb.com; `workers.dev` and preview URLs stay
 disabled. Use only the `cf` CLI with `--profile risan` for Cloudflare commands.
@@ -184,8 +185,12 @@ The account is pinned in `worker/cloudflare.config.ts`.
    policy configuration: the allowed email list must contain exactly that
    one address, with no email-domain, Everyone or service-token grant.
 3. On the protected app's public hostname destination, configure exactly
-   two public path overrides: `behavior: "public"` with
-   `path_pattern: "/api/health"` and `path_pattern: "/api/ingest"`.
+   three public path overrides: `behavior: "public"` with
+   `path_pattern: "/api/health"`, `path_pattern: "/api/ingest"` and
+   `path_pattern: "/api/source-maps"`. The last one is for
+   [map uploads from builds](SOURCEMAPS.md#in-an-automatic-build), and the
+   Worker's token check is its only guard. On an existing installation, add it
+   after the Worker with `0004_upload_token.sql` is live.
    Include all methods, including `OPTIONS`. Do not create a Bypass app,
    wildcard API exemption or asset exemption. Verify trailing-slash,
    child and sibling paths still require Access.
@@ -232,6 +237,12 @@ For a fresh installation, create the D1 database with
 
 For an existing installation, apply new migrations before deploying the
 Worker that needs them.
+
+`0004_upload_token.sql` adds one column to `projects` for the SHA-256 of the
+source map upload token. Older Workers ignore it, so a rollback needs no change,
+but they delete maps after 30 days again and have no upload endpoint.
+To turn map uploads off, revoke the tokens or remove the `/api/source-maps`
+override.
 
 `0003_alerts.sql` adds the columns for [alerts](#email-alerts) and
 [resolved issues](#resolved-issues-and-old-tabs). Before a rollback to a Worker
@@ -358,7 +369,8 @@ to your browser. Neither option changes stored stacks or fingerprints.
 Issues and Analytics share the project selection. Search by project name,
 choose **All projects**, or clear the current selection with ×. Status counts
 reflect the project, traffic, level and submitted text search across all pages.
-Select a project row under Projects to manage its limits and ingest key.
+Select a project row under Projects to manage its limits, ingest key and
+source map upload token.
 
 ## Email alerts
 
@@ -425,9 +437,9 @@ update daily counters. The Usage view remains the place to inspect D1 costs.
   Vue text interpolation and DOM properties), and a strict `Content-Security-Policy`
   (`script-src 'self'`, no inline script or style) is set through
   `dashboard/static/_headers`.
-- **Cloudflare Access protects the whole hostname.** Only exact health and
-  ingest paths have public overrides, including `OPTIONS`. Trailing-slash
-  and child paths remain protected. The owner
+- **Cloudflare Access protects the whole hostname.** Only the exact health,
+  ingest and map upload paths have public overrides, including `OPTIONS`.
+  Trailing-slash and child paths remain protected. The owner
   signs in using an email One-time PIN; the Access policy allows only that
   explicit email.
 - **The Worker also verifies identity.** It validates
@@ -436,6 +448,10 @@ update daily counters. The Usage view remains the place to inspect D1 costs.
   protected app's AUD, token lifetime, and a human email identity with
   `type=app`. Merely forwarding an email header or a service token cannot
   grant admin access. Missing or invalid Access configuration fails closed.
+- **An upload token can only add source maps to one project.** It is a random
+  256-bit value in the `Authorization` header, stored as a SHA-256 and checked
+  against the database on each upload. The endpoint has no CORS headers. Keep
+  the token in a secret of the production build.
 - Admin writes require the site's own `Origin`. Authentication and Origin
   checks apply before admin data is read or changed.
 - **Password auth is local only.** It requires explicit `AUTH_MODE=password`
@@ -542,7 +558,7 @@ password variables/files, never follows redirects, and makes no authenticated
 admin or valid-key ingest mutations. It checks Access login redirects for
 the dashboard, assets, auth and admin API, and verifies trailing-slash and child paths still require Access;
 then checks public health, health `OPTIONS`, ingest preflight, and rejection
-of a no-key ingest request. This public check requires the Access deployment described above. It does not verify the allowed email policy or a signed-in
+of a no-key ingest request and of a map upload without a token. This public check requires the Access deployment described above. It does not verify the allowed email policy or a signed-in
 browser session; those require the manual rollout checks above.
 
 ## API
@@ -566,6 +582,17 @@ POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
 50 items, `fp` not 8 to 64 hex characters, bad `level`, `count` not an
 integer from 1 to 1,000,000), `429` caps or budget, with `Retry-After`.
 
+Source map upload for builds (no CORS, a project's upload token):
+
+```
+PUT /api/source-maps                    Authorization: Bearer ooops_<64 hex chars>
+{ "release": "1.2.3", "asset": "/js/app.js", "map": {...} }   -> {"ok": true}
+```
+
+The token decides the project. `401` missing or wrong token, `400` invalid
+release, asset or map, `409` a different map is already stored, `413` map too
+large, `429` over a map, storage or write limit.
+
 Auth mode (behind Access in production):
 
 ```
@@ -580,6 +607,8 @@ POST   /api/login {password}            POST /api/logout   (local password mode 
 GET    /api/admin/me
 GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
 PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
+PATCH  /api/admin/projects/:id {create_upload_token: true} or {rotate_upload_token: true} -> project with upload_token, shown once; or {revoke_upload_token: true}
+       create gives 409 when there is a token already
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
 GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&release=&regressions=1&q=&sort=last_seen|count&limit=1..100&offset=
 GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts

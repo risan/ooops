@@ -1,10 +1,19 @@
 import { checkMapAsset, publishableAsset, validateMap } from "../../dashboard/map-validation.js";
 import { clock, dailyWriteBudget, dayOf, intVar, memory } from "./budget";
 import { json, readLimitedBody } from "./http";
+import { type Uploader, findUploader } from "./token";
 
 const MAX_BYTES = 1_500_000;
 const STORAGE_LIMIT = 32 * 1024 * 1024;
+const MAX_FILES = 1500;
+// Cleanup always keeps a project's newest release, so one release may not take
+// the store from all projects.
+const RELEASE_BYTES = 6 * 1024 * 1024;
+const RELEASE_FILES = 300;
 const PRIVATE = { "Cache-Control": "private, no-store" };
+// An upload token's hash is part of each query, so a token that is rotated or
+// revoked during an upload no longer finds its project.
+const PROJECT = "projects.id = ?1 AND (?2 IS NULL OR projects.upload_token_hash = ?2)";
 
 // Accept only mapping metadata. In particular, never persist sourcesContent
 // or any extension fields from the publisher.
@@ -25,7 +34,26 @@ function metadata(value: unknown, asset: string): string | null {
   return JSON.stringify({ version, sources, names, mappings, file, sourceRoot });
 }
 
-export async function sourceMap(request: Request, env: Env) {
+function unauthorized(): Response {
+  return json({ error: "unauthorized" }, 401);
+}
+
+// The public endpoint for builds: the token can only add maps to its project.
+export async function uploadSourceMap(request: Request, env: Env): Promise<Response> {
+  if (request.method !== "PUT") {
+    return json({ error: "method not allowed" }, 405, { Allow: "PUT" });
+  }
+
+  const uploader = await findUploader(request, env.DB);
+
+  if (!uploader) {
+    return unauthorized();
+  }
+
+  return sourceMap(request, env, uploader);
+}
+
+export async function sourceMap(request: Request, env: Env, uploader?: Uploader): Promise<Response> {
   const uploading = request.method === "PUT";
   const text = await readLimitedBody(request, uploading ? MAX_BYTES + 8192 : 8192);
 
@@ -41,7 +69,9 @@ export async function sourceMap(request: Request, env: Env) {
     return json({ error: "invalid json" }, 400);
   }
 
-  const { project_id: id, release, asset, map } = body ?? {};
+  const { project_id: requestedId, release, asset, map } = body ?? {};
+  const id = uploader ? uploader.projectId : requestedId;
+  const tokenHash = uploader?.tokenHash ?? null;
 
   if (!Number.isSafeInteger(id) || id <= 0 || typeof release !== "string" || !release || release.length > 200 ||
       !publishableAsset(asset)) {
@@ -50,8 +80,8 @@ export async function sourceMap(request: Request, env: Env) {
 
   const db = env.DB;
   const lookup = db.prepare(
-    "SELECT payload FROM source_maps JOIN projects ON projects.id = project_id WHERE project_id = ? AND release = ? AND asset = ?",
-  ).bind(id, release, asset);
+    `SELECT payload FROM source_maps JOIN projects ON projects.id = project_id WHERE ${PROJECT} AND release = ?3 AND asset = ?4`,
+  ).bind(id, tokenHash, release, asset);
 
   if (!uploading) {
     const row = await lookup.first<{ payload: string }>();
@@ -86,10 +116,11 @@ export async function sourceMap(request: Request, env: Env) {
   }
 
   const now = clock.now();
-  const project = await db.prepare("SELECT id FROM projects WHERE id = ?").bind(id).run();
+  const projectLookup = db.prepare(`SELECT id FROM projects WHERE ${PROJECT}`).bind(id, tokenHash);
+  const project = await projectLookup.run();
 
   if (!project.results.length) {
-    return json({ error: "unknown project" }, 404);
+    return uploader ? unauthorized() : json({ error: "unknown project" }, 404);
   }
 
   if (memory.storageFullUntil > now || project.meta.size_after + bytes >= intVar(env.STORAGE_SOFT_BYTES, 400_000_000)) {
@@ -103,10 +134,11 @@ export async function sourceMap(request: Request, env: Env) {
   const [result] = await db.batch([
     db.prepare(
       `INSERT OR IGNORE INTO source_maps (project_id, release, asset, created_at, bytes, payload)
-       SELECT id, ?2, ?3, ?4, ?5, ?6 FROM projects WHERE id = ?1
-         AND (SELECT COALESCE(SUM(bytes), 0) + ?5 <= ?7 AND count(*) < 512 FROM source_maps)
-         AND (SELECT COALESCE(SUM(rows_written), 0) + 2 <= ?8 FROM usage_daily WHERE day = ?9)`,
-    ).bind(id, release, asset, now, bytes, payload, STORAGE_LIMIT, limit, today),
+       SELECT id, ?3, ?4, ?5, ?6, ?7 FROM projects WHERE ${PROJECT}
+         AND (SELECT COALESCE(SUM(bytes), 0) + ?6 <= ?8 AND count(*) < ?9 FROM source_maps)
+         AND (SELECT COALESCE(SUM(rows_written), 0) + 2 <= ?10 FROM usage_daily WHERE day = ?11)
+         AND (SELECT COALESCE(SUM(bytes), 0) + ?6 <= ?12 AND count(*) < ?13 FROM source_maps WHERE project_id = ?1 AND release = ?3)`,
+    ).bind(id, tokenHash, release, asset, now, bytes, payload, STORAGE_LIMIT, MAX_FILES, limit, today, RELEASE_BYTES, RELEASE_FILES),
     db.prepare(
       `INSERT INTO usage_daily (day, project_id, rows_written)
        SELECT ?, 0, 2 WHERE changes() = 1
@@ -119,6 +151,10 @@ export async function sourceMap(request: Request, env: Env) {
 
     if (row) {
       return existing(row.payload);
+    }
+
+    if (uploader && !(await projectLookup.first())) {
+      return unauthorized();
     }
 
     return json({ error: "map quota reached or project removed" }, 429);

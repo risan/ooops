@@ -14,6 +14,7 @@ import {
 } from "./budget";
 import { deleteIssues, markBacklog } from "./cleanup";
 import { json } from "./http";
+import { hashToken, newUploadToken, randomHex } from "./token";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const STATUSES = new Set(["open", "resolved", "ignored"]);
@@ -27,6 +28,7 @@ const DAILY_DAYS = 30;
 const DELETE_MAX_ROWS = 5000;
 // The row and its two UNIQUE index entries (name, public_key).
 const PROJECT_ROW_ROWS = 3;
+const TOKEN_CHANGES = ["create_upload_token", "rotate_upload_token", "revoke_upload_token"];
 
 type Body = Record<string, unknown>;
 
@@ -123,16 +125,23 @@ function isCap(value: unknown): value is number {
 }
 
 function newPublicKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-
-  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return randomHex(16);
 }
 
-const PROJECT_COLUMNS = "id, name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at";
+// Never the token hash itself: responses only say whether there is one.
+const PROJECT_COLUMNS = `id, name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at,
+  upload_token_hash IS NOT NULL AS has_upload_token`;
+
+function projectView(row: unknown) {
+  const project = row as Record<string, unknown>;
+
+  return { ...project, has_upload_token: project.has_upload_token === 1 };
+}
 
 async function listProjects(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.name, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at,
+       p.upload_token_hash IS NOT NULL AS has_upload_token,
        COALESCE(u.items, 0) AS today_items, COALESCE(u.dropped, 0) AS today_dropped,
        COALESCE(u.rows_written, 0) AS today_rows_written
      FROM projects p LEFT JOIN usage_daily u ON u.day = ?1 AND u.project_id = p.id
@@ -141,7 +150,7 @@ async function listProjects(env: Env): Promise<Response> {
     .bind(dayOf(clock.now()))
     .all();
 
-  return json({ projects: results });
+  return json({ projects: results.map(projectView) });
 }
 
 async function createProject(env: Env, body: Body | null): Promise<Response> {
@@ -176,7 +185,7 @@ async function createProject(env: Env, body: Body | null): Promise<Response> {
       .run();
     await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
 
-    return json(result.results[0], 201);
+    return json(projectView(result.results[0]), 201);
   } catch (error) {
     if (String(error).includes("UNIQUE constraint failed: projects.name")) {
       return json({ error: "a project with this name exists" }, 409);
@@ -212,23 +221,56 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
     values.push(newPublicKey());
   }
 
+  if (TOKEN_CHANGES.filter((change) => body[change] === true).length > 1) {
+    return json({ error: "create, rotate or revoke the upload token, one at a time" }, 400);
+  }
+
+  // Creating must not replace a token that another tab made in the meantime.
+  const creating = body.create_upload_token === true;
+  let uploadToken: string | undefined;
+
+  if (creating || body.rotate_upload_token === true) {
+    uploadToken = newUploadToken();
+    sets.push("upload_token_hash = ?");
+    values.push(await hashToken(uploadToken));
+  }
+
+  if (body.revoke_upload_token === true) {
+    sets.push("upload_token_hash = NULL");
+  }
+
   if (sets.length === 0) {
     return json({ error: "nothing to change" }, 400);
   }
 
   const now = clock.now();
-  const result = await env.DB.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ? RETURNING ${PROJECT_COLUMNS}`)
-    .bind(...values, id)
-    .run();
+  // The project row and this usage row, and the index entry of a new public key.
+  const rows = body.rotate_key === true ? 3 : 2;
+  // One transaction: when the accounting fails, the old key and token must
+  // stay valid, because nobody has seen the new ones.
+  const [result] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE projects SET ${sets.join(", ")} WHERE id = ? ${creating ? "AND upload_token_hash IS NULL" : ""} RETURNING ${PROJECT_COLUMNS}`,
+    ).bind(...values, id),
+    env.DB.prepare(
+      `INSERT INTO usage_daily (day, project_id, rows_written)
+       SELECT ?1, 0, ?2 WHERE changes() = 1
+       ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + excluded.rows_written`,
+    ).bind(dayOf(now), rows),
+  ]);
 
-  if (result.results.length === 0) {
+  if (result!.results.length === 0) {
+    if (creating && (await env.DB.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first())) {
+      return json({ error: "this project already has an upload token; rotate it to replace it" }, 409);
+    }
+
     return json({ error: "not found" }, 404);
   }
 
   forgetProject(id);
-  await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
 
-  return json(result.results[0]);
+  // The only time the token itself leaves the Worker.
+  return json({ ...projectView(result!.results[0]), upload_token: uploadToken }, 200, { "Cache-Control": "private, no-store" });
 }
 
 // The project row goes first so its key stops working at once. Its issues
