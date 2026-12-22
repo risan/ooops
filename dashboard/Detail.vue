@@ -4,6 +4,8 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, Trash2 } from "@lucide/vue
 import { api } from "./api";
 import { useResource } from "./data";
 import { ago, when } from "./time";
+import CopyButton from "./CopyButton.vue";
+import { issuePrompt } from "./mcp.js";
 import Level from "./Level.vue";
 import Sample from "./Sample.vue";
 import ActivityChart from "./ActivityChart.vue";
@@ -40,18 +42,29 @@ async function change(status) {
 }
 </script>
 <template>
-  <nav aria-label="Breadcrumb" class="flex items-center gap-3 text-[13px] text-muted mb-4">
-    <a href="#/issues" class="inline-flex items-center gap-2 hover:text-ink">
-      <ArrowLeft />
-      Issues
-    </a>
-    <template v-if="issue">
-      <span>/</span>
-      <span class="truncate">{{ issue.project_name }}</span>
-      <span>/</span>
-      <code class="text-ink shrink-0">OOOPS-{{ issue.id }}</code>
-    </template>
-  </nav>
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+    <nav
+      aria-label="Breadcrumb"
+      class="flex items-center gap-2 sm:gap-3 text-[13px] text-muted min-w-0 max-w-full"
+    >
+      <a href="#/issues" class="inline-flex items-center shrink-0 gap-2 hover:text-ink">
+        <ArrowLeft />
+        Issues
+      </a>
+      <template v-if="issue">
+        <span>/</span>
+        <span class="truncate">{{ issue.project_name }}</span>
+        <span>/</span>
+        <code class="text-ink shrink-0">OOOPS-{{ issue.id }}</code>
+      </template>
+    </nav>
+    <CopyButton
+      v-if="issue"
+      :key="index"
+      label="Copy for AI"
+      :text="issuePrompt(issue.id, index, sample?.ts)"
+    />
+  </div>
   <div v-if="error" role="alert" class="empty card">
     {{ error }}
     <button @click="refresh">Try again</button>

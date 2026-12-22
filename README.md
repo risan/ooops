@@ -385,6 +385,12 @@ update daily counters. The Usage view remains the place to inspect D1 costs.
 
 ## MCP for AI agents
 
+Open [MCP in the dashboard](https://errors.risanb.com/#/mcp) for Codex,
+Claude Code and Cursor setup, available tools and sample prompts. On an
+issue, **Copy for AI** copies a read-only investigation prompt with the
+issue ID and selected sample reference. It omits captured text. The agent
+retrieves the issue through your local MCP server.
+
 The local stdio server uses Node 22.19+ and `cloudflared` on your PATH.
 It talks only to `https://errors.risanb.com` through the existing admin
 API and your Cloudflare Access user session. Run from the repository root.

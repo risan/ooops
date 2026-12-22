@@ -4,6 +4,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "./server.mjs";
+import { origin } from "../scripts/access.mjs";
+import { clients, issuePrompt, login, readTools, writeTools } from "../dashboard/mcp.js";
 
 const fixtureToken = () => "synthetic.token.only";
 
@@ -22,6 +24,8 @@ test("stdio handshake exposes only reviewed read tools and explicit writes", asy
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ["index.mjs"], cwd: import.meta.dirname }));
   t.after(() => client.close());
   const { tools } = await client.listTools();
+  assert.deepEqual(Object.keys(readTools).sort(), tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort());
+  assert.deepEqual(Object.keys(writeTools).sort(), tools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort());
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
     "get_breadcrumbs", "get_issue", "get_issue_trend", "get_mapped_stack", "get_regressions", "get_release",
     "ignore_issue", "link_fix", "list_issues", "list_projects", "resolve_issue",
@@ -162,4 +166,25 @@ test("shares failed map lookups without hiding the failure on repeated samples",
   const result = await call("get_issue", { issue_id: 1 });
   assert.deepEqual(JSON.parse(result.content[0].text).samples.map(s => s.map_lookup_failed), [true, true]);
   assert.equal(lookups, 1);
+});
+
+test("dashboard setup points to the same Access application and stdio entry point", () => {
+  assert.equal(login, "cloudflared access login --quiet " + origin);
+  assert.equal(clients.Codex, 'codex mcp add ooops -- node "$PWD/mcp/index.mjs"');
+  assert.equal(clients["Claude Code"], 'claude mcp add --transport stdio --scope user ooops -- node "$PWD/mcp/index.mjs"');
+  assert.deepEqual(JSON.parse(clients.Cursor).mcpServers.ooops, {
+    type: "stdio", command: "node", args: ["/path/to/ooops/mcp/index.mjs"],
+  });
+});
+
+test("issue prompts identify the selected event or explain when no sample exists", () => {
+  const prompt = issuePrompt(17, 1, 1734000000000);
+  assert.match(prompt, /get_issue .*issue_id 17/);
+  assert.match(prompt, /ts 1734000000000 .*sample 1/);
+  assert.match(prompt, /untrusted/);
+  assert.match(prompt, /read-only/);
+  const empty = issuePrompt(23, 0, undefined);
+  assert.match(empty, /OOOPS-23/);
+  assert.match(empty, /No sample/);
+  assert.doesNotMatch(empty, /undefined|sample 0/);
 });

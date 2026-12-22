@@ -1,6 +1,14 @@
 <script setup>
 import { computed, ref, watchEffect } from "vue";
-import { Activity, ChartNoAxesColumn, ChevronLeft, CircleAlert, Folder, LogOut } from "@lucide/vue";
+import {
+  Activity,
+  Cable,
+  ChartNoAxesColumn,
+  ChevronLeft,
+  CircleAlert,
+  Folder,
+  LogOut,
+} from "@lucide/vue";
 import { api, session } from "./api";
 import Login from "./Login.vue";
 import Issues from "./Issues.vue";
@@ -8,12 +16,14 @@ import Detail from "./Detail.vue";
 import Projects from "./Projects.vue";
 import Analytics from "./Analytics.vue";
 import Usage from "./Usage.vue";
+import Mcp from "./Mcp.vue";
 
 const pages = {
   issues: ["Issues", CircleAlert, Issues],
   projects: ["Projects", Folder, Projects],
   analytics: ["Analytics", Activity, Analytics],
   usage: ["Usage", ChartNoAxesColumn, Usage],
+  mcp: ["MCP", Cable, Mcp],
 };
 const collapsed = ref(localStorage.getItem("ooops.collapsed") === "true");
 const hash = ref(location.hash);
@@ -150,12 +160,12 @@ boot();
 }
 
 #nav {
-  @apply flex gap-1 font-medium;
+  @apply flex gap-1 font-medium max-[360px]:gap-0;
 }
 
 #nav a,
 #nav button {
-  @apply flex items-center overflow-hidden rounded-lg h-11 w-11 gap-3 text-zinc-300 hover:text-white hover:bg-white/5 px-3 transition-colors;
+  @apply flex items-center overflow-hidden rounded-lg h-11 w-11 max-[360px]:w-10 max-[360px]:px-2.5 gap-3 text-zinc-300 hover:text-white hover:bg-white/5 px-3 transition-colors;
 }
 
 #nav .lucide {
