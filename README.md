@@ -164,8 +164,7 @@ with only the two public route overrides described below. The one-time
 migration runbook also supports installations moving from password auth.
 The target URL is https://errors.risanb.com; `workers.dev` and preview URLs stay
 disabled. Use only the `cf` CLI with `--profile risan` for Cloudflare commands.
-The existing Worker and D1 database retain the name `snag`. The old host
-`snag.risanb.com` remains available for clients with the previous ingest URL.
+The existing Worker and D1 database retain the name `snag`.
 
 The account is pinned in `worker/cloudflare.config.ts`.
 
