@@ -1,0 +1,65 @@
+# API
+
+Ingest (CORS open, `Access-Control-Allow-Origin: *`):
+
+```
+POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
+{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.1.0",
+  "age": 30000,
+  "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
+              "message": "x is undefined", "count": 12,
+              "first_ts": 1766224800000, "last_ts": 1766224830000,
+              "sample": { "stack": "...", "url": "...", "user_agent": "...", "tags": {}, "extra": {} } }] }
+-> 202 {"accepted": n}   (plus "dropped" when new-issue caps dropped items)
+```
+
+`age` is optional: milliseconds since the page or process started.
+
+`401` unknown key, `413` body over 64 KB, `400` bad JSON or fields (more than
+50 items, `fp` not 8 to 64 hex characters, bad `level`, `count` not an
+integer from 1 to 1,000,000), `429` caps or budget, with `Retry-After`.
+
+Source map upload for builds (no CORS, a project's upload token):
+
+```
+PUT /api/source-maps                    Authorization: Bearer ooops_<64 hex chars>
+{ "release": "1.2.3", "asset": "/js/app.js", "map": {...} }   -> {"ok": true}
+```
+
+The token decides the project. `401` missing or wrong token, `400` invalid
+release, asset or map, `409` a different map is already stored, `413` map too
+large, `429` over a map, storage or write limit.
+
+Auth mode (behind Access in production):
+
+```
+GET /api/auth                         -> {"mode":"access"} or {"mode":"password"} locally
+```
+
+Admin (verified Access JWT in production; local session cookie in password
+mode; writes need a same-origin `Origin`):
+
+```
+POST   /api/login {password}            POST /api/logout   (local password mode only)
+GET    /api/admin/me
+GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
+PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
+PATCH  /api/admin/projects/:id {create_upload_token: true} or {rotate_upload_token: true} -> project with upload_token, shown once; or {revoke_upload_token: true}
+       create gives 409 when there is a token already
+DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
+GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&release=&regressions=1&q=&sort=last_seen|count&limit=1..100&offset=
+GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
+PATCH  /api/admin/issues/:id {status: open|resolved|ignored} or {fix_ref: string}
+PUT    /api/admin/source-maps {project_id, release, asset, map}
+POST   /api/admin/source-maps {project_id, release, asset} -> {map: string|null}
+DELETE /api/admin/issues/:id
+GET    /api/admin/usage
+GET    /api/admin/analytics?days=7|30&project_id=<optional id>
+```
+
+The issue list returns `issues` with project names and IDs, the matching
+`total`, and per-status `counts` before the status filter and pagination.
+
+Analytics defaults to 30 days. Its response contains `today` (UTC day
+number), `days`, `project_id`, `totals`, zero-filled `daily` counts, `levels`,
+and `top_issues`. Invalid days or project IDs return `400`.

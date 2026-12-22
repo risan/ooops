@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { exportApp } from "../../../scripts/export-app.mjs";
 
 const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
-const FILES = ["breadcrumbs.js", "fingerprint.js", "index.js", "platform.js", "upload-maps.mjs"];
+const FILES = ["breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "upload-maps.mjs"];
 
 // A clean repository in place of this one, which has changes during development.
 async function setup(t) {

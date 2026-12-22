@@ -1,8 +1,7 @@
+import { timeZone } from "../../instance.mjs";
 import { ORIGIN } from "./http";
 
 const MAX_LISTED = 20;
-// The owner's.
-const TIME_ZONE = "Asia/Jakarta";
 
 export type Waiting = {
   id: number;
@@ -46,7 +45,7 @@ function quantity(count: number, noun: string): string {
 
 function time(at: number): string {
   return new Date(at).toLocaleString("en-GB", {
-    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: TIME_ZONE,
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: timeZone,
   });
 }
 

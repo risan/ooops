@@ -31,10 +31,15 @@ async function buildClient() {
 
   try {
     // A new directory, because client/dist can hold modules that are gone.
-    await run("npm", ["run", "build", "-w", "client", "--", "--outDir", output, "--declaration", "false"], { cwd: root });
+    await run("npm", ["run", "build", "-w", "client", "--", "--outDir", output], { cwd: root });
     const files = {};
 
     for (const name of await readdir(output)) {
+      // The other declarations are internal, and need browser types.
+      if (name.endsWith(".d.ts") && name !== "index.d.ts") {
+        continue;
+      }
+
       files[name] = await readFile(join(output, name), "utf8");
     }
 

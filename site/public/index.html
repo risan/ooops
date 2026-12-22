@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ooops! – Self-hosted error tracker on Cloudflare's free plan</title>
+<meta name="description" content="Ooops! is a small error tracker you host yourself. It groups JavaScript errors, emails you when something new breaks, and fits Cloudflare's free plan.">
+<link rel="canonical" href="https://ooops.risanb.com/">
+<meta name="theme-color" content="#ff675e">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ooops!">
+<meta property="og:title" content="Ooops! – Know when your web app breaks">
+<meta property="og:description" content="A small error tracker you host yourself, on Cloudflare's free plan.">
+<meta property="og:url" content="https://ooops.risanb.com/">
+<meta property="og:image" content="https://ooops.risanb.com/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ooops! Know when your web app breaks. The issue list of the dashboard.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/img/touch-icon.png">
+<link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/copy.js" defer></script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Ooops!",
+  "url": "https://ooops.risanb.com/",
+  "description": "A small error tracker for web apps that you host yourself on Cloudflare's free plan.",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "Cloudflare Workers",
+  "image": "https://ooops.risanb.com/img/og.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Person", "name": "Risan Bagja Pradana", "url": "https://risanb.com" }
+}
+</script>
+</head>
+<body>
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="ghost" viewBox="0 0 40 40">
+    <path fill="#fff" stroke="#19191c" stroke-width="1.4" stroke-linejoin="round" d="M3 33V19a15 15 0 0 1 30 0v14c0 4-3 5-6 3l-4-3-4 3c-1 1-2 1-3 0l-4-3-4 3c-3 2-5 0-5-3Z"/>
+    <g fill="#19191c"><ellipse cx="13" cy="16" rx="2.2" ry="3.3"/><ellipse cx="24" cy="16" rx="2.2" ry="3.3"/><ellipse cx="18.5" cy="25" rx="3.5" ry="4.3"/></g>
+    <path stroke="#19191c" stroke-width="2.4" stroke-linecap="round" d="m30 5 2-3m2 7 4-2"/>
+  </symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+
+<header>
+  <div class="wrap">
+    <a class="logo" href="/"><svg aria-hidden="true"><use href="#ghost"/></svg>Ooops!</a>
+    <nav aria-label="Main">
+      <a href="#features">Features</a>
+      <a href="#free">Free plan</a>
+      <a href="#setup">Set up</a>
+      <a href="https://github.com/risan/ooops">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="wrap intro">
+    <div class="pitch">
+      <h1>Know when your web app breaks</h1>
+      <p>Ooops! is a small error tracker you host yourself. It catches errors in your browser and Node.js apps, groups the repeats, and emails you when something new breaks.</p>
+      <p>It runs on Cloudflare’s free plan.</p>
+      <p class="actions"><a class="button" href="#setup">Set up your own</a><a href="https://github.com/risan/ooops">View the code</a></p>
+    </div>
+    <div class="window">
+      <svg class="peek" aria-hidden="true"><use href="#ghost"/></svg>
+      <picture>
+        <source media="(max-width: 600px)" srcset="/img/issues-small.webp" width="780" height="1400">
+        <img src="/img/issues.webp" width="2360" height="1580" fetchpriority="high" alt="The Ooops! dashboard. A list of open issues from three apps, each with its message, number of events and when it was last seen.">
+      </picture>
+    </div>
+  </div>
+</section>
+
+<section id="features" class="wrap detail">
+  <div>
+    <h2>See what broke, and why</h2>
+    <dl>
+      <dt>The line in your own code</dt>
+      <dd>Upload your source maps, and a minified stack trace shows the original file and line.</dd>
+      <dt>The steps before the error</dt>
+      <dd>Page changes, clicks and failed requests, recorded without form values or page text.</dd>
+      <dt>Where it happened</dt>
+      <dd>Browser, system, screen size, release, and the number of events on each day.</dd>
+      <dt>Whether it came back</dt>
+      <dd>Mark an issue resolved after your fix. If the error happens on a page opened later, the issue reopens.</dd>
+    </dl>
+  </div>
+  <picture>
+    <source media="(max-width: 600px)" srcset="/img/issue-small.webp" width="780" height="1620">
+    <img src="/img/issue.webp" width="2036" height="1490" loading="lazy" alt="One issue in the dashboard: a TypeError with a stack trace that points to src/shopping/scale.ts line 42, the clicks and requests before it, and a chart of events per day.">
+  </picture>
+</section>
+
+<section id="free" class="free">
+  <div class="wrap">
+    <h2>10,000 repeats become one issue</h2>
+    <p class="lead">The free plan limits how much you can write to the database each day. So Ooops! groups errors inside your app, before it sends them. It then stores one issue with a count, not one row for every error.</p>
+    <figure>
+      <div class="dots" role="img" aria-label="10,000 dots, one for each time the error happened"></div>
+      <figcaption>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+        <span class="row"><span><b>TypeError</b> <code>Cannot read properties of undefined</code></span><strong>10,000 events</strong></span>
+      </figcaption>
+    </figure>
+    <ul>
+      <li><b>Small batches, every 30 seconds.</b> A page with no errors sends nothing at all.</li>
+      <li><b>A budget of half the free daily writes.</b> The other half is for your other apps. You can change the budget.</li>
+      <li><b>A daily limit for each project.</b> When a noisy app reaches it, Ooops! stops storing its errors until the next day.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="wrap pair">
+  <div>
+    <h2>Get an email when something new breaks</h2>
+    <p>You hear about new errors, and about resolved ones that come back. You get at most one email every 30 minutes, however bad the day is.</p>
+    <div class="mail" role="img" aria-label="Example alert email: 1 new issue and 1 that came back, in 2 projects">
+      <p><b>1 new issue, 1 came back</b> in 2 projects</p>
+      <div><p><mark>New</mark> <em>ChunkLoadError:</em> Failed to fetch dynamically imported module</p><small><b>recipe-box</b> · 58 events · release 9f31c2e · <i>View issue</i></small></div>
+      <div><p><mark class="back">Came back</mark> <em>QuotaExceededError:</em> The quota has been exceeded</p><small><b>trail-notes</b> · 312 events · release v2.8.1 · <i>View issue</i></small></div>
+    </div>
+  </div>
+  <div>
+    <h2>Let your AI agent look into it</h2>
+    <p>Connect Claude Code, Codex or Cursor through the built-in MCP server. The agent reads the stack trace and the steps before the error, then suggests a fix.</p>
+    <pre><code>claude mcp add --transport http ooops \
+  https://errors.example.com/mcp</code></pre>
+    <p class="ask">Then ask: “Find the most frequent open error in Ooops and suggest a fix.”</p>
+  </div>
+</section>
+
+<section id="setup" class="setup">
+  <div class="wrap">
+    <h2>Set up your own</h2>
+    <div class="start">
+      <div>
+        <h3>First, try it on your computer</h3>
+        <p>You need <a href="https://nodejs.org/">Node.js</a> 22.19 or newer. You don’t need a Cloudflare account yet.</p>
+        <p>Open <code>http://localhost:8787</code> and log in with the password from <code>worker/.dev.vars</code>. Change it there first if other people use this computer.</p>
+      </div>
+      <pre><code>git clone https://github.com/risan/ooops.git
+cd ooops
+npm ci
+cp worker/.dev.vars.example worker/.dev.vars
+npm run migrate -- --local
+npm run dev</code></pre>
+    </div>
+    <h3>Then put it on Cloudflare</h3>
+    <p>You need a free Cloudflare account and a domain that is on it.</p>
+    <ol>
+      <li>
+        <div><h4>Create the database</h4><p>Log in, choose your account and create a D1 database. Keep both IDs.</p></div>
+        <pre><code>npx cf auth login
+npx cf accounts list
+export CLOUDFLARE_ACCOUNT_ID=your-account-id
+npx cf d1 create --name ooops</code></pre>
+      </li>
+      <li>
+        <div><h4>Lock the dashboard</h4><p>In Cloudflare Zero Trust, add an Access application for your address, and allow only your email. Make these three paths public, so that your apps can send errors.</p></div>
+        <pre><code>/api/health
+/api/ingest
+/api/source-maps</code></pre>
+      </li>
+      <li>
+        <div><h4>Fill in one file</h4><p>Put your account, address, database and Access values in <code>instance.mjs</code>. The file explains each one.</p></div>
+        <pre><code>export const hostname = "errors.example.com";
+export const databaseId = "…";
+export const accessAud = "…";</code></pre>
+      </li>
+      <li>
+        <div><h4>Deploy</h4><p>The first command creates the tables. When each migration shows ✅, run the second one to put your tracker online.</p></div>
+        <div class="stack"><pre><code>npm run migrate</code></pre>
+        <pre><code>npm run deploy</code></pre></div>
+      </li>
+      <li>
+        <div><h4>Add it to your app</h4><p>Commit your settings, then copy the client into your app.</p><p>Create a project in the dashboard. It shows the <code>init</code> code with your own key. From then on, Ooops! catches errors that your code does not handle.</p></div>
+        <div class="stack"><pre><code>git commit -am "Use my settings"
+npm run export:app -- ../my-app/src/vendor/ooops</code></pre>
+        <pre><code>import { init } from "./vendor/ooops/index.js";
+
+init({
+  endpoint: "https://errors.example.com/api/ingest",
+  key: "your project key",
+  release: "1.0.0",
+});</code></pre></div>
+      </li>
+    </ol>
+    <p>Email alerts, source maps and the MCP server are optional. The guide shows how to turn on each one.</p>
+    <p><a class="button" href="https://github.com/risan/ooops#get-the-code">Read the full setup guide</a></p>
+  </div>
+</section>
+
+<section class="wrap fit">
+  <h2>Is it right for you?</h2>
+  <div>
+    <h3>Yes, if you</h3>
+    <ul>
+      <li>run your own web apps and want to know when they break</li>
+      <li>write JavaScript or TypeScript, with any framework</li>
+      <li>want the error data in your own account</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Pick a bigger tool, if you</h3>
+    <ul>
+      <li>need team roles, or issues assigned to people</li>
+      <li>need performance tracing or session replay</li>
+      <li>have apps in other languages, or native mobile apps</li>
+    </ul>
+  </div>
+</section>
+
+<section class="wrap faq">
+  <h2>Questions</h2>
+  <dl>
+    <div><dt>What does it cost?</dt><dd>Nothing for the tracker. It is made to fit Cloudflare’s free plan, so you pay only for your domain.</dd></div>
+    <div><dt>Where is my data?</dt><dd>In a database in your own Cloudflare account. A daily cleanup deletes issues that were not seen for 90 days. You can change that.</dd></div>
+    <div><dt>Will it slow down or break my app?</dt><dd>It is made not to. It sends errors in small batches, and a problem inside Ooops! never throws an error into your app.</dd></div>
+    <div><dt>Who can see the dashboard?</dt><dd>Only the email addresses you allow in Cloudflare Access. The key in your app can send errors, but it can’t read them.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <a class="logo" href="/"><svg aria-hidden="true"><use href="#ghost"/></svg>Ooops!</a>
+    <p>Made by <a href="https://risanb.com">Risan</a>. The apps and errors in the pictures are made up.</p>
+    <a href="https://github.com/risan/ooops">GitHub</a>
+  </div>
+</footer>
+</body>
+</html>

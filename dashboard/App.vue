@@ -17,14 +17,15 @@ import Projects from "./Projects.vue";
 import Analytics from "./Analytics.vue";
 import Usage from "./Usage.vue";
 import Mcp from "./Mcp.vue";
+import { mcpEnabled } from "./mcp.js";
 
-const pages = {
+const pages = computed(() => ({
   issues: ["Issues", CircleAlert, Issues],
   projects: ["Projects", Folder, Projects],
   analytics: ["Analytics", Activity, Analytics],
   usage: ["Usage", ChartNoAxesColumn, Usage],
-  mcp: ["MCP", Cable, Mcp],
-};
+  ...(mcpEnabled(session.mode) && { mcp: ["MCP", Cable, Mcp] }),
+}));
 const collapsed = ref(localStorage.getItem("ooops.collapsed") === "true");
 // The link in an alert email, whose issues can be in any project.
 const allIssues = "#/issues/all";
@@ -36,7 +37,7 @@ if (location.hash === allIssues) {
 const hash = ref(location.hash);
 const issueId = computed(() => /^#\/issue\/(\d+)$/.exec(hash.value)?.[1]);
 const active = computed(
-  () => Object.keys(pages).find((key) => hash.value === "#/" + key) || "issues",
+  () => Object.keys(pages.value).find((key) => hash.value === "#/" + key) || "issues",
 );
 const login = computed(() => hash.value === "#/login");
 window.addEventListener("hashchange", () => {
@@ -59,7 +60,7 @@ watchEffect(() => {
       ? "Log in"
       : issueId.value
         ? "Issue details"
-        : pages[active.value][0];
+        : pages.value[active.value][0];
   document.title = title + " · Ooops!";
 });
 

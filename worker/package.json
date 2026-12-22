@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cf dev --profile risan -- --local-upstream localhost:8787 --upstream-protocol http",
-    "deploy": "cf deploy --profile risan",
+    "dev": "cf dev -- --local-upstream localhost:8787 --upstream-protocol http",
+    "deploy": "cf deploy",
     "test": "npm run check:dashboard && vitest run && npm run test:sourcemaps",
     "typecheck": "tsc --noEmit",
     "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs test/dashboard/projects.node.mjs && npm run build:dashboard",

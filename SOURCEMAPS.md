@@ -75,7 +75,7 @@ an export stops halfway, restore the directory with git and run it again.
 
 ```sh
 # Sign in once, and renew when Access expires.
-cloudflared access login --quiet https://errors.risanb.com
+cloudflared access login --quiet https://errors.example.com
 
 # Run from the Ooops checkout on each build. Replace 3 with the project ID.
 npm run publish:maps -- 3 "$RELEASE" /path/to/app/dist

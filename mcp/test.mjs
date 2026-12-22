@@ -3,7 +3,7 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { serve } from "./server.mjs";
-import { clients, endpoint, issuePrompt, readTools, writeTools } from "../dashboard/mcp.js";
+import { clients, endpoint, issuePrompt, mcpEnabled, readTools, writeTools } from "../dashboard/mcp.js";
 
 async function connect(t, store) {
   const client = new Client({ name: "test", version: "1" });
@@ -256,6 +256,11 @@ test("dashboard setup uses the remote endpoint for every client", () => {
   assert.equal(clients.Codex, `codex mcp add ooops --url ${endpoint}`);
   assert.equal(clients["Claude Code"], `claude mcp add --transport http --scope user ooops ${endpoint}`);
   assert.deepEqual(JSON.parse(clients.Cursor).mcpServers.ooops, { url: endpoint });
+});
+
+test("the dashboard offers MCP only behind Access", () => {
+  assert.equal(mcpEnabled("access"), true);
+  assert.equal(mcpEnabled("password"), false);
 });
 
 test("issue prompts identify the selected event or explain when no sample exists", () => {

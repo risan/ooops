@@ -1,0 +1,71 @@
+# Upgrade and roll back
+
+## Upgrade
+
+Get the new version. If a file that you changed has a conflict, keep your values
+and finish the merge before you go on:
+
+```sh
+git fetch origin && git merge origin/main
+```
+
+```sh
+npm ci && npm run migrate
+```
+
+Continue only when each migration shows ✅, or when there is none left to apply.
+A new Worker on old tables does not work:
+
+```sh
+npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+```
+
+The smoke test checks the login and the public paths, not the database. So log in
+and [send a test message](../README.md#5-add-it-to-your-app) too.
+
+A deploy or `npm run migrate` uses the account in `instance.mjs` only. Other `cf`
+commands follow `CLOUDFLARE_ACCOUNT_ID` first when it is set. With more than one
+Cloudflare login, bind the right one to this folder with
+`npx cf auth activate <name>`, or add `-- --profile <name>` to
+`npm run migrate` and `npm run deploy`.
+
+## Settings
+
+Runtime limits live in `worker/cloudflare.config.ts` under `worker.env`:
+`DAILY_WRITE_BUDGET`, `STORAGE_SOFT_BYTES`, `RETENTION_DAYS`,
+`ISSUE_RETENTION_DAYS`, `CLEANUP_MAX_ROWS`. Per-project caps are set in the
+dashboard. The dashboard provides each project's public key and client setup.
+
+## Notes for each migration
+
+`0004_upload_token.sql` adds one column to `projects` for the SHA-256 of the
+source map upload token. Older Workers ignore it, so a rollback needs no change,
+but they delete maps after 30 days again and have no upload endpoint.
+To turn map uploads off, revoke the tokens or remove the `/api/source-maps`
+override.
+
+`0003_alerts.sql` adds the columns for [alerts](alerts.md) and
+[resolved issues](alerts.md#resolved-issues-and-old-tabs). Before a rollback to a Worker
+without alerts, set the cron back to `0 * * * *`: that Worker runs the full
+cleanup on every run in the 03:00 hour. Before the new Worker returns, clear
+both columns, which the old one does not maintain:
+`UPDATE issues SET alert = NULL, resolved_at = NULL WHERE alert IS NOT NULL OR resolved_at IS NOT NULL`.
+
+`0002_diagnostics.sql` adds private mapping storage, issue traffic classification,
+first release, latest regression time and a fix reference. It infers prior bot
+activity from retained samples. Events from older Workers count as unknown
+traffic. For existing issues, first release means the earliest versioned
+sample still retained, falling back to the last known release if needed.
+Older history may have expired. A rollback pauses regression tracking.
+Older code can still use the upgraded schema.
+Verify the migration list before applying, especially on a manually initialized
+database. Do not reapply the initial schema.
+
+## If something goes wrong
+
+Keep Access on for the whole hostname. First check that exactly these paths are
+public, for all methods: `/api/health`, `/api/ingest` and `/api/source-maps`.
+Never add a Bypass policy, a wildcard or a path for the dashboard's files.
+
+To go back, deploy the previous commit. Read the notes for the migrations above
+first. The tables keep their new columns.

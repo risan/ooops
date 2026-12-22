@@ -1,0 +1,104 @@
+# Client
+
+The client is not on npm. Copy it into your app, from a clean commit:
+
+```sh
+npm run export:app -- /path/to/app/src/vendor/ooops
+```
+
+The folder also holds `upload-maps.mjs`, which sends
+[source maps](../SOURCEMAPS.md) from your build. Run the command again to
+update the client, and commit the folder with your app.
+
+```js
+import { init, addBreadcrumb, captureException, captureMessage, flush } from "./vendor/ooops/index.js";
+
+init({
+  endpoint: "https://errors.example.com/api/ingest",
+  key: "<project public key>",
+  release: "1.4.0",
+  environment: "production",
+});
+
+try {
+  addBreadcrumb("Starting checkout", "cart");
+  checkout();
+} catch (error) {
+  captureException(error, { tags: { page: "checkout" }, extra: { cartId } });
+}
+
+captureMessage("Payment provider slow", "warning");
+await flush(); // optional: send now
+```
+
+| Option | Default | |
+|---|---|---|
+| `endpoint`, `key` | required | Ingest URL and the project's public key. |
+| `release`, `environment` | none | Use an immutable release ID up to 200 characters. Longer IDs are treated as unversioned. The issue retains its first and latest known releases. |
+| `flushInterval` | 30,000 ms | Time between sends. |
+| `captureUnhandled` | `true` | Browser: `error` and `unhandledrejection`. Node: `uncaughtException` and `unhandledRejection`. |
+| `breadcrumbs` | true | Capture browser activity and enable manual steps via `addBreadcrumb(message, category?)`. Disable for sensitive paths. |
+| `captureDisplay` | true | Include browser viewport and screen dimensions in CSS pixels. |
+| `captureConsole` | `false` | Turn `console.error` / `console.warn` into events. |
+
+Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
+string or array that replaces the computed one, to group or split issues
+yourself), `tags` and `extra` (dropped if their JSON is over 4 KB).
+
+## Diagnostic samples
+
+The browser SDK keeps the last 15 steps in memory, capped at 2,400 JSON
+bytes. It snapshots the trail on the first occurrence in a batch. A step
+records a timestamp, a category (24 characters) and a message (160).
+Navigation captures the current path, push/replace state and back/forward
+navigation. Clicks record a control tag. Failed fetches record method,
+path and status or failure. Console warnings and errors record only the
+method. Automatic steps omit queries, fragments, form values, text,
+headers, request bodies and console arguments. The separate opt-in
+`captureConsole` feature still sends console content as events.
+Paths and manual steps may contain personal data. Use safe labels, and
+disable breadcrumbs when necessary. Node clients support manual steps.
+Call `client.close()` to remove browser hooks.
+
+SDK changes require rebuilding the client in each monitored app. Existing
+samples still get browser, OS, device and likely bot labels when the user
+agent is recognizable. These are estimates from client data. The list
+filter **Hide bots** keeps mixed and unknown traffic. **Bots only** shows
+issues whose observed events all appear automated. The filter changes list
+counts and pagination. It never discards ingest or changes analytics.
+Browser context, breadcrumbs, traffic flags and regression metadata use
+existing sample and issue writes. Samples still fit within 8 KiB.
+
+## Client behavior
+
+- Requests are `POST` with `Content-Type: text/plain` (a CORS simple
+  request, so the browser sends no preflight). Bodies stay under 60 KB and
+  50 items; bigger buffers are split.
+- When the page is hidden, the browser client tries to send what is left with
+  `navigator.sendBeacon`: up to 50 items, without samples when they do not fit
+  in 60 KB. It uses a normal request in a browser without beacons, and sends
+  nothing while it waits after a failure or when `captureUnhandled` is off.
+- `429`: waits for `Retry-After` and keeps counting. 5xx or network errors:
+  keeps the counts and waits at least 5 s, 10 s, 20 s, ... up to 5 minutes. The
+  next flush after that wait sends them. Issues that no longer fit in the buffer by
+  then are dropped.
+  `400`/`401`/`413`: drops that batch.
+- The buffer holds at most 100 distinct issues, and a page session sends at
+  most 200 distinct issues. Further new ones are dropped, so delivery is best
+  effort.
+- Node: on an uncaught exception or unhandled rejection the client captures
+  it and flushes. If no other handler for that event exists, it waits 2 s at most,
+  then prints the error and exits with code 1, as Node would.
+- The client never throws into your app.
+
+Grouping removes recognized hexadecimal, Vite hyphen-separated and Astro
+dot-separated build hashes from JavaScript file names. For example,
+`dividend-setting.zgMZs48Q.js` groups by `dividend-setting.js`; ordinary
+lowercase names such as `vendor.cafebabe.js` stay intact. Minified function
+names can still change between builds and split fingerprints. This change
+applies when the updated client generates new events; stored issues are
+not regrouped.
+
+For automatic production stacks in the dashboard and MCP, add
+[`publish:maps` to your build](../SOURCEMAPS.md). Local imports remain private
+to your browser. Neither option changes stored stacks or fingerprints.

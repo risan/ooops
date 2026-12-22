@@ -28,7 +28,7 @@ const title = computed(() =>
 );
 const snippet = computed(() =>
   [
-    'import { init } from "ooops-client";',
+    'import { init } from "./vendor/ooops/index.js";',
     "",
     "init({",
     '  endpoint: "' + location.origin + '/api/ingest",',
@@ -298,7 +298,13 @@ async function save(action) {
           </button>
         </form>
         <section v-else-if="view === 'setup'" class="project-setup space-y-4">
-          <p>Install ooops-client, then initialize it in your app.</p>
+          <p>
+            Copy the client into your app from the Ooops checkout. Then start it with the code
+            below, and change the import path to where you put it.
+          </p>
+          <code class="block rounded-lg bg-paper p-3 text-xs wrap-anywhere">
+            npm run export:app -- /path/to/app/src/vendor/ooops
+          </code>
           <pre class="p-4 bg-ink text-white text-xs rounded-lg whitespace-pre-wrap wrap-anywhere">{{
             snippet
           }}</pre>

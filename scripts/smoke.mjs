@@ -3,6 +3,7 @@
 // SNAG_URL defaults to http://localhost:8787. Only local mode reads
 // SNAG_PASSWORD or SNAG_PASSWORD_FILE. Build the client for local mode.
 import { readFileSync } from "node:fs";
+import { accessTeam, mcpAud } from "../instance.mjs";
 
 const target = new URL(process.env.SNAG_URL ?? "http://localhost:8787");
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
@@ -54,27 +55,14 @@ function check(condition, message) {
   console.log(`ok - ${message}`);
 }
 
-async function publicSmoke() {
-  for (const path of ["/", "/app.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child",
-    "/api/source-maps/", "/api/source-maps/child"]) {
-    const response = await request(path);
-    const location = response.headers.get("Location");
-    const challenge = location ? new URL(location, base) : null;
-    check(
-      response.status === 302 && challenge?.protocol === "https:" &&
-        challenge.hostname === "risan.cloudflareaccess.com" &&
-        challenge.pathname.startsWith("/cdn-cgi/access/login/"),
-      `${path} requires Cloudflare Access`,
-    );
-  }
-
+async function mcpSmoke() {
   const mcp = await request("/mcp", { headers: { Accept: "application/json, text/event-stream" } });
   const challenge = mcp.headers.get("WWW-Authenticate") ?? "";
   const metadata = "/.well-known/cloudflare-access-protected-resource/mcp";
   check(mcp.status === 401 && /^Bearer /i.test(challenge) && challenge.includes(`resource_metadata="${base}${metadata}"`),
     "MCP advertises its OAuth resource metadata");
   const resource = await (await request(metadata)).json();
-  const issuer = "https://risan.cloudflareaccess.com";
+  const issuer = `https://${accessTeam}`;
   check(resource.resource === `${base}/mcp` && resource.authorization_servers?.includes(issuer),
     "MCP discovery points to the expected Access team");
   const discovery = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
@@ -84,6 +72,27 @@ async function publicSmoke() {
   check(discovery.ok && server.issuer === issuer &&
     ["authorization_endpoint", "token_endpoint", "registration_endpoint"].every(key => new URL(server[key]).origin === issuer),
     "Access advertises OAuth login, token exchange and client registration");
+}
+
+async function publicSmoke() {
+  for (const path of ["/", "/assets/index.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child",
+    "/api/source-maps/", "/api/source-maps/child"]) {
+    const response = await request(path);
+    const location = response.headers.get("Location");
+    const challenge = location ? new URL(location, base) : null;
+    check(
+      response.status === 302 && challenge?.protocol === "https:" &&
+        challenge.hostname === accessTeam &&
+        challenge.pathname.startsWith("/cdn-cgi/access/login/"),
+      `${path} requires Cloudflare Access`,
+    );
+  }
+
+  if (mcpAud) {
+    await mcpSmoke();
+  } else {
+    console.log("skipped - MCP is off in instance.mjs");
+  }
 
   const health = await request("/api/health");
   const healthData = await health.json().catch(() => null);

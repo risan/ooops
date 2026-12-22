@@ -1,3 +1,5 @@
+import { hostname, mcpAud } from "../instance.mjs";
+
 export const readTools = {
   list_projects: "List project names and IDs.",
   list_issues: "Search, sort and filter issues by project, status, level or bot traffic.",
@@ -15,7 +17,13 @@ export const writeTools = {
   ignore_issue: "Mark an issue ignored.",
 };
 
-export const endpoint = "https://errors.risanb.com/mcp";
+// The Worker refuses MCP without its own Access application, and in the local
+// password mode, where the endpoint is another installation.
+export function mcpEnabled(mode) {
+  return mcpAud !== "" && mode === "access";
+}
+
+export const endpoint = `https://${hostname}/mcp`;
 
 export const clients = {
   Codex: `codex mcp add ooops --url ${endpoint}`,

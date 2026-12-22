@@ -4,8 +4,9 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { resolve, relative, sep } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { MAX_MAP_BYTES, assetPath, checkMapAsset, parseMap, publishableAsset } from "../dashboard/trace.js";
+import { hostname } from "../instance.mjs";
 
-export const origin = "https://errors.risanb.com";
+export const origin = `https://${hostname}`;
 export const USAGE = "Usage: npm run publish:maps -- <project-id> <exact-release> <build-dir> [url-prefix]";
 
 const ATTEMPTS = 3;

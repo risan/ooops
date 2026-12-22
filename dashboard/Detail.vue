@@ -1,11 +1,11 @@
 <script setup>
 import { computed, ref } from "vue";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Trash2 } from "@lucide/vue";
-import { api } from "./api";
+import { api, session } from "./api";
 import { useResource } from "./data";
 import { ago, when } from "./time";
 import CopyButton from "./CopyButton.vue";
-import { issuePrompt } from "./mcp.js";
+import { issuePrompt, mcpEnabled } from "./mcp.js";
 import Level from "./Level.vue";
 import Sample from "./Sample.vue";
 import ActivityChart from "./ActivityChart.vue";
@@ -59,7 +59,7 @@ async function change(status) {
       </template>
     </nav>
     <CopyButton
-      v-if="issue"
+      v-if="issue && mcpEnabled(session.mode)"
       :key="index"
       label="Copy for AI"
       :text="issuePrompt(issue.id, index, sample?.ts)"
