@@ -25,7 +25,7 @@ const status = computed(() => {
     <button @click="refresh">Try again</button>
   </div>
   <p v-else-if="!data" role="status">Loading usage…</p>
-  <div v-else class="space-y-6">
+  <div v-else class="space-y-5">
     <div class="grid sm:grid-cols-3 gap-4">
       <div
         v-for="[label, value] in [
@@ -34,13 +34,13 @@ const status = computed(() => {
           ['System writes', data.system_rows_written],
         ]"
         :key="label"
-        class="card p-5"
+        class="card p-4"
       >
         <p class="sub font-medium">{{ label }}</p>
-        <p class="text-2xl mt-2 font-semibold">{{ value.toLocaleString() }}</p>
+        <p class="text-2xl mt-1.5 font-semibold">{{ value.toLocaleString() }}</p>
       </div>
     </div>
-    <section class="card p-5 space-y-4">
+    <section class="card p-4 space-y-4">
       <div class="flex justify-between flex-wrap gap-2">
         <h2>Daily write budget</h2>
         <span
@@ -66,7 +66,7 @@ const status = computed(() => {
       </p>
     </section>
     <section class="card overflow-hidden">
-      <h2 class="p-5">Usage by project</h2>
+      <h2 class="p-4">Usage by project</h2>
       <div v-if="data.projects.length" class="overflow-x-auto">
         <table class="min-w-[580px]">
           <thead>

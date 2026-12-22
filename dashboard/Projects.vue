@@ -249,7 +249,7 @@ async function save(action) {
   >
     <div v-if="view">
       <header
-        class="flex items-center justify-between gap-4 bg-zinc-100/85 px-6 py-4 border-b border-line"
+        class="flex items-center justify-between gap-4 bg-zinc-100/85 px-5 py-3 border-b border-line"
       >
         <h2 id="dialog-title" class="text-lg">{{ title }}</h2>
         <button
@@ -262,8 +262,8 @@ async function save(action) {
           <X />
         </button>
       </header>
-      <div class="p-6">
-        <form v-if="view === 'create'" class="space-y-5" @submit.prevent="save('create')">
+      <div class="p-5">
+        <form v-if="view === 'create'" class="space-y-4" @submit.prevent="save('create')">
           <label>
             Project name
             <input
@@ -304,7 +304,7 @@ async function save(action) {
             {{ copied ? "Copied" : "Copy snippet" }}
           </button>
         </section>
-        <section v-else class="space-y-5">
+        <section v-else class="space-y-4">
           <p class="sub">Created {{ when(project.created_at) }}</p>
           <div>
             <p class="font-medium mb-2">Public ingest key</p>
@@ -338,7 +338,7 @@ async function save(action) {
               rows written
             </p>
           </div>
-          <form class="space-y-6 border-t border-line pt-5" @submit.prevent="save('limits')">
+          <form class="space-y-5 border-t border-line pt-4" @submit.prevent="save('limits')">
             <div class="project-limit-inputs grid sm:grid-cols-3 gap-3">
               <label v-for="(label, key) in fields" :key="key">
                 {{ label }}
@@ -381,6 +381,6 @@ label {
 }
 
 label input {
-  @apply mt-2;
+  @apply mt-1.5;
 }
 </style>

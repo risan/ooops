@@ -23,7 +23,7 @@ function height(count) {
 }
 </script>
 <template>
-  <section class="card p-5">
+  <section class="card p-4">
     <h2>Event activity</h2>
     <p class="sub mt-1">
       {{ total.toLocaleString() }} {{ total === 1 ? "event" : "events" }} in {{ days }} days · UTC
@@ -31,7 +31,7 @@ function height(count) {
     <svg
       viewBox="0 0 900 100"
       preserveAspectRatio="none"
-      class="analytics-chart mt-5 w-full"
+      class="analytics-chart mt-4 w-full"
       :class="days === 30 ? 'h-24' : 'h-32'"
       role="img"
       :aria-label="total + ' events in ' + days + ' days. Peak ' + peak + ' events per day.'"
@@ -64,7 +64,7 @@ function height(count) {
       <span>{{ date(today - days + 1) }}</span>
       <span>{{ date(today) }} · Today</span>
     </div>
-    <details class="mt-5 text-[13px] border-t border-line pt-4">
+    <details class="mt-4 text-[13px] border-t border-line pt-3">
       <summary class="font-medium">View daily counts</summary>
       <div class="grid grid-cols-2 gap-x-6 gap-y-2 mt-4 max-h-52 overflow-y-auto pr-2">
         <div v-for="{ day, count } in values" :key="day" class="flex justify-between text-muted">

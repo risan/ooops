@@ -47,7 +47,7 @@ async function copy() {
 }
 </script>
 <template>
-  <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted my-4">
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted my-3">
     <span class="inline-flex items-center gap-2" title="Captured">
       <Clock class="size-4" />
       {{ when(sample.ts) }}
@@ -62,7 +62,7 @@ async function copy() {
     </span>
   </div>
   <section class="bg-[#1d1d21] text-white overflow-hidden rounded-xl shadow-xs">
-    <div class="flex justify-between items-center flex-wrap gap-3 bg-white/5 py-3 px-5">
+    <div class="flex justify-between items-center flex-wrap gap-3 bg-white/5 py-2.5 px-4">
       <h2 class="flex items-center gap-2 text-sm">
         <CodeXml class="text-coral" />
         Stack trace
@@ -94,7 +94,7 @@ async function copy() {
       <div
         v-for="(line, index) in lines"
         :key="index"
-        class="detail-stack-line flex gap-4 py-1 px-4 hover:bg-white/5"
+        class="detail-stack-line flex gap-3 py-0.5 px-4 hover:bg-white/5"
         :class="{ 'text-red-200': index === 0, 'w-max min-w-full': !wrapped }"
       >
         <span class="text-right w-6 shrink-0 text-zinc-400 select-none" aria-hidden="true">
@@ -107,16 +107,16 @@ async function copy() {
         </code>
       </div>
     </div>
-    <p v-else class="p-5 text-zinc-300">No stack trace was included in this event.</p>
+    <p v-else class="p-4 text-zinc-300">No stack trace was included in this event.</p>
     <div ref="maps" class="text-[13px] wrap-anywhere" />
   </section>
-  <section class="card mt-6 overflow-hidden">
-    <h2 class="px-5 py-4">Event context</h2>
+  <section class="card mt-5 overflow-hidden">
+    <h2 class="px-4 py-3">Event context</h2>
     <dl v-if="context.length">
       <div
         v-for="[key, value] in context"
         :key="key"
-        class="border-t border-line grid sm:grid-cols-[8rem_minmax(0,1fr)] gap-2 px-5 py-4 text-[13px]"
+        class="border-t border-line grid sm:grid-cols-[8rem_minmax(0,1fr)] gap-2 px-4 py-3 text-[13px]"
       >
         <dt class="text-muted font-medium wrap-anywhere">{{ key }}</dt>
         <dd class="font-mono whitespace-pre-wrap">
@@ -124,7 +124,7 @@ async function copy() {
         </dd>
       </div>
     </dl>
-    <p v-else class="sub px-5 pb-5">No additional context was included.</p>
+    <p v-else class="sub px-4 pb-4">No additional context was included.</p>
   </section>
 </template>
 <style scoped>

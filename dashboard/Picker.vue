@@ -107,7 +107,7 @@ function blur(event) {
       v-if="searchable && model !== 'all'"
       type="button"
       aria-label="Clear project selection"
-      class="picker-clear absolute right-1 top-1 size-8 flex items-center justify-center text-muted hover:bg-paper rounded"
+      class="picker-clear absolute right-1 top-1/2 -translate-y-1/2 size-8 flex items-center justify-center text-muted hover:bg-paper rounded"
       @click="choose('all')"
     >
       <X />
@@ -153,7 +153,7 @@ function blur(event) {
           :key="value"
           role="option"
           :aria-selected="value === model"
-          class="flex cursor-pointer gap-2 items-center justify-between rounded-md p-2.5 wrap-anywhere"
+          class="flex cursor-pointer gap-2 items-center justify-between rounded-md px-2.5 py-2 max-sm:py-2.5 wrap-anywhere"
           :class="{ 'bg-zinc-100': index === active }"
           @pointermove="active = index"
           @click="choose(value)"

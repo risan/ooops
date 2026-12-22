@@ -39,7 +39,7 @@ const labels = {
         <button
           v-for="n in [7, 30]"
           :key="n"
-          class="rounded-md px-3 py-1.5 font-medium text-[13px] aria-pressed:bg-ink aria-pressed:text-white"
+          class="rounded-md px-3 py-1 max-sm:py-1.5 font-medium text-[13px] aria-pressed:bg-ink aria-pressed:text-white"
           :aria-pressed="days === n"
           @click="days = n"
         >
@@ -61,19 +61,19 @@ const labels = {
     <button @click="projectError ? retry() : refresh()">Try again</button>
   </div>
   <p v-else-if="!data" role="status">Loading analytics…</p>
-  <div v-else class="space-y-6">
+  <div v-else class="space-y-5">
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-4">
-      <section v-for="(label, key) in labels" :key="key" class="card p-5">
+      <section v-for="(label, key) in labels" :key="key" class="card p-4">
         <p class="sub font-medium">{{ label }}</p>
-        <p class="text-2xl mt-2 font-semibold">{{ data.totals[key].toLocaleString() }}</p>
+        <p class="text-2xl mt-1.5 font-semibold">{{ data.totals[key].toLocaleString() }}</p>
       </section>
     </div>
-    <p v-if="!total" class="card p-5">
+    <p v-if="!total" class="card p-4">
       No retained events in this period. Try another project or a longer range.
     </p>
-    <div class="grid lg:grid-cols-[2fr_1fr] gap-5 items-start">
+    <div class="grid lg:grid-cols-[2fr_1fr] gap-4 items-start">
       <ActivityChart :daily="data.daily" :today="data.today" :days="days" />
-      <section class="card p-5 space-y-5">
+      <section class="card p-4 space-y-4">
         <h2>Events by level</h2>
         <div v-for="(count, level) in data.levels" :key="level">
           <div class="flex items-center justify-between gap-2 mb-2">
@@ -95,7 +95,7 @@ const labels = {
       </section>
     </div>
     <section class="card">
-      <div class="flex justify-between p-5">
+      <div class="flex justify-between p-4">
         <h2>Top issues</h2>
         <a class="text-muted hover:text-ink" href="#/issues">All issues →</a>
       </div>
@@ -103,7 +103,7 @@ const labels = {
         v-for="issue in data.top_issues"
         :key="issue.id"
         :href="'#/issue/' + issue.id"
-        class="flex items-center gap-4 border-t border-line px-5 py-4 hover:bg-paper"
+        class="flex items-center gap-4 border-t border-line px-4 py-3 hover:bg-paper"
       >
         <div class="flex-1 min-w-0">
           <p class="truncate font-medium">{{ issue.message }}</p>
@@ -117,7 +117,7 @@ const labels = {
           <span class="sub block">events</span>
         </span>
       </a>
-      <p v-if="!data.top_issues.length" class="sub px-5 pb-5">
+      <p v-if="!data.top_issues.length" class="sub px-4 pb-4">
         Issues will appear here when events arrive.
       </p>
     </section>

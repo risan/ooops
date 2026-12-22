@@ -107,14 +107,14 @@ function search() {
     <div
       role="group"
       aria-label="Issue status"
-      class="flex justify-between sm:justify-start sm:gap-8 border-b border-line overflow-x-auto"
+      class="flex justify-between sm:justify-start sm:gap-7 border-b border-line overflow-x-auto"
     >
       <button
         v-for="[status, name] in tabs"
         :key="status"
         :data-status="status"
         :aria-pressed="status === filters.status"
-        class="shrink-0 flex max-sm:flex-col gap-2 items-center font-medium pb-3.5 pt-1 border-b-2 border-transparent text-muted aria-pressed:text-ink aria-pressed:border-accent hover:text-ink"
+        class="shrink-0 flex max-sm:flex-col gap-2 items-center font-medium pb-3 pt-1 border-b-2 border-transparent text-muted aria-pressed:text-ink aria-pressed:border-accent hover:text-ink"
         @click="filters.status = status"
       >
         {{ name }}
@@ -123,7 +123,7 @@ function search() {
         </span>
       </button>
     </div>
-    <div class="issues-toolbar flex flex-wrap gap-3 my-5 max-sm:[&_.picker-trigger]:px-2">
+    <div class="issues-toolbar flex flex-wrap gap-2.5 my-4 max-sm:[&_.picker-trigger]:px-2">
       <form
         class="btn w-full lg:max-w-md lg:flex-1 focus-within:ring-2 focus-within:ring-zinc-300"
         @submit.prevent="search"
@@ -192,7 +192,7 @@ function search() {
           </thead>
           <tbody>
             <tr v-for="issue in data.issues" :key="issue.id" class="relative hover:bg-paper/70">
-              <td class="py-5">
+              <td class="py-3.5">
                 <a
                   :href="'#/issue/' + issue.id"
                   class="issue-link block after:absolute after:inset-0"
@@ -204,12 +204,14 @@ function search() {
                     <Level :level="issue.level" />
                   </span>
                   <span
-                    class="block font-mono text-[13px] mt-1.5 text-zinc-700 sm:truncate max-sm:line-clamp-2"
+                    class="block font-mono text-[13px] mt-1 text-zinc-700 sm:truncate max-sm:line-clamp-2"
                   >
                     {{ issue.message }}
                   </span>
                 </a>
-                <div class="flex flex-wrap gap-x-4 gap-y-2 items-center text-xs text-muted mt-2.5">
+                <div
+                  class="flex flex-wrap gap-x-3.5 gap-y-1.5 items-center text-xs text-muted mt-1.5"
+                >
                   <span class="inline-flex max-w-full items-center gap-1.5">
                     <Folder class="size-3.5" />
                     <span class="truncate">{{ issue.project_name }}</span>
@@ -242,7 +244,7 @@ function search() {
           </tbody>
         </table>
       </div>
-      <div v-if="data" class="mt-5 flex justify-between items-center text-muted text-[13px]">
+      <div v-if="data" class="mt-4 flex justify-between items-center text-muted text-[13px]">
         <span role="status">
           {{ data.total ? filters.offset + 1 : 0 }}–{{
             Math.min(filters.offset + limit, data.total)

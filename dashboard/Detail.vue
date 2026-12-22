@@ -40,7 +40,7 @@ async function change(status) {
 }
 </script>
 <template>
-  <nav aria-label="Breadcrumb" class="flex items-center gap-3 text-[13px] text-muted mb-6">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-3 text-[13px] text-muted mb-4">
     <a href="#/issues" class="inline-flex items-center gap-2 hover:text-ink">
       <ArrowLeft />
       Issues
@@ -58,8 +58,8 @@ async function change(status) {
   </div>
   <p v-else-if="!issue" role="status">Loading issue…</p>
   <template v-else>
-    <header class="mb-7">
-      <div class="flex flex-wrap gap-4 justify-between items-center mb-3">
+    <header class="mb-5">
+      <div class="flex flex-wrap gap-3 justify-between items-center mb-2.5">
         <div class="flex gap-3 items-center flex-wrap">
           <h1>{{ issue.type || "Application error" }}</h1>
           <Level :level="issue.level" />
@@ -115,9 +115,9 @@ async function change(status) {
       <p v-if="message" role="alert" class="error mt-3">{{ message }}</p>
     </header>
     <div
-      class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_20rem] items-start"
+      class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_20rem] items-start"
     >
-      <section class="min-w-0 border-t border-line pt-5">
+      <section class="min-w-0 border-t border-line pt-4">
         <div class="flex items-center justify-between gap-2">
           <h2>Event sample</h2>
           <div v-if="data.samples.length > 1" class="flex items-center gap-2">
@@ -145,10 +145,10 @@ async function change(status) {
           Counts are recorded, but no event sample is stored for this issue.
         </p>
       </section>
-      <aside class="grid gap-5 sm:max-lg:grid-cols-2">
-        <section class="card p-5">
+      <aside class="grid gap-4 sm:max-lg:grid-cols-2">
+        <section class="card p-4">
           <h2>Issue overview</h2>
-          <dl class="mt-4 space-y-4 text-[13px]">
+          <dl class="mt-3 space-y-3 text-[13px]">
             <div class="flex justify-between">
               <dt class="text-muted">Total events</dt>
               <dd class="font-semibold">{{ issue.count.toLocaleString() }}</dd>
@@ -172,7 +172,7 @@ async function change(status) {
               <dd class="font-mono">{{ issue.last_release || "Unversioned" }}</dd>
             </div>
           </dl>
-          <details class="mt-5 border-t border-line pt-4 text-[13px]">
+          <details class="mt-4 border-t border-line pt-3 text-[13px]">
             <summary class="font-medium">Issue fingerprint</summary>
             <code class="mt-3 block text-muted wrap-anywhere">{{ issue.fingerprint }}</code>
           </details>

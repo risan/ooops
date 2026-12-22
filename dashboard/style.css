@@ -52,7 +52,7 @@
   }
   th,
   td {
-    @apply px-5 py-4;
+    @apply px-4 py-3;
   }
   tr {
     @apply border-b border-line;
@@ -78,13 +78,13 @@
     @apply rounded-xl border border-line bg-white shadow-xs;
   }
   .page-head {
-    @apply mb-6 flex items-center justify-between flex-wrap gap-4;
+    @apply mb-5 flex items-center justify-between flex-wrap gap-3;
   }
   .btn {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-white px-3.5 py-2 font-medium text-sm shadow-xs transition-colors enabled:hover:bg-zinc-50 enabled:hover:border-zinc-300;
+    @apply inline-flex min-h-9 max-sm:min-h-10 items-center justify-center gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-medium text-sm shadow-xs transition-colors enabled:hover:bg-zinc-50 enabled:hover:border-zinc-300;
   }
   .icon-btn {
-    @apply size-10 shrink-0 px-0;
+    @apply size-9 max-sm:size-10 shrink-0 px-0;
   }
   .primary {
     @apply bg-ink text-white border-ink enabled:hover:bg-zinc-700 enabled:hover:border-zinc-700;
@@ -93,7 +93,7 @@
     @apply text-accent enabled:hover:bg-red-50;
   }
   .field {
-    @apply block w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2.5 text-sm font-normal text-ink shadow-xs focus:outline-2 focus:outline-offset-1 focus:outline-zinc-400;
+    @apply block w-full min-w-0 rounded-lg border border-zinc-300 bg-white px-3 py-2 max-sm:py-2.5 text-sm font-normal text-ink shadow-xs focus:outline-2 focus:outline-offset-1 focus:outline-zinc-400;
   }
   .sub {
     @apply text-[13px] text-muted leading-relaxed;
@@ -105,7 +105,7 @@
     @apply rounded-md bg-zinc-200/70 px-2 py-0.5 text-xs font-medium tabular-nums tracking-normal;
   }
   .empty {
-    @apply px-5 py-14 text-center text-muted;
+    @apply px-4 py-12 text-center text-muted;
   }
   .empty a,
   .empty button {

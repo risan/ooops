@@ -142,7 +142,7 @@ boot();
 <style scoped>
 @reference "./style.css";
 .shell {
-  --rail: 224px;
+  --rail: 204px;
 }
 
 .sidebar {
@@ -176,7 +176,7 @@ boot();
 }
 
 main {
-  @apply px-4 py-6 sm:px-6 md:py-8 lg:px-10;
+  @apply px-4 py-5 sm:px-6 md:py-6 lg:px-8;
 }
 
 @media (min-width: 48rem) {
@@ -184,18 +184,18 @@ main {
     --rail: 72px;
   }
   .sidebar {
-    @apply fixed inset-y-0 left-0 z-20 flex-col items-stretch gap-9 py-6 px-3.5;
+    @apply fixed inset-y-0 left-0 z-20 flex-col items-stretch gap-7 py-5 px-3.5;
     width: var(--rail);
   }
   .brand {
     @apply h-10 pl-[5px];
   }
   #nav {
-    @apply flex-col gap-1.5 flex-1 overflow-y-auto;
+    @apply flex-col gap-1 flex-1 overflow-y-auto;
   }
   #nav a,
   #nav button {
-    @apply w-full;
+    @apply h-10 w-full;
   }
   .label {
     @apply block whitespace-nowrap;
@@ -204,7 +204,7 @@ main {
     opacity: 0;
   }
   #collapse {
-    @apply absolute top-[30px] -right-3.5 flex size-7 items-center justify-center rounded-full bg-white text-zinc-600 border border-line shadow-sm hover:text-black hover:bg-paper;
+    @apply absolute top-[26px] -right-3.5 flex size-7 items-center justify-center rounded-full bg-white text-zinc-600 border border-line shadow-sm hover:text-black hover:bg-paper;
   }
   main {
     margin-left: var(--rail);
