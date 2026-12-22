@@ -2,12 +2,13 @@ import { createExecutionContext, createScheduledController, waitOnExecutionConte
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
-import { compose, plain, runAlerts } from "../src/alerts";
+import { compose, plain } from "../src/alert-mail";
+import { runAlerts } from "../src/alerts";
 import { NOON, adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll, setNow } from "./helpers";
 
 const MINUTE = 60_000;
 const FP = "0123456789abcdef";
-type Mail = { from: string; to: string; subject: string; text: string };
+type Mail = { from: { name: string; email: string }; to: string; subject: string; text: string; html: string };
 
 let project: { id: number; key: string };
 let mails: Mail[];
@@ -150,7 +151,7 @@ describe("alert marks", () => {
     await run();
     await run(NOON + 31 * MINUTE);
 
-    expect(mails.map((mail) => mail.subject)).toEqual(["Ooops! 1 new issue"]);
+    expect(mails.map((mail) => mail.subject)).toEqual(["1 new issue in web"]);
   });
 
   it.each(["resolved", "ignored"])("are dropped when the issue is %s", async (status) => {
@@ -216,10 +217,10 @@ describe("the alert run", () => {
     setNow(NOON + 30 * MINUTE);
     await runAlerts(counted, NOON + 30 * MINUTE);
 
-    expect(mails[0]).toMatchObject({ from: "alerts@example.test", to: "owner@example.test", subject: "Ooops! 2 new issues" });
+    expect(mails[0]).toMatchObject({ from: { name: "Ooops!", email: "alerts@example.test" }, to: "owner@example.test", subject: "2 new issues in web" });
     expect(mails[0]!.text).toContain("release abc1234");
-    expect(mails[1]!.subject).toBe("Ooops! 1 new issue, 1 returned issue");
-    expect(mails[1]!.text).toContain("RETURNED  TypeError: x is undefined\n  web | error | 2 events");
+    expect(mails[1]!.subject).toBe("1 new issue, 1 came back in web");
+    expect(mails[1]!.text).toContain("CAME BACK  TypeError: x is undefined\n  web | error | 2 events | Came back ");
     expect(mails[1]!.text).toContain(`https://errors.risanb.com/#/issue/${(await row()).id}`);
     expect(mails[1]!.text).toContain("likely bot");
     expect(await marked()).toBe(0);
@@ -247,8 +248,12 @@ describe("the alert run", () => {
   it("lists 20 of up to 200 issues and keeps the rest for the next mail", async () => {
     await seed(230);
     await run();
-    expect(mails[0]!.subject).toBe("Ooops! 200 new issues");
+    expect(mails[0]!.subject).toBe("200 new issues in web");
     expect(mails[0]!.text.match(/#\/issue\//g)).toHaveLength(20);
+    expect(mails[0]!.html.match(/#\/issue\//g)).toHaveLength(20);
+    expect(mails[0]!.html).toContain("And 180 more issues");
+    expect(mails[0]!.html).toContain('href="https://errors.risanb.com/#/issues/all"');
+    expect(mails[0]!.text).toContain("And 180 more: https://errors.risanb.com/#/issues/all");
     expect(mails[0]!.text).toContain("And 180 more: https://errors.risanb.com/#/issues");
     expect(await marked()).toBe(30);
     await run(NOON + 30 * MINUTE);
@@ -316,7 +321,7 @@ describe("the alert run", () => {
 
     send = async () => {};
     await run(NOON + 30 * MINUTE);
-    expect(mails[1]!.subject).toBe("Ooops! 1 returned issue");
+    expect(mails[1]!.subject).toBe("1 issue came back in web");
   });
 
   it("sends one mail when two runs overlap", async () => {
@@ -338,7 +343,7 @@ describe("the alert run", () => {
     await seed(50);
     await run(NOON, { DAILY_WRITE_BUDGET: "30" });
 
-    expect(mails[0]!.subject).toBe("Ooops! 14 new issues");
+    expect(mails[0]!.subject).toBe("14 new issues in web");
     expect(mails[0]!.text).toContain("m50\n");
     expect(await marked()).toBe(36);
     expect(await systemRows()).toBeLessThanOrEqual(30);
@@ -425,16 +430,85 @@ describe("mail text", () => {
       "\u202Egnp.exe\u200B \u2066x\u2069\u0000",
     ];
     const issue = {
-      id: 7, alert: "x", project_name: "web", level: "error", count: 1, regressed_at: null, traffic: 2,
+      id: 7, alert: "x", project_name: "web", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2,
     };
     const { subject, text } = compose(hostile.map((message) => ({ ...issue, type: message, message, last_release: message })));
     const captured = text.replaceAll("https://errors.risanb.com/#/issue/7", "").replaceAll("]: ", "] ");
 
-    expect(subject).toBe("Ooops! 5 new issues");
+    expect(subject).toBe("5 new issues in web");
     expect(text.split("\n")).toHaveLength(5 * 4);
     expect(captured).not.toMatch(/[^\s[][@.。．｡][^\s\]]/u);
     expect(captured).not.toMatch(/(?:https?|tel|Bcc):\S/);
     expect(text).not.toMatch(/[^\P{C}\n]|[\u2028\u2029]/u);
+  });
+
+  it("shows captured text in the HTML part as text only", () => {
+    const hostile = '</div><img src=x onerror="y"><a href=\'https://evil.test\'>pay</a> &lt; \uFF1Cscript\uFF1E a@evil.test';
+    const issue = {
+      id: 7, alert: "x", project_name: "<b>web</b>", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2,
+    };
+    const { html } = compose([{ ...issue, type: hostile, message: hostile, last_release: hostile }]);
+
+    expect(html).not.toMatch(/<(?:img|script|b)\b/);
+    expect([...html.matchAll(/<a href="([^"]*)"/g)].map(([, url]) => url)).toEqual(["https://errors.risanb.com/#/issue/7"]);
+    expect(html).toContain("&lt;b&gt;web&lt;/b&gt;");
+    expect(html.replaceAll("\u200B", "").split("&lt;img src=x onerror=&quot;y&quot;&gt;")).toHaveLength(1 + 5);
+    // An invisible space keeps mail clients from linking these.
+    expect(html.replace("https://errors.risanb.com/#/issue/7", "")).not.toMatch(/https:\/\/|evil\.test|a@evil/);
+  });
+
+  const cards = (html: string) => html.replaceAll("\u200B", "").split("border-left:4px").slice(1);
+
+  it("breaks up phone numbers in the HTML part", () => {
+    const numbers = ["+1 (415) 555-0123", "tel:+628123456789", "0812.3456.789", "4155550123"];
+    const issue = {
+      id: 7, alert: "x", project_name: "web", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2,
+    };
+    const { html } = compose(numbers.map((number) => ({ ...issue, type: number, message: number, last_release: number })));
+
+    cards(html).forEach((card, index) => expect(card.split(numbers[index]!)).toHaveLength(1 + 3));
+    expect(html.replace(/<[^>]*>/g, "|")).not.toMatch(/\d(?:[ ()+./-]*\d){6,}/);
+  });
+
+  it("names an issue without a message or with an odd project name", () => {
+    const issue = {
+      id: 7, alert: "x", project_name: "web\r\napp", level: "error", type: null, message: " ", count: 1, first_seen: NOON,
+      last_release: "\u200B ", regressed_at: null, traffic: 2,
+    };
+    const { subject, text, html } = compose([issue]);
+
+    expect(subject).toBe("1 new issue in web app");
+    expect(text).toContain("NEW  (no message)\n  web app | error | 1 event | First seen ");
+    expect(text).not.toContain("release");
+    expect(cards(html)[0]).toContain(">(no message)<");
+    expect(cards(html)[0]).toContain(">Unknown<");
+  });
+
+  it("names the projects, the state and the time of each issue", () => {
+    const issue = {
+      id: 7, alert: "x", project_name: "web", level: "warning", type: null, message: "slow", count: 1482, first_seen: Date.UTC(2026, 11, 22, 16, 52),
+      last_release: null, regressed_at: null, traffic: 1,
+    };
+    const returned = {
+      ...issue, id: 8, project_name: "api", level: "error", type: "TypeError", message: "x is <undefined>", count: 3, last_release: "4f2a91c",
+      regressed_at: Date.UTC(2026, 11, 22, 17, 5), traffic: 2,
+    };
+    const { subject, text, html } = compose([issue, returned]);
+    const [first, second] = cards(html);
+
+    expect(subject).toBe("1 new issue, 1 came back in 2 projects");
+    expect(text).toContain("NEW  slow\n  web | warning | 1,482 events | First seen 22 Dec, 23:52 GMT+7 | likely bot");
+    expect(text).toContain("CAME BACK  TypeError: x is <undefined>\n  api | error | 3 events | Came back 23 Dec, 00:05 GMT+7 | release 4f2a91c");
+
+    for (const part of [">New<", ">Warning<", ">Likely a bot<", ">web<", ">slow<", ">1,482<", ">22 Dec, 23:52 GMT+7<", "/#/issue/7\""]) {
+      expect(first).toContain(part);
+    }
+
+    for (const part of [">Came back<", ">api<", ">TypeError<", ">x is &lt;undefined&gt;<", ">3<", ">23 Dec, 00:05 GMT+7<", ">4f2a91c<", "/#/issue/8\""]) {
+      expect(second).toContain(part);
+    }
+
+    expect(second).not.toMatch(/>(?:New|Warning|Likely a bot)</);
   });
 
   it("keeps ordinary messages readable and cuts long ones", () => {

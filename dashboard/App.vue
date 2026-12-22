@@ -26,6 +26,13 @@ const pages = {
   mcp: ["MCP", Cable, Mcp],
 };
 const collapsed = ref(localStorage.getItem("ooops.collapsed") === "true");
+// The link in an alert email, whose issues can be in any project.
+const allIssues = "#/issues/all";
+if (location.hash === allIssues) {
+  localStorage.setItem("snag.project", "all");
+  history.replaceState(null, "", "#/issues");
+}
+
 const hash = ref(location.hash);
 const issueId = computed(() => /^#\/issue\/(\d+)$/.exec(hash.value)?.[1]);
 const active = computed(
@@ -33,6 +40,11 @@ const active = computed(
 );
 const login = computed(() => hash.value === "#/login");
 window.addEventListener("hashchange", () => {
+  if (location.hash === allIssues) {
+    location.reload();
+    return;
+  }
+
   hash.value = location.hash;
   window.scrollTo(0, 0);
 });

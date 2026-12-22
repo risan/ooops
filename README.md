@@ -397,8 +397,10 @@ turn alerts on cover all of them. To start clean, run
 
 A failed send is tried again after 30 minutes. When the daily write budget is
 used up, waiting alerts go out after 00:00 UTC. Captured text can come from
-anyone with the public key, so the email is plain text and dots and colons
-inside words are put in brackets, to keep mail clients from making links.
+anyone with the public key, so it is escaped, and dots and colons inside words
+are broken up to keep mail clients from making links: with an invisible space
+in the HTML part and with brackets in the text part. The email loads no images.
+Its layout and time zone are in `worker/src/alert-mail.ts`.
 
 ### Resolved issues and old tabs
 
