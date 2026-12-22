@@ -7,7 +7,7 @@ const NOON = Date.UTC(2026, 11, 20, 12, 0, 0);
 const ENDPOINT = "https://snag.test/api/ingest";
 const KEY = "0123456789abcdef0123456789abcdef";
 
-type Sent = { url: string; init: RequestInit; body: { release?: string; environment?: string; sdk: string; items: SentItem[] }; bytes: number };
+type Sent = { url: string; init: RequestInit; body: { age: number; release?: string; environment?: string; sdk: string; items: SentItem[] }; bytes: number };
 type SentItem = { fp: string; level: string; type: string; message: string; count: number; first_ts: number; last_ts: number; sample?: Record<string, unknown> };
 
 let sent: Sent[];
@@ -89,6 +89,48 @@ describe("batching", () => {
     expect(sent[0]!.init.keepalive).toBeUndefined();
     expect(sent[0]!.body).toMatchObject({ release: "1.2.3", environment: "test", sdk: expect.stringMatching(/^ooops-js\//) });
     expect(sent[0]!.body.items[0]).toMatchObject({ level: "warning", message: "hello", count: 1 });
+  });
+
+  it("sends the client's age, measured again for a retry", async () => {
+    vi.stubGlobal("performance", undefined);
+    const c = client();
+    vi.setSystemTime(NOON + 1000);
+    c.captureMessage("hello");
+    respond = () => new Response(null, { status: 503 });
+    await c.flush();
+    respond = () => new Response("{}", { status: 202 });
+    vi.setSystemTime(NOON + 61_000);
+    await c.flush();
+
+    expect(sent.map(({ body }) => body.age)).toEqual([1000, 61_000]);
+  });
+
+  it("counts the age from the page load, whenever the client starts and whatever the clock does", async () => {
+    let running = 900_000.4;
+    vi.stubGlobal("performance", { timeOrigin: NOON - 900_000, now: () => running });
+    const c = client();
+    c.captureMessage("started late");
+    await c.flush();
+    vi.setSystemTime(NOON - 3_600_000);
+    running += 1000;
+    c.captureMessage("clock set back");
+    await c.flush();
+    // The device slept for an hour, and performance.now() stopped.
+    vi.setSystemTime(NOON + 3_600_000);
+    c.captureMessage("after sleep");
+    await c.flush();
+
+    expect(sent.map(({ body }) => body.age)).toEqual([900_000, 901_000, 4_500_000]);
+  });
+
+  it("measures its own lifetime where performance has no start time", async () => {
+    vi.stubGlobal("performance", { timeOrigin: 0, now: () => Date.now() });
+    const c = client();
+    vi.setSystemTime(NOON + 1000);
+    c.captureMessage("in a Worker");
+    await c.flush();
+
+    expect(sent[0]!.body.age).toBe(1000);
   });
 
   it("keeps the sample of the first occurrence", async () => {
@@ -514,6 +556,7 @@ describe("browser", () => {
       c.captureException(error);
     }
 
+    vi.setSystemTime(performance.timeOrigin + 3_600_000);
     hide(win);
 
     expect(win.navigator.sendBeacon).toHaveBeenCalledTimes(1);
@@ -522,6 +565,7 @@ describe("browser", () => {
     expect(blob.type).toBe("text/plain");
     expect(blob.size).toBeLessThanOrEqual(60_000);
     const body = JSON.parse(await blob.text());
+    expect(body.age).toBe(3_600_000);
     expect(body.items).toHaveLength(30);
     expect(body.items.some((item: SentItem) => item.sample === undefined)).toBe(true);
 

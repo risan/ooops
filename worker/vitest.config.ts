@@ -18,6 +18,7 @@ export default defineConfig({
             ACCESS_TEAM_DOMAIN: "",
             ACCESS_AUD: "",
             ACCESS_MCP_AUD: "",
+            ALERT_EMAIL: "",
           },
         },
       };

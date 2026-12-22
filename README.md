@@ -53,9 +53,10 @@ Rows written by one ingest request with `n` distinct fingerprints:
 | Known issue, no new sample | 2 (issue upsert, daily count) |
 | Known issue, hourly sample | 3 |
 | New issue | 4 (issue row + its unique index entry, sample, daily count) |
+| Issue waiting for an alert email | +1 (its alert index entry), and 2 when the email is sent |
 | Per request | +1 (the usage counter), +1 more when it creates issues (the project's issue count) |
 
-So about **2 to 4 rows per item**, plus one per request. An "item" is one
+So about **2 to 5 rows per item**, plus one per request. An "item" is one
 fingerprint in one batch: an error that fires 10,000 times in one open tab is
 still one item per 30-second flush, at most 2,880 items a day for that tab.
 
@@ -72,7 +73,7 @@ What protects the account:
 | `daily_item_cap` per project | 5,000 items/day | A batch that would cross it is rejected whole with `429`. Items dropped by the two caps below count toward it, so a flood of new fingerprints stays bounded. |
 | `daily_new_issue_cap` per project | 200 new issues/day | Items that would create more issues are dropped and counted in `dropped`. |
 | `max_issues` per project | 2,000 issues | Same as above. |
-| Counts-only mode | 80% of the budget | Only issue counts are updated: no samples, no daily rows (1 to 2 rows per item). |
+| Counts-only mode | 80% of the budget | Only issue counts are updated: no samples, no daily rows (1 to 3 rows per item). |
 | `DAILY_WRITE_BUDGET` | 50,000 rows/day | Ingest answers `429` until 00:00 UTC. |
 | `STORAGE_SOFT_BYTES` | 400,000,000 | Counts-only, and no new issues. |
 | D1 "daily limit exceeded" errors | | `429` until 00:00 UTC. |
@@ -93,7 +94,8 @@ per request (the estimate errs high and is checked against D1's own
 `rows_written` in the tests); admin actions and the cleanup cron add their
 exact counts.
 
-The cleanup cron runs **hourly** (one trigger, `0 * * * *`). Each run
+The one cron trigger runs every 5 minutes (`*/5 * * * *`) for
+[alerts](#email-alerts). Cleanup runs **hourly**, at minute 0. Each run
 writes at most `CLEANUP_MAX_ROWS` (5,000) rows, and never past 90% of the
 day's budget: it keeps 10% in reserve for ingest and does nothing once only
 the reserve is left. Its writes count toward the budget.
@@ -138,7 +140,8 @@ daily rows), plus about N more for each extra chunk of 200 issues it
 deletes: about 80,000 to 200,000 reads an hour at 20,000 issues. A backlog
 that lasts all day at that size could use a large share of the read limit,
 so keep `CLEANUP_MAX_ROWS` near the default: backlogs then clear within
-hours. Hourly runs with no backlog read 1 row each, 23 rows a day.
+hours. Hourly runs with no backlog read 1 row each, 23 rows a day. An alert
+run with nothing to send makes one index lookup.
 
 **Requests.** Each client sends at most one request every 30 seconds while
 it has something to send, so a tab that errors all day costs 2,880 requests.
@@ -227,8 +230,17 @@ For a fresh installation, create the D1 database with
 `worker/cloudflare.config.ts`, and apply all numbered migrations in order using
 `cf d1 migrations apply <database id> --profile risan` before deployment.
 
-For an existing installation, apply `0002_diagnostics.sql` before deploying
-the new Worker. It adds private mapping storage, issue traffic classification,
+For an existing installation, apply new migrations before deploying the
+Worker that needs them.
+
+`0003_alerts.sql` adds the columns for [alerts](#email-alerts) and
+[resolved issues](#resolved-issues-and-old-tabs). Before a rollback to a Worker
+without alerts, set the cron back to `0 * * * *`: that Worker runs the full
+cleanup on every run in the 03:00 hour. Before the new Worker returns, clear
+both columns, which the old one does not maintain:
+`UPDATE issues SET alert = NULL, resolved_at = NULL WHERE alert IS NOT NULL OR resolved_at IS NOT NULL`.
+
+`0002_diagnostics.sql` adds private mapping storage, issue traffic classification,
 first release, latest regression time and a fix reference. It infers prior bot
 activity from retained samples. Events from older Workers count as unknown
 traffic. For existing issues, first release means the earliest versioned
@@ -347,6 +359,47 @@ Issues and Analytics share the project selection. Search by project name,
 choose **All projects**, or clear the current selection with ×. Status counts
 reflect the project, traffic, level and submitted text search across all pages.
 Select a project row under Projects to manage its limits and ingest key.
+
+## Email alerts
+
+Ooops! emails you about new issues and about resolved issues that come back,
+except `info` ones. The Worker checks every 5 minutes and sends at most one
+email per 30 minutes, so the first alert takes up to 5 minutes and the next up
+to 30. An email covers up to 200 issues and lists the 20 seen last; more than
+200 continue in the next one. Issues you resolve, ignore or delete first are
+left out. Bot traffic is included and marked. An email writes 2 rows, plus up
+to 2 per issue.
+
+Cloudflare sends mail to verified addresses in the account for free. To turn
+alerts on:
+
+1. Verify the address as a destination address in Email Routing.
+2. Onboard the domain of `ALERT_FROM` (`worker/cloudflare.config.ts`) as a
+   sending domain in Email Sending.
+3. Save the address as the Worker secret `ALERT_EMAIL`. Remove the secret to
+   turn alerts off.
+
+Without the secret, issues still wait for an alert. The first emails after you
+turn alerts on cover all of them. To start clean, run
+`UPDATE issues SET alert = NULL WHERE alert IS NOT NULL` first.
+
+A failed send is tried again after 30 minutes. When the daily write budget is
+used up, waiting alerts go out after 00:00 UTC. Captured text can come from
+anyone with the public key, so the email is plain text and dots and colons
+inside words are put in brackets, to keep mail clients from making links.
+
+### Resolved issues and old tabs
+
+A tab that was open before you resolved an issue still runs the old code. Its
+events add to the count, but do not reopen the issue or send an alert. An event
+from a page opened after the resolve reopens it. The client sends how long it
+has been running, so this needs no release, and a wrong device clock does not
+matter. Only a clock that jumps forward while a page is open can make that page
+look old; the next page that hits the error reopens the issue. Server processes work the same way, by their start time.
+
+**Resolve an issue after its fix is live.** A page opened between the resolve
+and the deploy gets the old code and reopens the issue. Clients built before
+this feature send no age, so their events always reopen.
 
 ## Analytics
 
@@ -499,12 +552,15 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
 { "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.1.0",
+  "age": 30000,
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12,
               "first_ts": 1766224800000, "last_ts": 1766224830000,
               "sample": { "stack": "...", "url": "...", "user_agent": "...", "tags": {}, "extra": {} } }] }
 -> 202 {"accepted": n}   (plus "dropped" when new-issue caps dropped items)
 ```
+
+`age` is optional: milliseconds since the page or process started.
 
 `401` unknown key, `413` body over 64 KB, `400` bad JSON or fields (more than
 50 items, `fp` not 8 to 64 hex characters, bad `level`, `count` not an

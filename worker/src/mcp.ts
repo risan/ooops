@@ -2,9 +2,7 @@ import { serve } from "../../mcp/server.mjs";
 import { MAP_BUDGET } from "../../mcp/samples.mjs";
 import { getIssue, listIssues, updateIssue } from "./admin";
 import { verifyAccess } from "./auth";
-import { json, readLimitedBody } from "./http";
-
-const ORIGIN = "https://errors.risanb.com";
+import { ORIGIN, json, readLimitedBody } from "./http";
 
 async function dispatch(request: Request, env: Env): Promise<Response> {
   const origin = request.headers.get("Origin");

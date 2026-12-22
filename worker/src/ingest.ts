@@ -5,6 +5,7 @@ import {
   dailyWriteBudget,
   dayOf,
   estimateWrites,
+  forgetProject,
   intVar,
   isDailyLimitError,
   memory,
@@ -51,6 +52,8 @@ type Item = {
 type Batch = {
   release: string | null;
   environment: string | null;
+  // When the page was loaded or the process started, by the server's clock.
+  startedAt: number | null;
   items: Item[];
 };
 
@@ -59,6 +62,9 @@ type ExistingIssue = {
   status: string;
   sample_seq: number;
   last_sample_at: number;
+  level: string;
+  resolved_at: number | null;
+  marked: number;
 };
 
 function reply(body: unknown, status: number): Response {
@@ -234,7 +240,7 @@ function parseBatch(text: string, now: number): Batch | string {
     return "body must be an object";
   }
 
-  const { items, release, environment } = body as Record<string, unknown>;
+  const { items, release, environment, age } = body as Record<string, unknown>;
 
   if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) {
     return `items must be an array of 1 to ${MAX_ITEMS}`;
@@ -268,6 +274,7 @@ function parseBatch(text: string, now: number): Batch | string {
   return {
     release: typeof release === "string" && release.length <= MAX_LABEL ? optionalLabel(release) : null,
     environment: optionalLabel(environment),
+    startedAt: typeof age === "number" && Number.isFinite(age) && age >= 0 ? now - age : null,
     items: [...merged.values()],
   };
 }
@@ -303,16 +310,23 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
   return project;
 }
 
-const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9)
+// A resolved issue returns, unless the event comes from a client that started
+// before the issue was resolved: a tab still running the old code.
+const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
+const NEW_MARK = "hex(randomblob(16))";
+
+const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   count = count + excluded.count,
   last_seen = MAX(last_seen, excluded.last_seen),
   last_release = COALESCE(excluded.last_release, last_release),
   bot_count = bot_count + excluded.bot_count,
   first_release = COALESCE(first_release, last_release, excluded.first_release),
-  regressed_at = CASE WHEN status = 'resolved' THEN ?11 ELSE regressed_at END,
-  status = CASE WHEN status = 'resolved' THEN 'open' ELSE status END,
+  regressed_at = CASE WHEN ${RETURNS} THEN ?11 ELSE regressed_at END,
+  alert = CASE WHEN ${RETURNS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
+  resolved_at = CASE WHEN ${RETURNS} THEN NULL ELSE resolved_at END,
+  status = CASE WHEN ${RETURNS} THEN 'open' ELSE status END,
   sample_seq = sample_seq + ?10,
   last_sample_at = CASE WHEN ?10 = 1 THEN ?11 ELSE last_sample_at END`;
 
@@ -354,13 +368,21 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       )
       .bind(project.id, today),
     db
-      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
+      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, level, resolved_at, alert IS NOT NULL AS marked FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
       .bind(project.id, ...fingerprints),
     // Not from the 60 s project cache: the count moves with every new issue.
     db.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id),
   ]);
   const usage = usageResult!.results[0] as Usage;
-  const issueCount = (projectResult!.results[0] as { issue_count: number } | undefined)?.issue_count ?? 0;
+  const issueCount = (projectResult!.results[0] as { issue_count: number } | undefined)?.issue_count;
+
+  // Deleted while this isolate still had its key cached.
+  if (issueCount === undefined) {
+    forgetProject(project.id);
+
+    return reply({ error: "unknown key" }, 401);
+  }
+
   const existing = new Map((existingResult!.results as ExistingIssue[]).map((row) => [row.fingerprint, row]));
 
   if (usage.total >= budget) {
@@ -381,7 +403,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     ? 0
     : Math.max(0, Math.min(project.max_issues - issueCount, project.daily_new_issue_cap - usage.project_new_issues));
 
-  const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 };
+  const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0, alerts: 0 };
   const statements: D1PreparedStatement[] = [];
   let accepted = 0;
   let dropped = 0;
@@ -394,7 +416,8 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       continue;
     }
 
-    const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, now);
+    const returns = issue !== undefined && isReturn(issue, batch.startedAt);
+    const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, returns, now);
 
     statements.push(
       db
@@ -412,6 +435,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
           takeSample ? 1 : 0,
           now,
           item.botCount,
+          batch.startedAt,
         ),
     );
 
@@ -419,6 +443,10 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       plan.existingIssues += 1;
     } else {
       plan.newIssues += 1;
+    }
+
+    if (issue?.marked || ((!issue || returns) && (issue ?? item).level !== "info")) {
+      plan.alerts += 1;
     }
 
     if (takeSample) {
@@ -471,7 +499,13 @@ function noteStorageSize(env: Env, results: D1Result[], now: number): void {
   }
 }
 
-function shouldSample(issue: ExistingIssue | undefined, now: number): boolean {
+// The same rule as RETURNS, on the row as it was read. The upsert decides;
+// this only chooses the sample and the write estimate.
+function isReturn(issue: ExistingIssue, startedAt: number | null): boolean {
+  return issue.status === "resolved" && (issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at);
+}
+
+function shouldSample(issue: ExistingIssue | undefined, returns: boolean, now: number): boolean {
   if (!issue) {
     return true;
   }
@@ -480,7 +514,7 @@ function shouldSample(issue: ExistingIssue | undefined, now: number): boolean {
     return false;
   }
 
-  if (issue.status === "resolved") {
+  if (returns) {
     return true;
   }
 

@@ -1,3 +1,4 @@
+import { runAlerts } from "./alerts";
 import { handleMcp } from "./mcp";
 import { handleAdmin } from "./admin";
 import { authMode, handleLogin, handleLogout } from "./auth";
@@ -54,6 +55,21 @@ export default {
   },
 
   async scheduled(controller, env, ctx): Promise<void> {
+    try {
+      const alerts = await runAlerts(env, controller.scheduledTime);
+
+      if (alerts.sent > 0) {
+        console.log("alerts", JSON.stringify(alerts));
+      }
+    } catch (error) {
+      console.error("alerts failed", error);
+    }
+
+    // The cron runs every 5 minutes for alerts; cleanup stays hourly.
+    if (new Date(controller.scheduledTime).getUTCMinutes() !== 0) {
+      return;
+    }
+
     const result = await runCleanup(env, controller.scheduledTime);
     console.log("cleanup", JSON.stringify(result));
   },

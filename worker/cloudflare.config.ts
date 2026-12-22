@@ -16,7 +16,7 @@ export default defineConfig({
 		},
 		triggers: [
 			triggers.scheduled({
-				schedule: "0 * * * *",
+				schedule: "*/5 * * * *",
 			}),
 		],
 		env: {
@@ -29,6 +29,9 @@ export default defineConfig({
 			ACCESS_TEAM_DOMAIN: bindings.text("risan.cloudflareaccess.com"),
 			ACCESS_MCP_AUD: bindings.text("a33b1a6f6f86c927060af11bfd65332e2ad55735f693dee7b0ae9aa52efa25b5"),
 			ACCESS_AUD: bindings.text("562c3c0ca44d1e06cbe695c3a456665b0c76fdee8ffe61b749c079cb402a1f7f"),
+			// The recipient is the ALERT_EMAIL secret. Without it no mail is sent.
+			ALERT_FROM: bindings.text("alerts@errors.risanb.com"),
+			EMAIL: bindings.sendEmail({ allowedSenderAddresses: ["alerts@errors.risanb.com"] }),
 			DB: bindings.d1({
 				name: "snag",
 				id: "83d41b0a-81df-4dc3-9a48-f4e0ab11f88f",

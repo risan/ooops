@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { deleteIssues } from "../src/cleanup";
 import worker from "../src/index";
-import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, login, resetAll, tableCounts } from "./helpers";
+import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, item, login, resetAll, tableCounts } from "./helpers";
 
 const TODAY = Math.floor(NOON / DAY_MS);
 
@@ -278,7 +278,7 @@ describe("cleanup cron", () => {
     await addIssue(web.id, "c".repeat(16), NOON);
     await addIssue(api.id, "d".repeat(16), NOON - 100 * DAY_MS);
 
-    const result = await deleteIssues(env.DB, "i.last_seen < ?", [NOON - 90 * DAY_MS], 100);
+    const result = await deleteIssues(env.DB, "i.last_seen < ?1", NOON - 90 * DAY_MS, 100);
 
     expect(result.finished).toBe(true);
     expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", web.id)).toBe(1);
@@ -289,14 +289,88 @@ describe("cleanup cron", () => {
     const web = await createProject("web");
     await addIssue(web.id, "a".repeat(16), NOON - 100 * DAY_MS, [], 3);
     await addIssue(web.id, "b".repeat(16), NOON - 100 * DAY_MS, [], 3);
+    await env.DB.prepare("UPDATE issues SET alert = hex(randomblob(16))").run();
     const counted = countingEnv();
+    const tooSmall = await deleteIssues(counted.DB, "i.last_seen < ?1", NOON - 90 * DAY_MS, 6);
+    expect(tooSmall).toEqual({ written: 0, finished: false, outOfRoom: true });
 
-    const result = await deleteIssues(counted.DB, "i.last_seen < ?", [NOON - 90 * DAY_MS], 6);
+    const result = await deleteIssues(counted.DB, "i.last_seen < ?1", NOON - 90 * DAY_MS, 7);
 
     expect(result).toMatchObject({ finished: false, outOfRoom: true });
-    expect(counted.rowsWritten()).toBeLessThanOrEqual(6);
+    expect(counted.rowsWritten()).toBeLessThanOrEqual(7);
     expect(await count("SELECT COUNT(*) AS n FROM issues")).toBe(1);
     expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", web.id)).toBe(1);
+  });
+
+  it.each(["daily rows", "issues"])("keeps an old issue that comes back just before the %s are deleted", async (moment) => {
+    const web = await createProject("web");
+    await addIssue(web.id, "a".repeat(16), NOON - 100 * DAY_MS, [], 1);
+    await addIssue(web.id, "b".repeat(16), NOON - 100 * DAY_MS, [], 1);
+    let events = 0;
+
+    async function comeBack() {
+      events += 1;
+      await ingest(web.key, [item({ fp: "a".repeat(16) })]);
+    }
+
+    const db = {
+      prepare(sql: string) {
+        const statement = env.DB.prepare(sql);
+
+        if (moment === "issues" || !sql.startsWith("DELETE FROM issue_daily")) {
+          return statement;
+        }
+
+        return {
+          bind: (...values: unknown[]) => ({
+            async run() {
+              await comeBack();
+
+              return statement.bind(...values).run();
+            },
+          }),
+        };
+      },
+      async batch(statements: D1PreparedStatement[]) {
+        if (moment === "issues") {
+          await comeBack();
+        }
+
+        return env.DB.batch(statements);
+      },
+    } as unknown as D1Database;
+
+    expect(await deleteIssues(db, "i.last_seen < ?1", NOON - 90 * DAY_MS, 100)).toMatchObject({ finished: true });
+    expect(events).toBe(1);
+
+    const { results } = await env.DB.prepare("SELECT fingerprint, count FROM issues").all();
+    expect(results).toEqual([{ fingerprint: "a".repeat(16), count: 2 }]);
+    expect(await count("SELECT COUNT(*) AS n FROM samples")).toBe(1);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(1);
+    expect(await count("SELECT issue_count AS n FROM projects WHERE id = ?", web.id)).toBe(1);
+  });
+
+  it("leaves an issue that got a daily row meanwhile for the next round, within the room", async () => {
+    const web = await createProject("web");
+    const id = await addIssue(web.id, "a".repeat(16), NOON - 100 * DAY_MS);
+    let batches = 0;
+    const db = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      async batch(statements: D1PreparedStatement[]) {
+        batches += 1;
+
+        if (batches === 1) {
+          await env.DB.prepare("INSERT INTO issue_daily (issue_id, day, count) VALUES (?, ?, 1)").bind(id, TODAY).run();
+        }
+
+        return env.DB.batch(statements);
+      },
+    } as unknown as D1Database;
+
+    expect(await deleteIssues(db, "i.last_seen < ?1", NOON - 90 * DAY_MS, 100)).toMatchObject({ finished: true });
+    expect(batches).toBe(2);
+    expect(await count("SELECT COUNT(*) AS n FROM issues")).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM issue_daily")).toBe(0);
   });
 
   it("scans issues once when nothing matches", async () => {
@@ -304,7 +378,7 @@ describe("cleanup cron", () => {
     await addIssue(project.id, "a".repeat(16), NOON, [TODAY], 1);
     const counted = countingEnv();
 
-    const result = await deleteIssues(counted.DB, "i.last_seen < ?", [NOON - 90 * DAY_MS], 100);
+    const result = await deleteIssues(counted.DB, "i.last_seen < ?1", NOON - 90 * DAY_MS, 100);
 
     expect(result).toEqual({ written: 0, finished: true, outOfRoom: false });
     expect(counted.queries()).toBe(1);

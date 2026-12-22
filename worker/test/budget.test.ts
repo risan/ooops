@@ -329,9 +329,9 @@ describe("D1 limit errors", () => {
 
 describe("write estimate", () => {
   it("adds up statement costs", () => {
-    expect(estimateWrites({ newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 })).toBe(1);
-    expect(estimateWrites({ newIssues: 2, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(15);
-    expect(estimateWrites({ newIssues: 0, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(10);
+    expect(estimateWrites({ newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0, alerts: 0 })).toBe(1);
+    expect(estimateWrites({ newIssues: 2, existingIssues: 3, samples: 1, dailyRows: 5, alerts: 0 })).toBe(15);
+    expect(estimateWrites({ newIssues: 0, existingIssues: 3, samples: 1, dailyRows: 5, alerts: 0 })).toBe(10);
   });
 
   async function recorded(projectId: number): Promise<number> {
@@ -382,6 +382,25 @@ describe("write estimate", () => {
       project.id,
       Array.from({ length: 50 }, (_, index) => item({ fp: fp(100 + index), sample: { n: index } })),
     );
+  });
+
+  it.each([
+    ["normally", {}],
+    ["in counts-only mode", { DAILY_WRITE_BUDGET: "100" }],
+  ])("is never below D1's rows_written for alert marks %s", async (_name, overrides: Partial<Env>) => {
+    const project = await createProject("web");
+
+    if (overrides.DAILY_WRITE_BUDGET) {
+      await seedUsage(0, 80);
+    }
+
+    const batch = [item({ fp: fp(1) }), item({ fp: fp(2) }), item({ fp: fp(3), level: "info" })];
+    await check(project.key, project.id, batch, overrides);
+    // Repeats on issues that still wait for their mail.
+    await check(project.key, project.id, batch, overrides);
+    await env.DB.prepare("UPDATE issues SET alert = NULL, status = 'resolved', resolved_at = ?").bind(NOON - 1).run();
+    // Returns, which mark again.
+    await check(project.key, project.id, batch, overrides);
   });
 
   it("is never below D1's rows_written in counts-only mode", async () => {

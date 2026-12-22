@@ -255,7 +255,7 @@ async function deleteProject(env: Env, id: number): Promise<Response> {
   const removed = await db.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
   forgetProject(id);
   let written = rowsWrittenBy([removed]);
-  const result = await deleteIssues(db, "i.project_id = ?", [id], room - written);
+  const result = await deleteIssues(db, "i.project_id = ?1", id, room - written);
   written += result.written;
 
   // The project row is gone, so the hourly cleanup can finish the rest.
@@ -408,8 +408,10 @@ export async function getIssue(env: Env, id: number): Promise<Response> {
     return json({ error: "not found" }, 404);
   }
 
+  const { alert: _mark, ...details } = issue!.results[0]!;
+
   return json({
-    issue: issue!.results[0],
+    issue: details,
     samples: samples!.results.map((sample) => {
       const data = parseSample(sample.data);
 
@@ -444,7 +446,14 @@ export async function updateIssue(env: Env, id: number, body: Body | null): Prom
   const now = clock.now();
   const result = fix !== undefined
     ? await env.DB.prepare("UPDATE issues SET fix_ref = ? WHERE id = ?").bind(fix, id).run()
-    : await env.DB.prepare("UPDATE issues SET status = ? WHERE id = ?").bind(status, id).run();
+    // A repeated resolve keeps the first time: a page opened in between runs
+    // the code that was live then, so its error is a real return.
+    : await env.DB.prepare(
+      `UPDATE issues SET status = ?1,
+         resolved_at = CASE WHEN ?1 != 'resolved' THEN NULL WHEN status = 'resolved' THEN resolved_at ELSE ?2 END,
+         alert = CASE WHEN ?1 = 'open' THEN alert END
+       WHERE id = ?3`,
+    ).bind(status, now, id).run();
 
   if (result.meta.changes === 0) {
     return json({ error: "not found" }, 404);

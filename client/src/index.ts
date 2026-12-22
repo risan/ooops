@@ -240,6 +240,10 @@ export class Client {
   private readonly url: string;
   private readonly base: { release?: string; environment?: string; sdk: string };
   private readonly trail: Breadcrumb[] = [];
+  // The page load or process start, not this constructor, which may run much
+  // later. Workers report 0 here and count performance.now() from 1970.
+  private readonly timeOrigin = globalThis.performance?.timeOrigin || 0;
+  private readonly startedAt = this.timeOrigin || Date.now();
   private readonly display: boolean;
   private readonly collect: boolean;
   private readonly buffer = new Map<string, Item>();
@@ -339,7 +343,7 @@ export class Client {
 
       const items = [...this.buffer.values()].slice(0, MAX_ITEMS_PER_BODY).map((item) => ({ ...item }));
       const sizes = items.map((item) => byteLength(JSON.stringify(item)) + 1);
-      let total = byteLength(JSON.stringify({ ...this.base, items: [] })) + sizes.reduce((sum, size) => sum + size, 0);
+      let total = byteLength(this.body([])) + sizes.reduce((sum, size) => sum + size, 0);
 
       for (let index = items.length - 1; index >= 0 && total > MAX_BODY_BYTES; index -= 1) {
         delete items[index]!.sample;
@@ -353,7 +357,7 @@ export class Client {
         total -= sizes.pop()!;
       }
 
-      const body = JSON.stringify({ ...this.base, items });
+      const body = this.body(items);
 
       if (sendBeacon(this.url, new Blob([body], { type: "text/plain" }))) {
         for (const item of items) {
@@ -363,6 +367,22 @@ export class Client {
     } catch {
       // Never throw into the host app.
     }
+  }
+
+  private body(items: Item[]): string {
+    return JSON.stringify({ ...this.base, age: this.age(), items });
+  }
+
+  // Milliseconds since the page load or process start. The server compares it
+  // with the time an issue was resolved, to tell a page that runs old code.
+  // performance.now() ignores clock changes, but some browsers stop it while
+  // the device sleeps, so the longer duration counts. A clock that jumps forward
+  // makes this page look old: its events still count, and the next page that
+  // hits the error reopens the issue.
+  private age(): number {
+    const running = this.timeOrigin ? performance.now() : 0;
+
+    return Math.round(Math.max(0, Date.now() - this.startedAt, running));
   }
 
   close(): void {
@@ -429,7 +449,7 @@ export class Client {
         response = await fetch(this.url, {
           method: "POST",
           headers: { "Content-Type": "text/plain" },
-          body: JSON.stringify({ ...this.base, items: chunks[index] }),
+          body: this.body(chunks[index]!),
           signal: sendTimeout(),
         });
       } catch {
@@ -463,7 +483,7 @@ export class Client {
   }
 
   private split(items: Item[]): Item[][] {
-    const overhead = byteLength(JSON.stringify({ ...this.base, items: [] }));
+    const overhead = byteLength(this.body([]));
     const chunks: Item[][] = [];
     let chunk: Item[] = [];
     let size = overhead;

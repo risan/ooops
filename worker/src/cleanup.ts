@@ -12,23 +12,19 @@ import {
 } from "./budget";
 
 const MAX_ISSUE_CHUNK = 200;
-// Each round is up to three D1 queries, and a cron run calls this twice;
-// Workers Free allows 50 queries per invocation.
+// Each round is up to three D1 queries, and a cron run calls this twice and
+// may send alerts; Workers Free allows 50 queries per invocation.
 const MAX_ROUNDS = 5;
-// Worst case for one issue in a chunk: its row, its UNIQUE index entry and
-// 3 samples. Its daily rows are deleted first, in their own bounded statement.
+// Worst case for one issue in a chunk: its row, its UNIQUE and alert index
+// entries and 3 samples. Its daily rows are deleted first, in their own bounded statement.
 // Each project in a chunk adds one row: its issue_count update.
-export const ROWS_PER_ISSUE = 5;
+export const ROWS_PER_ISSUE = 6;
 
 export type DeleteResult = { written: number; finished: boolean; outOfRoom: boolean };
 
-// The chunk's ids go in as one JSON array parameter, so a chunk is not held
-// to D1's 100 bound parameters and the matching scan runs once per round.
-const IN_CHUNK = "(SELECT value FROM json_each(?1))";
-
-// Deletes the issues `where` matches (alias `i`) with their daily rows and
+// Deletes the issues `where` matches (alias `i`, its one value as ?1) with their daily rows and
 // samples, writing at most `room` rows.
-export async function deleteIssues(db: D1Database, where: string, binds: unknown[], room: number): Promise<DeleteResult> {
+export async function deleteIssues(db: D1Database, where: string, value: number | null, room: number): Promise<DeleteResult> {
   let written = 0;
 
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
@@ -37,22 +33,26 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
     }
 
     const { results } = await db
-      .prepare(`SELECT i.id, i.project_id FROM issues i WHERE ${where} ORDER BY i.id LIMIT ?`)
-      .bind(...binds, MAX_ISSUE_CHUNK)
+      .prepare(`SELECT i.id, i.project_id FROM issues i WHERE ${where} ORDER BY i.id LIMIT ?2`)
+      .bind(value, MAX_ISSUE_CHUNK)
       .all<{ id: number; project_id: number }>();
 
     if (results.length === 0) {
       return { written, finished: true, outOfRoom: false };
     }
 
+    // The ids go in as one JSON array, because D1 allows 100 parameters.
     const ids = results.map((row) => row.id);
+    // Every delete checks the condition again: an event may have brought an old
+    // issue back since the SELECT, and its alert with it.
+    const matching = `SELECT i.id FROM issues i WHERE i.id IN (SELECT value FROM json_each(?2)) AND (${where})`;
     const left = room - written;
     const daily = await db
       .prepare(
         `DELETE FROM issue_daily WHERE (issue_id, day) IN (
-           SELECT issue_id, day FROM issue_daily WHERE issue_id IN ${IN_CHUNK} LIMIT ?2)`,
+           SELECT issue_id, day FROM issue_daily WHERE issue_id IN (${matching}) LIMIT ?3)`,
       )
-      .bind(JSON.stringify(ids), left)
+      .bind(value, JSON.stringify(ids), left)
       .run();
     written += rowsWrittenBy([daily]);
 
@@ -67,24 +67,25 @@ export async function deleteIssues(db: D1Database, where: string, binds: unknown
     }
 
     const chunk = JSON.stringify(ids.slice(0, take));
+    // An issue that got a daily row since the delete above waits for the next
+    // round, so that these rows stay within the room.
+    const ready = `(${matching} AND NOT EXISTS (SELECT 1 FROM issue_daily d WHERE d.issue_id = i.id))`;
     const deleted = await db.batch([
       // Before the deletes, which it counts. Rows of deleted projects match
       // nothing here.
       db
         .prepare(
           `UPDATE projects SET issue_count = MAX(0, issue_count - (
-             SELECT COUNT(*) FROM issues WHERE issues.project_id = projects.id AND issues.id IN ${IN_CHUNK}))
-           WHERE id IN (SELECT project_id FROM issues WHERE id IN ${IN_CHUNK})`,
+             SELECT COUNT(*) FROM issues WHERE issues.project_id = projects.id AND issues.id IN ${ready}))
+           WHERE id IN (SELECT project_id FROM issues WHERE id IN ${ready})`,
         )
-        .bind(chunk),
-      // Normally nothing: only rows an ingest added since the statement above.
-      db.prepare(`DELETE FROM issue_daily WHERE issue_id IN ${IN_CHUNK}`).bind(chunk),
-      db.prepare(`DELETE FROM samples WHERE issue_id IN ${IN_CHUNK}`).bind(chunk),
-      db.prepare(`DELETE FROM issues WHERE id IN ${IN_CHUNK}`).bind(chunk),
+        .bind(value, chunk),
+      db.prepare(`DELETE FROM samples WHERE issue_id IN ${ready}`).bind(value, chunk),
+      db.prepare(`DELETE FROM issues WHERE id IN ${ready}`).bind(value, chunk),
     ]);
     written += rowsWrittenBy(deleted);
 
-    if (take === ids.length && ids.length < MAX_ISSUE_CHUNK) {
+    if (deleted.at(-1)!.meta.changes === ids.length && ids.length < MAX_ISSUE_CHUNK) {
       return { written, finished: true, outOfRoom: false };
     }
   }
@@ -146,7 +147,7 @@ async function clearBacklog(db: D1Database, expected: number): Promise<number> {
 
 export type CleanupResult = { skipped: boolean; rowsWritten: number };
 
-// The cron runs hourly. Each run keeps this share of the daily budget back
+// Cleanup runs hourly. Each run keeps this share of the daily budget back
 // for ingest.
 const BUDGET_RESERVE = 0.1;
 const DAILY_PASS_HOUR_UTC = 3;
@@ -213,13 +214,13 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
   }
 
   if (dailyPass) {
-    const old = await deleteIssues(db, "i.last_seen < ?", [issueCutoff], room - written);
+    const old = await deleteIssues(db, "i.last_seen < ?1", issueCutoff, room - written);
     written += old.written;
     complete = complete && old.finished;
   }
 
   // Issues whose project was deleted (a project delete that stopped early).
-  const orphans = await deleteIssues(db, "NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = i.project_id)", [], room - written);
+  const orphans = await deleteIssues(db, "NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = i.project_id)", null, room - written);
   written += orphans.written;
   complete = complete && orphans.finished;
 

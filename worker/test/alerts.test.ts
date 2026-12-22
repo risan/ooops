@@ -1,0 +1,445 @@
+import { createExecutionContext, createScheduledController, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
+import { compose, plain, runAlerts } from "../src/alerts";
+import { NOON, adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll, setNow } from "./helpers";
+
+const MINUTE = 60_000;
+const FP = "0123456789abcdef";
+type Mail = { from: string; to: string; subject: string; text: string };
+
+let project: { id: number; key: string };
+let mails: Mail[];
+let send: (mail: Mail) => Promise<void>;
+
+beforeEach(async () => {
+  await resetAll();
+  project = await createProject("web");
+  mails = [];
+  send = async () => {};
+});
+
+// A fake binding: no test can reach a real mailbox.
+function mailEnv(overrides: Partial<Env> = {}): Partial<Env> {
+  const EMAIL = {
+    async send(mail: Mail) {
+      await send(mail);
+      mails.push(mail);
+    },
+  } as unknown as SendEmail;
+
+  return { EMAIL, ALERT_EMAIL: "owner@example.test", ALERT_FROM: "alerts@example.test", ...overrides };
+}
+
+function run(at = NOON, overrides: Partial<Env> = {}) {
+  setNow(at);
+
+  return runAlerts({ ...env, ...mailEnv(overrides) }, at);
+}
+
+// The real database, except that a statement with `text` in it fails.
+function failingDb(text: string): D1Database {
+  return {
+    prepare(sql: string) {
+      if (sql.includes(text)) {
+        throw new Error("no database");
+      }
+
+      return env.DB.prepare(sql);
+    },
+    batch: (statements: D1PreparedStatement[]) => env.DB.batch(statements),
+  } as unknown as D1Database;
+}
+
+const systemRows = () => env.DB.prepare("SELECT rows_written FROM usage_daily WHERE project_id = 0").first<number>("rows_written");
+
+async function setStatus(id: number, status: string) {
+  const cookie = await login();
+  const response = await call(adminRequest("PATCH", `/api/admin/issues/${id}`, { cookie, body: { status } }));
+  expect(response.status).toBe(200);
+}
+
+const row = async (fp = FP) => (await issueRow(project.id, fp))!;
+
+describe("resolved issues", () => {
+  beforeEach(async () => {
+    await ingest(project.key, [item({ sample: { n: 1 } })]);
+    setNow(NOON + 10 * MINUTE);
+    await setStatus((await row()).id, "resolved");
+    setNow(NOON + 20 * MINUTE);
+  });
+
+  it.each([
+    ["before the resolve", 15 * MINUTE],
+    ["at the moment of the resolve", 10 * MINUTE],
+  ])("count events of a client that started %s and stay resolved, unmarked", async (_name, age) => {
+    await ingest(project.key, [item({ count: 3 })], env, { age });
+
+    expect(await row()).toMatchObject({ status: "resolved", count: 4, regressed_at: null, alert: null, resolved_at: NOON + 10 * MINUTE });
+  });
+
+  it.each([
+    ["started after the resolve", { age: 5 * MINUTE }],
+    ["sends no age", {}],
+    ["sends a negative age", { age: -1 }],
+    ["sends a text age", { age: "900000" }],
+  ])("reopen when the client %s", async (_name, extra) => {
+    await ingest(project.key, [item()], env, extra);
+
+    expect(await row()).toMatchObject({ status: "open", regressed_at: NOON + 20 * MINUTE, resolved_at: null, alert: expect.stringMatching(/^[0-9A-F]{32}$/) });
+  });
+
+  it("reopen on any event when resolved before the migration", async () => {
+    await env.DB.prepare("UPDATE issues SET resolved_at = NULL").run();
+    await ingest(project.key, [item()], env, { age: 15 * MINUTE });
+
+    expect((await row()).status).toBe("open");
+  });
+
+  it("sample old clients at most hourly and returns at once", async () => {
+    await ingest(project.key, [item({ sample: { n: 2 } })], env, { age: 15 * MINUTE });
+    expect((await row()).sample_seq).toBe(1);
+
+    setNow(NOON + 61 * MINUTE);
+    await ingest(project.key, [item({ sample: { n: 3 } })], env, { age: 60 * MINUTE });
+    await ingest(project.key, [item({ sample: { n: 4 } })], env, { age: 60 * MINUTE });
+    expect(await row()).toMatchObject({ status: "resolved", sample_seq: 2 });
+
+    await ingest(project.key, [item({ sample: { n: 5 } })], env, { age: MINUTE });
+    expect(await row()).toMatchObject({ status: "open", sample_seq: 3 });
+  });
+
+  it("keep the first resolve time when resolved again", async () => {
+    await setStatus((await row()).id, "resolved");
+    expect((await row()).resolved_at).toBe(NOON + 10 * MINUTE);
+
+    // Opened between the two resolves, so it runs the code that was live then.
+    await ingest(project.key, [item()], env, { age: 5 * MINUTE });
+    expect((await row()).status).toBe("open");
+  });
+});
+
+describe("alert marks", () => {
+  it("are set once for a new issue, not for info or repeats", async () => {
+    await ingest(project.key, [item(), item({ fp: "aaaaaaaa", level: "warning" }), item({ fp: "bbbbbbbb", level: "info" })]);
+    const first = (await row()).alert;
+    expect(first).not.toBeNull();
+    expect((await row("aaaaaaaa")).alert).not.toBeNull();
+    expect((await row("bbbbbbbb")).alert).toBeNull();
+
+    await ingest(project.key, [item()]);
+    expect((await row()).alert).toBe(first);
+    await run();
+    await ingest(project.key, [item()]);
+    expect((await row()).alert).toBeNull();
+  });
+
+  it("skip a returned info issue", async () => {
+    await ingest(project.key, [item({ level: "info" })]);
+    await env.DB.prepare("UPDATE issues SET status = 'resolved'").run();
+    await ingest(project.key, [item({ level: "info" })]);
+
+    expect(await row()).toMatchObject({ status: "open", alert: null });
+  });
+
+  it("send one mail for two batches that arrive together", async () => {
+    const responses = await Promise.all([ingest(project.key, [item()]), ingest(project.key, [item()])]);
+    expect(responses.map((response) => response.status)).toEqual([202, 202]);
+    expect(await row()).toMatchObject({ count: 2, alert: expect.any(String) });
+    await run();
+    await run(NOON + 31 * MINUTE);
+
+    expect(mails.map((mail) => mail.subject)).toEqual(["Ooops! 1 new issue"]);
+  });
+
+  it.each(["resolved", "ignored"])("are dropped when the issue is %s", async (status) => {
+    await ingest(project.key, [item()]);
+    await setStatus((await row()).id, status);
+    expect((await row()).alert).toBeNull();
+
+    if (status === "ignored") {
+      await ingest(project.key, [item()]);
+    }
+
+    await run();
+    expect(mails).toEqual([]);
+  });
+
+  it("do not pass to another issue that gets the same id", async () => {
+    await ingest(project.key, [item()]);
+    const { id } = await row();
+    await call(adminRequest("DELETE", `/api/admin/issues/${id}`, { cookie: await login() }));
+    await ingest(project.key, [item({ fp: "bbbbbbbb", level: "info" })]);
+    expect((await row("bbbbbbbb")).id).toBe(id);
+
+    await run();
+    expect(mails).toEqual([]);
+  });
+
+  it("are not sent for a deleted project, whose cached key stops working", async () => {
+    await ingest(project.key, [item()]);
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(project.id).run();
+
+    expect((await ingest(project.key, [item({ fp: "cccccccc" })])).status).toBe(401);
+    expect(await issueRow(project.id, "cccccccc")).toBeNull();
+    await run();
+    expect(mails).toEqual([]);
+  });
+
+  it("stay out of the admin API", async () => {
+    await ingest(project.key, [item()]);
+    const response = await call(adminRequest("GET", `/api/admin/issues/${(await row()).id}`, { cookie: await login() }));
+
+    expect((await response.json<{ issue: object }>()).issue).not.toHaveProperty("alert");
+  });
+});
+
+describe("the alert run", () => {
+  const seed = (n: number) =>
+    env.DB.prepare(
+      `WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < ?1)
+       INSERT INTO issues (project_id, fingerprint, level, message, count, first_seen, last_seen, alert)
+       SELECT ?2, printf('%016x', i), 'error', 'm' || i, 1, ?3, ?3 + i, hex(randomblob(16)) FROM s`,
+    ).bind(n, project.id, NOON).run();
+  const marked = () => env.DB.prepare("SELECT COUNT(*) AS n FROM issues WHERE alert IS NOT NULL").first<number>("n");
+
+  it("sends new and returned issues together and records its writes", async () => {
+    await ingest(project.key, [item(), item({ fp: "aaaaaaaa", type: null, message: "slow" })], env, { release: "abc1234" });
+    await run();
+    await setStatus((await row()).id, "resolved");
+    await ingest(project.key, [item()]);
+    await ingest(project.key, [item({ fp: "bbbbbbbb", message: "other", sample: { user_agent: "bingbot" } })]);
+    const counted = countingEnv(mailEnv());
+    const recorded = () => env.DB.prepare("SELECT rows_written FROM usage_daily WHERE project_id = 0").first<number>("rows_written");
+    const before = (await recorded())!;
+    setNow(NOON + 30 * MINUTE);
+    await runAlerts(counted, NOON + 30 * MINUTE);
+
+    expect(mails[0]).toMatchObject({ from: "alerts@example.test", to: "owner@example.test", subject: "Ooops! 2 new issues" });
+    expect(mails[0]!.text).toContain("release abc1234");
+    expect(mails[1]!.subject).toBe("Ooops! 1 new issue, 1 returned issue");
+    expect(mails[1]!.text).toContain("RETURNED  TypeError: x is undefined\n  web | error | 2 events");
+    expect(mails[1]!.text).toContain(`https://errors.risanb.com/#/issue/${(await row()).id}`);
+    expect(mails[1]!.text).toContain("likely bot");
+    expect(await marked()).toBe(0);
+    expect((await recorded())! - before).toBeGreaterThanOrEqual(counted.rowsWritten());
+  });
+
+  it("is one read and no write when nothing waits", async () => {
+    await ingest(project.key, [item({ level: "info" })]);
+    const counted = countingEnv(mailEnv());
+    await runAlerts(counted, NOON);
+
+    expect([mails.length, counted.queries(), counted.rowsWritten()]).toEqual([0, 1, 0]);
+  });
+
+  it("sends at most one mail per 30 minutes", async () => {
+    await ingest(project.key, [item()]);
+    await run();
+    await ingest(project.key, [item({ fp: "aaaaaaaa" })]);
+    await run(NOON + 25 * MINUTE);
+    expect(mails).toHaveLength(1);
+    await run(NOON + 30 * MINUTE);
+    expect(mails).toHaveLength(2);
+  });
+
+  it("lists 20 of up to 200 issues and keeps the rest for the next mail", async () => {
+    await seed(230);
+    await run();
+    expect(mails[0]!.subject).toBe("Ooops! 200 new issues");
+    expect(mails[0]!.text.match(/#\/issue\//g)).toHaveLength(20);
+    expect(mails[0]!.text).toContain("And 180 more: https://errors.risanb.com/#/issues");
+    expect(await marked()).toBe(30);
+    await run(NOON + 30 * MINUTE);
+    expect(await marked()).toBe(0);
+  });
+
+  it("keeps the marks when the send fails and tries again after the interval", async () => {
+    await ingest(project.key, [item()]);
+    send = async () => {
+      throw new Error("mail down");
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await run()).toEqual({ sent: 0, rowsWritten: 1 });
+    log.mockRestore();
+    expect(await marked()).toBe(1);
+    expect(await systemRows()).toBe(2);
+
+    send = async () => {};
+    await run(NOON + 5 * MINUTE);
+    expect(mails).toHaveLength(0);
+    await run(NOON + 30 * MINUTE);
+    expect(mails).toHaveLength(1);
+    expect(await marked()).toBe(0);
+  });
+
+  it("records its writes when clearing the marks fails", async () => {
+    await ingest(project.key, [item()]);
+    await expect(run(NOON, { DB: failingDb("SET alert = NULL WHERE alert IN") })).rejects.toThrow("no database");
+
+    expect(mails).toHaveLength(1);
+    expect(await systemRows()).toBe(2);
+  });
+
+  it("does not read the waiting issues again before the interval has passed", async () => {
+    await seed(230);
+    await run();
+    let rowsRead = 0;
+    const DB = {
+      prepare: (sql: string) => ({
+        bind: (...values: unknown[]) => ({
+          async all() {
+            const result = await env.DB.prepare(sql).bind(...values).all();
+            rowsRead += result.meta.rows_read;
+
+            return result;
+          },
+        }),
+      }),
+    } as unknown as D1Database;
+    await run(NOON + 25 * MINUTE, { DB });
+
+    expect(await marked()).toBe(30);
+    expect(rowsRead).toBeLessThanOrEqual(2);
+  });
+
+  it("keeps an issue that returned during the send", async () => {
+    await ingest(project.key, [item()]);
+    const { id } = await row();
+    send = async () => {
+      await setStatus(id, "resolved");
+      await ingest(project.key, [item()]);
+    };
+    await run();
+    expect(await marked()).toBe(1);
+
+    send = async () => {};
+    await run(NOON + 30 * MINUTE);
+    expect(mails[1]!.subject).toBe("Ooops! 1 returned issue");
+  });
+
+  it("sends one mail when two runs overlap", async () => {
+    await ingest(project.key, [item()]);
+    await Promise.all([run(), run()]);
+
+    expect(mails).toHaveLength(1);
+  });
+
+  it("waits, without claiming the interval, when the write budget has no room", async () => {
+    await ingest(project.key, [item()]);
+    await run(NOON, { DAILY_WRITE_BUDGET: "5" });
+    expect(mails).toHaveLength(0);
+    await run();
+    expect(mails).toHaveLength(1);
+  });
+
+  it("sends the part of a backlog that fits the write budget", async () => {
+    await seed(50);
+    await run(NOON, { DAILY_WRITE_BUDGET: "30" });
+
+    expect(mails[0]!.subject).toBe("Ooops! 14 new issues");
+    expect(mails[0]!.text).toContain("m50\n");
+    expect(await marked()).toBe(36);
+    expect(await systemRows()).toBeLessThanOrEqual(30);
+  });
+
+  it.each([{ ALERT_EMAIL: "" }, { EMAIL: undefined }, { ALERT_FROM: "" }])("does nothing without %o", async (overrides) => {
+    await ingest(project.key, [item()]);
+
+    expect(await run(NOON, overrides)).toEqual({ sent: 0, rowsWritten: 0 });
+    expect(await marked()).toBe(1);
+  });
+});
+
+describe("the cron", () => {
+  async function cron(at: number, envValue: Env) {
+    setNow(at);
+    const ctx = createExecutionContext();
+    await worker.scheduled(createScheduledController({ scheduledTime: at, cron: "*/5 * * * *" }), envValue, ctx);
+    await waitOnExecutionContext(ctx);
+  }
+
+  const THREE_AM = Date.UTC(2026, 11, 21, 3);
+
+  it("cleans up at minute 0 only, and still does when the mail fails", async () => {
+    await ingest(project.key, [item()]);
+    await env.DB.prepare("UPDATE issues SET last_seen = 0, alert = NULL").run();
+    await ingest(project.key, [item({ fp: "aaaaaaaa" })]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    send = async () => {
+      throw Object.assign(new Error("owner@example.test is not verified"), { code: "E_RECIPIENT" });
+    };
+    const values = { ...env, ...mailEnv() };
+
+    await cron(THREE_AM + 5 * MINUTE, values);
+    expect(await issueRow(project.id, FP)).not.toBeNull();
+    expect(log.mock.calls).toEqual([["alert mail failed", "Error", "E_RECIPIENT"]]);
+
+    await env.DB.prepare("UPDATE cleanup_state SET last_alert_at = 0").run();
+    send = () => Promise.reject(undefined);
+    await cron(THREE_AM, values);
+    expect(await issueRow(project.id, FP)).toBeNull();
+    expect(log).toHaveBeenLastCalledWith("alert mail failed", undefined, undefined);
+
+    // Not a mail error, so the whole error is logged.
+    await env.DB.prepare("UPDATE issues SET last_seen = 0").run();
+    await cron(THREE_AM + 24 * 60 * MINUTE, { ...values, DB: failingDb("issues_alert") });
+    expect(log).toHaveBeenLastCalledWith("alerts failed", expect.objectContaining({ message: "no database" }));
+    expect(await issueRow(project.id, "aaaaaaaa")).toBeNull();
+    log.mockRestore();
+  });
+
+  it("sends the alerts when the cleanup fails", async () => {
+    await ingest(project.key, [item()]);
+    const values = { ...env, ...mailEnv(), DB: failingDb("DELETE FROM") };
+
+    await expect(cron(THREE_AM, values)).rejects.toThrow("no database");
+    expect(mails).toHaveLength(1);
+    expect(await row()).toMatchObject({ alert: null });
+  });
+
+  it("stays under 50 D1 queries with a backlog and a full mail", async () => {
+    const gone = await createProject("gone");
+    const fill = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1500)
+      INSERT INTO issues (project_id, fingerprint, level, message, count, first_seen, last_seen, alert)
+      SELECT ?1, printf('%016x', i), 'error', 'm', 1, ?2, ?2, hex(randomblob(16)) FROM n`;
+    await env.DB.prepare(fill).bind(project.id, NOON - 100 * 86_400_000).run();
+    await env.DB.prepare(fill).bind(gone.id, NOON).run();
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(gone.id).run();
+    const counted = countingEnv({ ...mailEnv(), CLEANUP_MAX_ROWS: "100000", DAILY_WRITE_BUDGET: "1000000" });
+    await cron(THREE_AM, counted);
+
+    expect(mails).toHaveLength(1);
+    expect(counted.queries()).toBeLessThan(50);
+  });
+});
+
+describe("mail text", () => {
+  it("cannot hold links, extra lines or hidden characters", () => {
+    const hostile = [
+      "see https://evil.test/a?b=1 or www.evil.test",
+      "mail a@evil.test or tel:+628123456789",
+      "例子.中国 例子。中国 evil．test evil｡test",
+      "one\r\nBcc: x@evil.test\u2028two\u2029three\u0085four",
+      "\u202Egnp.exe\u200B \u2066x\u2069\u0000",
+    ];
+    const issue = {
+      id: 7, alert: "x", project_name: "web", level: "error", count: 1, regressed_at: null, traffic: 2,
+    };
+    const { subject, text } = compose(hostile.map((message) => ({ ...issue, type: message, message, last_release: message })));
+    const captured = text.replaceAll("https://errors.risanb.com/#/issue/7", "").replaceAll("]: ", "] ");
+
+    expect(subject).toBe("Ooops! 5 new issues");
+    expect(text.split("\n")).toHaveLength(5 * 4);
+    expect(captured).not.toMatch(/[^\s[][@.。．｡][^\s\]]/u);
+    expect(captured).not.toMatch(/(?:https?|tel|Bcc):\S/);
+    expect(text).not.toMatch(/[^\P{C}\n]|[\u2028\u2029]/u);
+  });
+
+  it("keeps ordinary messages readable and cuts long ones", () => {
+    expect(plain("Cannot read properties of undefined (reading 'x')", 200)).toBe("Cannot read properties of undefined (reading 'x')");
+    expect(plain("a.b failed: no.", 200)).toBe("a[.]b failed: no.");
+    expect(plain("😀".repeat(300), 200)).toBe("😀".repeat(200));
+  });
+});

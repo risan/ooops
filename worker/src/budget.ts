@@ -126,6 +126,8 @@ export type WritePlan = {
   existingIssues: number;
   samples: number;
   dailyRows: number;
+  // Issues with an alert mark: the upsert writes its index entry each time.
+  alerts: number;
 };
 
 // Rows written by one ingest write batch. A new issue costs its row plus its
@@ -135,5 +137,5 @@ export type WritePlan = {
 export function estimateWrites(plan: WritePlan): number {
   const issueCount = plan.newIssues > 0 ? 1 : 0;
 
-  return plan.newIssues * 2 + plan.existingIssues + plan.samples + plan.dailyRows + issueCount + 1;
+  return plan.newIssues * 2 + plan.existingIssues + plan.samples + plan.dailyRows + plan.alerts + issueCount + 1;
 }
