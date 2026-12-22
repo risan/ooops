@@ -254,6 +254,30 @@ describe("issues", () => {
     expect(byCount.body.issues.map((issue: { count: number }) => issue.count)).toEqual([5, 2, 1]);
   });
 
+  it("counts statuses before pagination across live projects, respecting search and level", async () => {
+    const web = await seed();
+    const app = await createProject("app");
+    await ingest(app.key, [item({ fp: fp(1), message: "alpha again", count: 9 })]);
+    await env.DB.prepare("UPDATE issues SET status = 'resolved' WHERE project_id = ? AND fingerprint = ?")
+      .bind(web.id, fp(1)).run();
+    await env.DB.prepare("UPDATE issues SET status = 'ignored' WHERE level = 'warning'").run();
+
+    const all = await admin("GET", "/api/admin/issues?project_id=all&sort=count&limit=1");
+    expect(all.body).toMatchObject({
+      total: 4,
+      counts: { open: 2, ignored: 1, resolved: 1 },
+      issues: [{ project_id: app.id, project_name: "app", count: 9 }],
+    });
+    const filtered = await admin("GET", "/api/admin/issues?project_id=all&status=open&q=alpha&level=error");
+    expect(filtered.body).toMatchObject({ total: 1, counts: { open: 1, resolved: 1, ignored: 0 } });
+    expect(filtered.body.issues).toHaveLength(1);
+
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(app.id).run();
+    const remaining = await admin("GET", "/api/admin/issues?project_id=all&status=open");
+    expect(remaining.body).toMatchObject({ total: 1, counts: { open: 1, resolved: 1, ignored: 1 } });
+    expect(remaining.body.issues[0].project_name).toBe("web");
+  });
+
   it("filters by status, level and text", async () => {
     const web = await seed();
     const one = await env.DB.prepare("SELECT id FROM issues WHERE fingerprint = ?").bind(fp(1)).first<{ id: number }>();
@@ -316,7 +340,7 @@ describe("issues", () => {
     const detail = await admin("GET", `/api/admin/issues/${one!.id}`);
 
     expect(detail.status).toBe(200);
-    expect(detail.body.issue).toMatchObject({ id: one!.id, project_id: web.id, message: "alpha failed", count: 5 });
+    expect(detail.body.issue).toMatchObject({ id: one!.id, project_id: web.id, project_name: "web", message: "alpha failed", count: 5 });
     expect(detail.body.samples).toEqual([{ slot: 0, ts: NOON, release: "1.0.0", environment: "test", data: { n: 1 } }]);
     expect(detail.body.daily).toEqual([
       { day: TODAY - 29, count: 7 },

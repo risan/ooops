@@ -104,7 +104,7 @@
 .detail-heading h1 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 27px;
+  font-size: 22px;
   font-weight: 650;
   letter-spacing: -1px;
   line-height: 1.25;
@@ -113,7 +113,7 @@
 
 .detail-error-message {
   margin: 0;
-  color: #646474;
+  color: #656e73;
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.6;
@@ -285,28 +285,28 @@
 }
 
 .detail-chart-grid {
-  stroke: #eeeef4;
+  stroke: #eff2f3;
   stroke-dasharray: 3 4;
   vector-effect: non-scaling-stroke;
 }
 
 .detail-chart .detail-bar {
-  fill: #8e7ae7;
+  fill: #22aa98;
 }
 
 .detail-chart .detail-bar:hover {
-  fill: #6b4fcb;
+  fill: #46b8a9;
 }
 
 .detail-chart .detail-bar-empty {
-  fill: #e8e5f5;
+  fill: #e6f4f2;
 }
 
 .detail-chart-dates {
   display: flex;
   justify-content: space-between;
   margin-top: 8px;
-  color: #696678;
+  color: #687176;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -389,10 +389,10 @@
 
 .detail-stack {
   overflow: hidden;
-  border: 1px solid #282a40;
+  border: 1px solid #2a373e;
   border-radius: 9px;
-  background: #1b1c2d;
-  color: #d8daec;
+  background: #1d262b;
+  color: #daeae8;
   margin-bottom: 19px;
 }
 
@@ -403,8 +403,8 @@
   flex-wrap: wrap;
   gap: 10px;
   padding: 9px 16px;
-  border-bottom: 1px solid #303146;
-  background: #222336;
+  border-bottom: 1px solid #323e44;
+  background: #242e34;
 }
 
 .detail-code-title,
@@ -415,19 +415,19 @@
 }
 
 .detail-code-title {
-  color: #f0f0f8;
+  color: #f1f7f6;
   font-size: 13px;
   font-weight: 500;
 }
 
 .detail-code-mark {
-  color: #aaa3da;
+  color: #8ec9c1;
   font-family: var(--mono);
   font-size: 13px;
 }
 
 .detail-line-count {
-  color: #aaaabd;
+  color: #acb6bb;
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 400;
@@ -444,16 +444,16 @@
   gap: 5px;
   min-height: 28px;
   padding: 4px 8px;
-  border: 1px solid #414157;
+  border: 1px solid #434f55;
   border-radius: 4px;
-  background: #292a40;
-  color: #dfddec;
+  background: #2b373e;
+  color: #dee6eb;
   font-size: 13px;
 }
 
 .issue-detail .detail-code-button:hover,
 .issue-detail .detail-code-button[aria-pressed="true"] {
-  border-color: #8e7ae7;
+  border-color: #22aa98;
   color: #fff;
 }
 
@@ -463,14 +463,14 @@
 }
 
 .detail-copy-status {
-  color: #b7a4fa;
+  color: #87ede0;
   font-size: 11px;
 }
 
 .detail-stack-lines {
   padding: 12px 0 16px;
   overflow-x: auto;
-  scrollbar-color: #4a4866 #1b1c2d;
+  scrollbar-color: #4b5b63 #1d262b;
 }
 
 .detail-stack-line {
@@ -485,7 +485,7 @@
 .detail-line-number {
   flex: 0 0 44px;
   padding-right: 15px;
-  color: #a4a2b8;
+  color: #a4b0b6;
   text-align: right;
   user-select: none;
   box-sizing: border-box;
@@ -494,7 +494,7 @@
 .detail-stack-line code {
   display: block;
   padding-right: 22px;
-  color: #dedbea;
+  color: #dce4e9;
   font: inherit;
   white-space: pre;
 }
@@ -515,7 +515,7 @@
 
 .detail-stack-empty {
   margin: 5px 20px;
-  color: #b7b4ce;
+  color: #b6c4cc;
   font-size: 12px;
 }
 
@@ -541,7 +541,7 @@
   grid-template-columns: 155px minmax(0, 1fr);
   gap: 20px;
   padding: 14px 0;
-  border-bottom: 1px solid #f0eff5;
+  border-bottom: 1px solid #f0f3f4;
   font-size: 11px;
   line-height: 1.8;
 }
@@ -559,7 +559,7 @@
 .detail-context-list dd {
   min-width: 0;
   margin: 0;
-  color: #55516b;
+  color: #536169;
   font-family: var(--mono);
   font-size: 13px;
   overflow-wrap: anywhere;

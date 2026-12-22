@@ -83,7 +83,11 @@ function icon(name) {
     projects: ["M3 7V5h6l2 2h10v12H3Z"],
     usage: ["M4 20V10m8 10V4m8 16V7"],
     search: ["M21 21l-5-5", "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0"],
-    refresh: ["M20 7v5h-5M4 17v-5h5", "M19 8a7 7 0 0 0-12-3L4 8m1 8a7 7 0 0 0 12 3l3-3"],
+    refresh: ["M3 11a9 9 0 0 1 15.5-5.2L21 8.5M21 3v5.5h-5.5", "M21 13a9 9 0 0 1-15.5 5.2L3 15.5M3 21v-5.5h5.5"],
+    down: ["m6 9 6 6 6-6"],
+    close: ["m6 6 12 12M6 18 18 6"],
+    sort: ["M8 20V4L4 8m4-4 4 4m4-4v16l-4-4m4 4 4-4"],
+    panel: ["M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM9 4v16"],
     copy: ["M9 9h12v12H9Z", "M15 5V3H3v12h2"],
     check: ["m5 12 4 4L19 6"],
     "arrow-left": ["M20 12H4m6-6-6 6 6 6"],
@@ -213,6 +217,23 @@ function errorBox(error) {
   return h("p", { className: "error-text" }, error instanceof Error ? error.message : String(error));
 }
 
+const collapse = document.getElementById("collapse");
+
+function sidebarState(collapsed) {
+  document.body.classList.toggle("compact-nav", collapsed);
+  collapse.setAttribute("aria-expanded", String(!collapsed));
+  collapse.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  collapse.setAttribute("aria-label", collapse.title);
+  collapse.replaceChildren(icon("panel"));
+}
+
+sidebarState(localStorage.getItem("ooops.collapsed") === "true");
+collapse.addEventListener("click", () => {
+  const collapsed = !document.body.classList.contains("compact-nav");
+  localStorage.setItem("ooops.collapsed", String(collapsed));
+  sidebarState(collapsed);
+});
+
 function renderNav(active) {
   document.body.classList.toggle("is-login", active === "login");
 
@@ -224,6 +245,8 @@ function renderNav(active) {
 
   const link = (hash, label, name) => {
     const item = h("a", { href: hash, className: active === name ? "active" : "", title: label }, icon(name), h("span", { className: "nav-label" }, label), h("span", { className: "nav-indicator" }));
+
+    item.setAttribute("aria-label", label);
 
     if (active === name) {
       item.setAttribute("aria-current", "page");
@@ -328,7 +351,6 @@ function loginLayout(panel) {
 
 // Issues
 
-let projectsCache = null;
 let issuesView = 0;
 const issueFilters = {
   projectId: null,
@@ -339,32 +361,14 @@ const issueFilters = {
   offset: 0,
 };
 
-async function loadProjects(force) {
-  if (!projectsCache || force) {
-    projectsCache = (await api("GET", "/api/admin/projects")).projects;
-  }
-
-  return projectsCache;
+async function loadProjects() {
+  return (await api("GET", "/api/admin/projects")).projects;
 }
 
 function currentProjectId(projects) {
-  const saved = Number(localStorage.getItem("snag.project"));
+  const saved = localStorage.getItem("snag.project");
 
-  if (projects.some((project) => project.id === saved)) {
-    return saved;
-  }
-
-  return projects.length > 0 ? projects[0].id : null;
-}
-
-function select(options, value, onchange) {
-  const el = h("select", { onchange: () => onchange(el.value) });
-
-  for (const [optionValue, label] of options) {
-    el.append(h("option", { value: optionValue, selected: optionValue === value }, label));
-  }
-
-  return el;
+  return projects.some((project) => String(project.id) === saved) ? saved : "all";
 }
 
 function issuesEmpty(kind, reset) {
@@ -389,16 +393,14 @@ async function issuesPage() {
   const pageVersion = routeVersion;
   const view = ++issuesView;
   const page = h("section", { className: "issues-page" });
-  const totalCount = h("span", { className: "issues-total", title: "Issues matching the current filters" }, "—");
-  const heading = h("div", { className: "issues-heading" }, h("h1", {}, "Issues"), totalCount);
-  const header = h("div", { className: "page-head issues-page-head" }, heading);
+  const header = h("div", { className: "page-head issues-page-head" }, h("h1", {}, "Issues"));
   const loading = h("div", { className: "issues-loading", role: "status" }, h("span", { className: "issues-loading-dot" }), "Loading your issues…");
   page.append(header, loading);
   show(page);
   let projects;
 
   try {
-    projects = await loadProjects(true);
+    projects = await loadProjects();
   } catch (error) {
     if (pageVersion === routeVersion && view === issuesView && page.isConnected) {
       loading.replaceChildren(errorBox(error), h("button", { type: "button", onclick: issuesPage }, "Try again"));
@@ -414,7 +416,6 @@ async function issuesPage() {
   loading.remove();
 
   if (projects.length === 0) {
-    totalCount.textContent = "0";
     page.append(h("div", { className: "issues-panel" }, issuesEmpty("project")));
 
     return;
@@ -434,14 +435,13 @@ async function issuesPage() {
   let request = 0;
   const refresh = h("button", { type: "button", className: "issues-refresh", title: "Refresh issues", onclick: () => load() }, icon("refresh"));
   refresh.setAttribute("aria-label", "Refresh issues");
-  const projectSelect = select(projects.map((project) => [String(project.id), project.name]), String(filters.projectId), change("projectId"));
-  projectSelect.setAttribute("aria-label", "Project");
-  header.append(h("div", { className: "issues-header-actions" }, h("span", { className: "issues-project" }, icon("folder"), projectSelect), refresh));
+  const projectSelect = projectPicker(projects, filters.projectId, change("projectId"));
+  header.append(h("div", { className: "issues-header-actions" }, projectSelect.root, refresh));
   const tabs = h("div", { className: "issues-tabs", role: "group" });
   tabs.setAttribute("aria-label", "Issue status");
 
   for (const [value, label] of [["open", "Open"], ["resolved", "Resolved"], ["ignored", "Ignored"], ["", "All issues"]]) {
-    const tab = h("button", { type: "button", className: filters.status === value ? "active" : "", onclick: () => change("status")(value) }, label);
+    const tab = h("button", { type: "button", className: filters.status === value ? "active" : "", onclick: () => change("status")(value) }, label, h("span", { className: "tab-count" }, "–"));
     tab.dataset.status = value;
     tab.setAttribute("aria-pressed", String(filters.status === value));
     tabs.append(tab);
@@ -461,12 +461,10 @@ async function issuesPage() {
       change("q")("");
     }
   });
-  const levelSelect = select([["", "All levels"], ["error", "Error"], ["warning", "Warning"], ["info", "Info"]], filters.level, change("level"));
-  levelSelect.setAttribute("aria-label", "Filter by level");
-  const sortSelect = select([["last_seen", "Last seen"], ["count", "Most events"]], filters.sort, change("sort"));
-  sortSelect.setAttribute("aria-label", "Sort issues");
+  const levelSelect = picker("Filter by level", [["", "All levels"], ["error", "Error"], ["warning", "Warning"], ["info", "Info"]], filters.level, change("level"), "filter");
+  const sortSelect = picker("Sort issues", [["last_seen", "Last seen"], ["count", "Most events"]], filters.sort, change("sort"), "sort");
   const clear = h("button", { className: "issues-clear", type: "button", onclick: clearFilters }, "Clear filters");
-  const toolbar = h("div", { className: "issues-toolbar" }, searchForm, h("span", { className: "issues-filter-select" }, icon("filter"), levelSelect), h("label", { className: "issues-sort" }, "Sort by", sortSelect), clear);
+  const toolbar = h("div", { className: "issues-toolbar" }, searchForm, levelSelect.root, clear, sortSelect.root);
   page.append(tabs, toolbar, liveStatus, results);
   syncControls();
   await load();
@@ -487,14 +485,14 @@ async function issuesPage() {
     filters.q = "";
     filters.offset = 0;
     search.value = "";
-    levelSelect.value = "";
+    levelSelect.update("");
     syncControls();
     load();
   }
 
   function change(key) {
     return (value) => {
-      filters[key] = key === "projectId" ? Number(value) : value;
+      filters[key] = value;
       filters.offset = 0;
 
       if (key === "projectId") {
@@ -519,7 +517,9 @@ async function issuesPage() {
     refresh.disabled = true;
     results.setAttribute("aria-busy", "true");
     results.classList.add("is-loading");
-    totalCount.textContent = "—";
+    for (const tab of tabs.children) {
+      tab.lastChild.textContent = "–";
+    }
 
     if (!results.children.length) {
       results.append(h("div", { className: "issues-loading", role: "status" }, h("span", { className: "issues-loading-dot" }), "Loading issues…"));
@@ -532,7 +532,18 @@ async function issuesPage() {
         return;
       }
 
-      totalCount.textContent = Number(data.total).toLocaleString();
+      const all = Object.values(data.counts).reduce((sum, count) => sum + count, 0);
+
+      for (const tab of tabs.children) {
+        tab.lastChild.textContent = (data.counts[tab.dataset.status] ?? all).toLocaleString();
+      }
+
+      if (filters.offset > 0 && filters.offset >= data.total) {
+        filters.offset = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1) * PAGE_SIZE;
+
+        return load();
+      }
+
       const filtered = Boolean(filters.q || filters.level || filters.status !== "open");
       results.replaceChildren(h("div", { className: "issues-panel" }, data.issues.length ? issueTable(data.issues) : issuesEmpty(filtered ? "filtered" : "quiet", clearFilters)), pager(data.total));
       liveStatus.textContent = `${Number(data.total).toLocaleString()} matching issues`;
@@ -576,13 +587,13 @@ async function issuesPage() {
 function issueTable(issues) {
   const rows = issues.map((issue) => {
     const link = h("a", { className: "issue-link", href: `#/issue/${Number(issue.id)}` },
-      h("strong", { className: "issue-type" }, issue.type || "Error"),
+      h("span", { className: "issue-title" }, h("strong", { className: "issue-type" }, issue.type || "Error"), levelBadge(issue.level)),
       h("span", { className: "issue-message" }, issue.message),
     );
     const metadata = h("div", { className: "issue-meta" },
-      h("span", { className: "issue-mobile-level" }, levelBadge(issue.level)),
+      h("span", { className: "issue-project", title: issue.project_name }, icon("folder"), h("span", {}, issue.project_name)),
       h("span", { className: `issue-status issue-status-${issue.status === "open" ? "open" : "closed"}` }, issue.status),
-      h("span", { title: when(issue.first_seen) }, `First seen ${ago(issue.first_seen)}`),
+      h("span", { className: "issue-first-seen", title: when(issue.first_seen) }, `First seen ${ago(issue.first_seen)}`),
     );
 
     if (issue.last_release) {
@@ -590,7 +601,6 @@ function issueTable(issues) {
     }
 
     return h("tr", {},
-      h("td", { className: "issue-level-cell" }, levelBadge(issue.level)),
       h("td", { className: "issue-description" }, link, metadata),
       h("td", { className: "issue-events" }, Number(issue.count).toLocaleString()),
       h("td", { className: "issue-last-seen", title: when(issue.last_seen) }, ago(issue.last_seen)),
@@ -599,7 +609,7 @@ function issueTable(issues) {
   });
 
   return h("table", { className: "issues-table" },
-    h("thead", {}, h("tr", {}, h("th", {}, "Level"), h("th", {}, "Issue"), h("th", { className: "issue-events" }, "Events"), h("th", {}, "Last seen"), h("th", {}, h("span", { className: "issues-sr-only" }, "View")))),
+    h("thead", {}, h("tr", {}, h("th", {}, "Issue"), h("th", { className: "issue-events" }, "Events"), h("th", {}, "Last seen"), h("th", {}, h("span", { className: "issues-sr-only" }, "View")))),
     h("tbody", {}, rows),
   );
 }
@@ -629,7 +639,7 @@ async function issuePage(id) {
 
   const { issue, samples, daily, today } = data;
   const message = h("p", { className: "error-text detail-message", role: "alert" });
-  const project = projectsCache?.find((item) => item.id === issue.project_id);
+  const project = issue.project_name;
   const status = ["open", "resolved", "ignored"].includes(issue.status) ? issue.status : "open";
   let changing = false;
 
@@ -704,7 +714,7 @@ async function issuePage(id) {
 
   renderSample(0);
   show(h("div", { className: "issue-detail" },
-    h("div", { className: "detail-breadcrumb" }, h("a", { href: "#/issues" }, icon("arrow-left"), "Issues"), h("span", {}, "/"), project ? h("span", {}, project.name) : null, project ? h("span", {}, "/") : null, h("span", { className: "detail-issue-id" }, `SNAG-${issue.id}`)),
+    h("div", { className: "detail-breadcrumb" }, h("a", { href: "#/issues" }, icon("arrow-left"), "Issues"), h("span", {}, "/"), project ? h("span", {}, project) : null, project ? h("span", {}, "/") : null, h("span", { className: "detail-issue-id" }, `OOOPS-${issue.id}`)),
     h("div", { className: "detail-heading" },
       h("div", { className: "detail-eyebrow" }, levelBadge(issue.level), h("span", { className: `detail-status detail-status-${status}` }, h("span", { className: "detail-status-dot" }), status)),
       h("h1", {}, issue.type || "Application error"),
@@ -846,12 +856,45 @@ async function copyProjectValue(value, button, message) {
   }
 }
 
+function projectDialog(title, content) {
+  const close = h("button", { type: "button", className: "dialog-close", ariaLabel: "Close", onclick: () => dialog.close() }, icon("close"));
+  const dialog = h("dialog", { className: "project-dialog", ariaLabel: title, onclose: () => dialog.remove() }, close, content);
+  app.append(dialog);
+  dialog.showModal();
+}
+
+function projectTable(projects) {
+  const rows = projects.map((project) => {
+    const today = project.today_items + project.today_dropped;
+    const button = h("button", {
+      type: "button", className: "project-open", ariaLabel: `Manage ${project.name}`,
+      onclick: () => projectDialog(project.name, projectCard(project)),
+    }, icon("folder"), h("span", {}, project.name));
+
+    return h("tr", {},
+      h("td", {}, button),
+      h("td", {}, h("div", { className: "settings-mono" }, `${today.toLocaleString()} / ${project.daily_item_cap.toLocaleString()}`),
+        h("progress", { max: project.daily_item_cap, value: Math.min(today, project.daily_item_cap), ariaLabel: "Daily usage" })),
+      h("td", { className: "num" }, project.today_dropped.toLocaleString()),
+      h("td", { className: "num" }, project.daily_new_issue_cap.toLocaleString()),
+      h("td", { className: "num" }, project.max_issues.toLocaleString()),
+      h("td", { className: "sub", title: when(project.created_at) }, new Date(project.created_at).toLocaleDateString()),
+      h("td", {}, icon("chevron-right")),
+    );
+  });
+
+  return h("div", { className: "project-table" }, h("table", { ariaLabel: "Projects" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Project"), h("th", {}, "Items today"), h("th", { className: "num" }, "Dropped"),
+      h("th", { className: "num" }, "New issues / day"), h("th", { className: "num" }, "Stored issue cap"), h("th", {}, "Created"), h("th", {}, ""))),
+    h("tbody", {}, rows)));
+}
+
 async function projectsPage(created) {
   const pageVersion = routeVersion;
   let projects;
 
   try {
-    projects = await loadProjects(true);
+    projects = await loadProjects();
   } catch (error) {
     if (pageVersion === routeVersion) {
       show(errorBox(error));
@@ -894,26 +937,34 @@ async function projectsPage(created) {
     h("label", {}, "Daily item cap", cap),
     submit,
   );
-  let setup = null;
+  const create = h("button", {
+    type: "button", className: "primary",
+    onclick: () => {
+      message.textContent = "";
+      form.reset();
+      cap.value = "5000";
+      projectDialog("Create project", h("section", { className: "project-create" }, h("h2", {}, "Create project"), form, message));
+      name.focus();
+    },
+  }, icon("plus"), "Create project");
+
+  show(
+    h("div", { className: "page-head projects-head" }, h("h1", {}, "Projects", h("span", { className: "tab-count" }, projects.length)), create),
+    projects.length ? projectTable(projects) : h("div", { className: "card settings-empty" }, icon("folder"), h("h2", {}, "No projects yet"), h("p", { className: "sub" }, "Create a project to get a public key and connect your app.")),
+  );
 
   if (created) {
     const snippet = setupSnippet(created);
     const copyMessage = h("p", { className: "error-text", role: "status" });
     const copy = h("button", { type: "button", onclick: () => copyProjectValue(snippet, copy, copyMessage) }, icon("copy"), "Copy snippet");
-    setup = h("section", { className: "card project-setup" },
+    const setup = h("section", { className: "card project-setup" },
       h("div", { className: "settings-card-head" }, h("div", {}, h("h2", {}, `Connect ${created.name}`), h("p", { className: "sub" }, "Install ooops-client, then initialize it in your app.")), copy),
       h("pre", {}, h("code", {}, snippet)),
       h("p", { className: "sub" }, "The public ingest key identifies this project. It does not grant dashboard access."),
       copyMessage,
     );
+    projectDialog(`Connect ${created.name}`, setup);
   }
-
-  show(
-    h("div", { className: "page-head" }, h("h1", {}, "Projects"), h("span", { className: "settings-count" }, `${projects.length} ${projects.length === 1 ? "project" : "projects"}`)),
-    h("section", { className: "card project-create" }, h("h2", {}, "Create a project"), form, message),
-    setup,
-    projects.length === 0 ? h("div", { className: "card settings-empty" }, icon("folder"), h("h2", {}, "No projects yet"), h("p", { className: "sub" }, "Create a project above to get a public key and connect your app.")) : h("div", { className: "project-grid" }, projects.map(projectCard)),
-  );
 }
 
 function projectCard(project) {
@@ -935,7 +986,7 @@ function projectCard(project) {
     },
   }, "Show");
   const copy = h("button", { type: "button", onclick: () => copyProjectValue(project.public_key, copy, message) }, icon("copy"), "Copy");
-  const saveButton = h("button", { type: "submit" }, "Save limits");
+  const saveButton = h("button", { type: "submit", className: "primary" }, "Save limits");
   const rotateButton = h("button", { type: "button", onclick: rotate }, "Rotate key");
   const deleteButton = h("button", { type: "button", className: "danger", onclick: remove }, icon("trash"), "Delete project");
 

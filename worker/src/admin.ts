@@ -294,26 +294,27 @@ function intParam(params: URLSearchParams, name: string, fallback: number): numb
 async function listIssues(env: Env, params: URLSearchParams): Promise<Response> {
   const projectId = params.get("project_id") ?? "";
 
-  if (!/^\d{1,15}$/.test(projectId)) {
-    return json({ error: "project_id is required" }, 400);
+  if (projectId !== "all" && !/^[1-9]\d{0,14}$/.test(projectId)) {
+    return json({ error: "project_id must be an id or all" }, 400);
   }
 
-  const where = ["project_id = ?"];
-  const values: unknown[] = [Number(projectId)];
-  const status = params.get("status");
+  const where = ["p.id = i.project_id"];
+  const values: unknown[] = [];
+
+  if (projectId !== "all") {
+    where.push("i.project_id = ?");
+    values.push(Number(projectId));
+  }
+
+  const status = params.get("status") || "";
   const level = params.get("level");
   const query = params.get("q") ?? "";
   const sort = params.get("sort") ?? "last_seen";
   const limit = intParam(params, "limit", DEFAULT_PAGE);
   const offset = intParam(params, "offset", 0);
 
-  if (status !== null && status !== "") {
-    if (!STATUSES.has(status)) {
-      return json({ error: "bad status" }, 400);
-    }
-
-    where.push("status = ?");
-    values.push(status);
+  if (status && !STATUSES.has(status)) {
+    return json({ error: "bad status" }, 400);
   }
 
   if (level !== null && level !== "") {
@@ -343,22 +344,31 @@ async function listIssues(env: Env, params: URLSearchParams): Promise<Response> 
     return json({ error: "bad offset" }, 400);
   }
 
-  const filter = where.join(" AND ");
-  const [rows, total] = await env.DB.batch<Record<string, unknown>>([
+  // Count all tabs in the same scan, before applying status and pagination.
+  const from = `FROM issues i JOIN projects p ON ${where.join(" AND ")}`;
+  const [rows, summary] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare(
-      `SELECT id, fingerprint, level, type, message, status, count, first_seen, last_seen, last_release
-       FROM issues WHERE ${filter} ORDER BY ${sort} DESC, id DESC LIMIT ? OFFSET ?`,
-    ).bind(...values, limit, offset),
-    env.DB.prepare(`SELECT COUNT(*) AS n FROM issues WHERE ${filter}`).bind(...values),
+      `SELECT i.id, project_id, p.name AS project_name, fingerprint, level, type, message, status,
+         count, first_seen, last_seen, last_release
+       ${from} ${status ? "WHERE status = ?" : ""} ORDER BY ${sort} DESC, i.id DESC LIMIT ? OFFSET ?`,
+    ).bind(...values, ...(status ? [status] : []), limit, offset),
+    env.DB.prepare(`SELECT status, COUNT(*) AS n ${from} GROUP BY status`).bind(...values),
   ]);
+  const counts: Record<string, number> = { open: 0, resolved: 0, ignored: 0 };
 
-  return json({ issues: rows!.results, total: total!.results[0]!.n });
+  for (const row of summary!.results) {
+    counts[String(row.status)] = Number(row.n);
+  }
+
+  const total = status ? counts[status] : Object.values(counts).reduce((sum, n) => sum + n, 0);
+
+  return json({ issues: rows!.results, total, counts });
 }
 
 async function getIssue(env: Env, id: number): Promise<Response> {
   const today = dayOf(clock.now());
   const [issue, samples, daily] = await env.DB.batch<Record<string, unknown>>([
-    env.DB.prepare("SELECT * FROM issues WHERE id = ?").bind(id),
+    env.DB.prepare("SELECT i.*, p.name AS project_name FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.id = ?").bind(id),
     env.DB.prepare("SELECT slot, ts, release, environment, data FROM samples WHERE issue_id = ? ORDER BY ts DESC").bind(id),
     env.DB.prepare("SELECT day, count FROM issue_daily WHERE issue_id = ? AND day > ? AND day <= ? ORDER BY day").bind(
       id,

@@ -1,12 +1,12 @@
 "use strict";
 
 let analyticsDays = 30;
-let analyticsProject = "";
 
 async function analyticsPage() {
   const pageVersion = routeVersion;
   const content = h("div", { className: "analytics-content", ariaLive: "polite" });
-  const projectSelect = h("select", { ariaLabel: "Analytics project" }, h("option", { value: "" }, "All projects"));
+  let analyticsProject = "all";
+  const projectSelect = h("div", { className: "analytics-project" });
   const range = h("div", { className: "analytics-range", role: "group", ariaLabel: "Time range" });
   const refresh = h("button", { type: "button", title: "Refresh analytics", ariaLabel: "Refresh analytics" }, icon("refresh"));
   const page = h("div", { className: "analytics-page" },
@@ -22,7 +22,7 @@ async function analyticsPage() {
     const version = ++request;
     const params = new URLSearchParams({ days: String(analyticsDays) });
 
-    if (analyticsProject) {
+    if (analyticsProject !== "all") {
       params.set("project_id", analyticsProject);
     }
 
@@ -61,10 +61,6 @@ async function analyticsPage() {
     range.append(button);
   }
 
-  projectSelect.addEventListener("change", () => {
-    analyticsProject = projectSelect.value;
-    load();
-  });
   refresh.addEventListener("click", load);
   show(page);
 
@@ -75,15 +71,12 @@ async function analyticsPage() {
       return;
     }
 
-    for (const project of projects) {
-      projectSelect.append(h("option", { value: String(project.id) }, project.name));
-    }
-
-    if (!projects.some((project) => String(project.id) === analyticsProject)) {
-      analyticsProject = "";
-    }
-
-    projectSelect.value = analyticsProject;
+    analyticsProject = currentProjectId(projects);
+    projectSelect.append(projectPicker(projects, analyticsProject, (value) => {
+      analyticsProject = value;
+      localStorage.setItem("snag.project", value);
+      load();
+    }).root);
     await load();
   } catch (error) {
     if (current()) {

@@ -7,7 +7,7 @@
     "deploy": "cf deploy --profile risan",
     "test": "vitest run && npm run test:sourcemaps && npm run check:dashboard",
     "typecheck": "tsc --noEmit",
-    "check:dashboard": "node --check public/app.js && node --check public/analytics.js && node --check public/sourcemaps.js && node scripts/build-dashboard.mjs --check && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"\\'\\'']style' public/",
+    "check:dashboard": "node --check public/app.js && node --check public/picker.js && node --check public/analytics.js && node --check public/sourcemaps.js && node scripts/build-dashboard.mjs --check && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"\\'\\'']style' public/",
     "build:dashboard": "node scripts/build-dashboard.mjs",
     "test:sourcemaps": "node --test test/dashboard/sourcemaps.node.mjs",
     "predev": "npm run build:dashboard",

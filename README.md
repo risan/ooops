@@ -122,9 +122,10 @@ to try again after 00:00 UTC.
 per project), its issues by key, and the project's row, so tens of rows. The
 new-issue caps need no scan: the day's new issues are counted in the usage
 row (by server time, so a client's timestamps cannot dodge the cap) and the
-project row keeps its issue count. The dashboard's issue list reads the
-selected project's issues (up to 2,000) twice: once for the page, once for
-the total.
+project row keeps its issue count. The issue list reads the selected
+project's issues twice, once for the page and once for counts by status.
+**All projects** covers all live projects in those two queries. For a
+large workspace, select one project to reduce D1 reads.
 
 The cleanup is the biggest reader. With N issues in the database, the 03:00
 run reads about 7N rows: one scan for retention, one scan plus a project
@@ -294,6 +295,13 @@ project, exact sample release and generated URL pathname/query. Maps stay
 in browser-local IndexedDB and are not uploaded. Mapping changes only the
 displayed stack; it does not change stored events or fingerprints.
 
+## Dashboard
+
+Issues and Analytics share the project selection. Search by project name,
+choose **All projects**, or clear the current selection with ×. Status counts
+reflect the project, level and submitted text search across all pages.
+Select a project row under Projects to manage its limits and ingest key.
+
 ## Analytics
 
 The dashboard's Analytics view summarizes retained events over **7 or 30 UTC
@@ -415,13 +423,16 @@ GET    /api/admin/me
 GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
 PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
-GET    /api/admin/issues?project_id=&status=&level=&q=&sort=last_seen|count&limit=1..100&offset=
+GET    /api/admin/issues?project_id=<id|all>&status=&level=&q=&sort=last_seen|count&limit=1..100&offset=
 GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
 PATCH  /api/admin/issues/:id {status: open|resolved|ignored}
 DELETE /api/admin/issues/:id
 GET    /api/admin/usage
 GET    /api/admin/analytics?days=7|30&project_id=<optional id>
 ```
+
+The issue list returns `issues` with project names and IDs, the matching
+`total`, and per-status `counts` before the status filter and pagination.
 
 Analytics defaults to 30 days. Its response contains `today` (UTC day
 number), `days`, `project_id`, `totals`, zero-filled `daily` counts, `levels`,
