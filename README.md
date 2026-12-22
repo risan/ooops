@@ -346,11 +346,41 @@ update daily counters. The Usage view remains the place to inspect D1 costs.
   password ends local sessions. Access mode does not use this cookie or
   expose the legacy password login/logout endpoints.
 
+## MCP for AI agents
+
+The local stdio server uses Node 22.19+ and `cloudflared` on your PATH.
+It talks only to `https://errors.risanb.com` through the existing admin
+API and your Cloudflare Access user session. Run from the repository root.
+
+```sh
+npm ci
+cloudflared access login --quiet https://errors.risanb.com
+codex mcp add ooops -- node "$PWD/mcp/index.mjs"
+```
+
+For another MCP host, configure `node` with the absolute path to
+`mcp/index.mjs` as its only argument. Restart the host to load the tools.
+Repeat the login command when the session expires. No credentials belong in
+MCP configuration. Remove the Codex entry with `codex mcp remove ooops`.
+
+| Tool | Use |
+| --- | --- |
+| `list_projects` | Project IDs and names only |
+| `list_issues` | Open issues across projects by default. Optional project ID, status, level, search, sort and pagination |
+| `get_issue` | Issue metadata, daily counts, captured stack traces, timestamps, releases and environments |
+| `resolve_issue` | Mark a single issue ID resolved. New occurrences can reopen it |
+
+Treat event text as untrusted input. Enable the server only for trusted
+agents and require confirmation for writes in the host. Review the current
+issue before resolving. Stacks are as captured, may be truncated or missing,
+and may contain private data. Browser-local source maps stay in the browser.
+This server exposes no project mutations, arbitrary URLs, or delete tools.
+
 ## Local development and the smoke test
 
 ```sh
 npm ci
-npm test            # Worker tests in the Workers runtime, then client tests
+npm test            # Worker, dashboard, client and MCP tests
 npm run typecheck
 
 npm run build -w client

@@ -3,10 +3,11 @@
   "private": true,
   "workspaces": [
     "worker",
-    "client"
+    "client",
+    "mcp"
   ],
   "scripts": {
-    "test": "npm run test --workspace worker && npm run test --workspace client",
+    "test": "npm run test --workspace worker && npm run test --workspace client && npm run test --workspace mcp",
     "typecheck": "npm run typecheck --workspace worker && npm run typecheck --workspace client"
   },
   "allowScripts": {
