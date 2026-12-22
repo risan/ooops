@@ -13,7 +13,8 @@ up the quota your other D1 apps share.
 
 ```
 ooops/
-  worker/   the Worker: ingest API, admin API, cleanup cron, dashboard (public/)
+  worker/   the Worker: ingest API, admin API, cleanup cron
+  dashboard/  Vue dashboard served by the Worker
   client/   ooops-client
   scripts/  smoke.mjs, the end-to-end check against `cf dev` or a live instance
 ```
@@ -323,9 +324,9 @@ update daily counters. The Usage view remains the place to inspect D1 costs.
   account budget bound the damage, and you can rotate a key from the
   dashboard (the old key stops working within a minute).
 - **Event text is untrusted.** The dashboard never inserts it as HTML (only
-  `textContent` and DOM properties), and a strict `Content-Security-Policy`
+  Vue text interpolation and DOM properties), and a strict `Content-Security-Policy`
   (`script-src 'self'`, no inline script or style) is set through
-  `worker/public/_headers`.
+  `dashboard/static/_headers`.
 - **Cloudflare Access protects the whole hostname.** Only exact health and
   ingest paths have public overrides, including `OPTIONS`. Trailing-slash
   and child paths remain protected. The owner
@@ -392,6 +393,15 @@ npm run dev                             # cf dev, risan profile -> http://localh
 # in another terminal, from the repo root:
 SNAG_URL=http://localhost:8787 SNAG_PASSWORD_FILE=/path/to/local-password node scripts/smoke.mjs
 ```
+
+### Dashboard development
+
+Edit Vue components and Tailwind styles in `dashboard/`. From the
+repository root, run `npm run format -w dashboard` for Oxfmt and
+`npm run lint -w dashboard` for Oxlint. The dashboard check runs both in check
+mode, verifies safe rendering, and builds production assets with Vite.
+The npm dev and deploy commands rebuild `worker/dist/` automatically.
+Run `npm run build:dashboard -w worker` before invoking `cf deploy` directly.
 
 Use `http://localhost:8787` for both the browser and smoke script. The dev
 command pins the local upstream hostname and HTTP scheme so the Worker's

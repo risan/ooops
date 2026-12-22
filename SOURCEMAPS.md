@@ -59,9 +59,8 @@ lookup from `@jridgewell/trace-mapping`, with browser columns converted from
 one-based to zero-based and back. No surrounding original-source snippets are
 shown.
 
-The browser dependency is bundled locally, pinned by the npm lockfile. Rebuild
-with `npm run build:dashboard --workspace worker`; commit `worker/public/sourcemaps.js`
-with source changes. `npm run check:dashboard --workspace worker` rejects stale
-bundles, and the worker test command includes this check. The committed bundle
-also supports direct `cf deploy`; npm dev/deploy commands rebuild it first.
+Vite bundles the browser dependency locally from the npm lockfile. The
+dashboard build includes the map reader, and the generated files stay out of
+Git. Run `npm run build:dashboard --workspace worker` before a direct
+`cf deploy`. The npm dev and deploy commands build the dashboard automatically.
 Focused tests run with `npm run test:sourcemaps --workspace worker`.

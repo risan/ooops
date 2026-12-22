@@ -1,0 +1,184 @@
+<script setup>
+import { computed, ref } from "vue";
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Trash2 } from "@lucide/vue";
+import { api } from "./api";
+import { useResource } from "./data";
+import { ago, when } from "./time";
+import Level from "./Level.vue";
+import Sample from "./Sample.vue";
+import ActivityChart from "./ActivityChart.vue";
+const props = defineProps({ id: String });
+const path = "/api/admin/issues/" + props.id;
+const { data, error, refresh } = useResource(path);
+const issue = computed(() => data.value?.issue);
+const index = ref(0);
+const sample = computed(() => data.value.samples[index.value]);
+const busy = ref(false);
+const message = ref("");
+async function change(status) {
+  if (!status && !confirm("Delete this issue and its samples? New events will create it again.")) {
+    return;
+  }
+
+  busy.value = true;
+  message.value = "";
+  try {
+    if (status) {
+      await api("PATCH", path, { status });
+      issue.value.status = status;
+    } else {
+      await api("DELETE", path);
+      if (location.hash === "#/issue/" + props.id) {
+        location.hash = "#/issues";
+      }
+    }
+  } catch (e) {
+    message.value = e.message;
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+<template>
+  <nav aria-label="Breadcrumb" class="flex items-center gap-3 text-[13px] text-muted mb-6">
+    <a href="#/issues" class="inline-flex items-center gap-2 hover:text-ink">
+      <ArrowLeft />
+      Issues
+    </a>
+    <template v-if="issue">
+      <span>/</span>
+      <span class="truncate">{{ issue.project_name }}</span>
+      <span>/</span>
+      <code class="text-ink shrink-0">OOOPS-{{ issue.id }}</code>
+    </template>
+  </nav>
+  <div v-if="error" role="alert" class="empty card">
+    {{ error }}
+    <button @click="refresh">Try again</button>
+  </div>
+  <p v-else-if="!issue" role="status">Loading issue…</p>
+  <template v-else>
+    <header class="mb-7">
+      <div class="flex flex-wrap gap-4 justify-between items-center mb-3">
+        <div class="flex gap-3 items-center flex-wrap">
+          <h1>{{ issue.type || "Application error" }}</h1>
+          <Level :level="issue.level" />
+          <span class="flex items-center gap-1.5 capitalize font-medium text-xs">
+            <span
+              class="size-2 rounded-full"
+              :class="issue.status === 'open' ? 'bg-amber-500' : 'bg-zinc-400'"
+            />
+            {{ issue.status }}
+          </span>
+        </div>
+        <div class="flex items-center gap-2 max-sm:order-last">
+          <button
+            v-if="issue.status !== 'resolved'"
+            class="btn primary"
+            :disabled="busy"
+            @click="change('resolved')"
+          >
+            <Check />
+            Resolve issue
+          </button>
+          <button
+            v-if="issue.status !== 'open'"
+            class="btn"
+            :class="{ primary: issue.status === 'resolved' }"
+            :disabled="busy"
+            @click="change('open')"
+          >
+            Reopen
+          </button>
+          <button
+            v-if="issue.status !== 'ignored'"
+            class="btn"
+            :disabled="busy"
+            @click="change('ignored')"
+          >
+            Ignore
+          </button>
+          <button
+            class="btn icon-btn text-muted hover:text-accent"
+            title="Delete issue"
+            aria-label="Delete issue"
+            :disabled="busy"
+            @click="change(null)"
+          >
+            <Trash2 />
+          </button>
+        </div>
+      </div>
+      <p class="font-mono text-zinc-700 leading-6 max-w-[100ch] whitespace-pre-wrap">
+        {{ issue.message }}
+      </p>
+      <p v-if="message" role="alert" class="error mt-3">{{ message }}</p>
+    </header>
+    <div
+      class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem] xl:grid-cols-[minmax(0,1fr)_20rem] items-start"
+    >
+      <section class="min-w-0 border-t border-line pt-5">
+        <div class="flex items-center justify-between gap-2">
+          <h2>Event sample</h2>
+          <div v-if="data.samples.length > 1" class="flex items-center gap-2">
+            <span class="sub mr-1" role="status">{{ index + 1 }} of {{ data.samples.length }}</span>
+            <button
+              class="btn icon-btn size-8 min-h-8"
+              aria-label="Previous sample"
+              :disabled="!index"
+              @click="index--"
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              class="btn icon-btn size-8 min-h-8"
+              aria-label="Next sample"
+              :disabled="index === data.samples.length - 1"
+              @click="index++"
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        </div>
+        <Sample v-if="sample" :key="sample.slot" :sample="sample" :project-id="issue.project_id" />
+        <p v-else class="card empty mt-4">
+          Counts are recorded, but no event sample is stored for this issue.
+        </p>
+      </section>
+      <aside class="grid gap-5 sm:max-lg:grid-cols-2">
+        <section class="card p-5">
+          <h2>Issue overview</h2>
+          <dl class="mt-4 space-y-4 text-[13px]">
+            <div class="flex justify-between">
+              <dt class="text-muted">Total events</dt>
+              <dd class="font-semibold">{{ issue.count.toLocaleString() }}</dd>
+            </div>
+            <div
+              v-for="[label, time] in [
+                ['First seen', issue.first_seen],
+                ['Last seen', issue.last_seen],
+              ]"
+              :key="label"
+              class="flex gap-3 justify-between"
+            >
+              <dt class="text-muted">{{ label }}</dt>
+              <dd class="text-right font-medium">
+                {{ ago(time) }}
+                <span class="mt-1 text-muted text-xs block font-normal">{{ when(time) }}</span>
+              </dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-muted shrink-0">Latest release</dt>
+              <dd class="font-mono">{{ issue.last_release || "Unversioned" }}</dd>
+            </div>
+          </dl>
+          <details class="mt-5 border-t border-line pt-4 text-[13px]">
+            <summary class="font-medium">Issue fingerprint</summary>
+            <code class="mt-3 block text-muted wrap-anywhere">{{ issue.fingerprint }}</code>
+          </details>
+        </section>
+        <ActivityChart :daily="data.daily" :today="data.today" :days="30" />
+      </aside>
+    </div>
+  </template>
+</template>

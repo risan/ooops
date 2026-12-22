@@ -1,0 +1,168 @@
+<script setup>
+import { computed, nextTick, ref, useId } from "vue";
+import { Check, ChevronDown, Search, X } from "@lucide/vue";
+const props = defineProps({
+  label: String,
+  options: Array,
+  icon: [Function, Object],
+  searchable: Boolean,
+  alignLeft: Boolean,
+});
+const model = defineModel({ type: String, required: true });
+const id = useId();
+const trigger = ref(null);
+const search = ref(null);
+const query = ref("");
+const open = ref(false);
+const active = ref(0);
+const caption = computed(() => props.options.find(([key]) => key === model.value)?.[1]);
+const matches = computed(() =>
+  props.options.filter(([, name]) => name.toLowerCase().includes(query.value.trim().toLowerCase())),
+);
+const highlighted = computed(() =>
+  open.value && matches.value.length ? id + "-" + active.value : undefined,
+);
+
+function highlight(index) {
+  active.value = index;
+  nextTick(() => document.getElementById(highlighted.value)?.scrollIntoView({ block: "nearest" }));
+}
+
+function toggle() {
+  open.value = !open.value;
+  if (open.value) {
+    query.value = "";
+    highlight(
+      Math.max(
+        0,
+        props.options.findIndex(([key]) => key === model.value),
+      ),
+    );
+    nextTick(() => search.value?.focus());
+  }
+}
+
+function close() {
+  open.value = false;
+  trigger.value.focus();
+}
+
+function choose(value) {
+  model.value = value;
+  close();
+}
+
+function keydown(event) {
+  if (event.isComposing) {
+    return;
+  }
+
+  if (["ArrowUp", "ArrowDown"].includes(event.key)) {
+    event.preventDefault();
+    if (!open.value) {
+      toggle();
+    } else if (matches.value.length) {
+      const count = matches.value.length;
+      highlight((active.value + (event.key === "ArrowDown" ? 1 : -1) + count) % count);
+    }
+  } else if (open.value && (event.key === "Enter" || (!props.searchable && event.key === " "))) {
+    event.preventDefault();
+    if (matches.value[active.value]) {
+      choose(matches.value[active.value][0]);
+    }
+  } else if (open.value && event.key === "Escape") {
+    event.preventDefault();
+    close();
+  }
+}
+
+function blur(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) {
+    open.value = false;
+  }
+}
+</script>
+<template>
+  <div class="relative min-w-0" :class="{ 'project-picker': searchable }" @focusout="blur">
+    <button
+      ref="trigger"
+      type="button"
+      class="btn picker-trigger w-full"
+      :class="{ 'pr-10': searchable && model !== 'all' }"
+      :title="caption"
+      :aria-label="label + ', ' + caption"
+      :role="searchable ? undefined : 'combobox'"
+      :aria-expanded="open"
+      aria-haspopup="listbox"
+      :aria-controls="open ? id : undefined"
+      :aria-activedescendant="searchable ? undefined : highlighted"
+      @click="toggle"
+      @keydown="keydown"
+    >
+      <component :is="icon" class="text-muted" />
+      <span class="truncate">{{ caption }}</span>
+      <ChevronDown class="ml-auto text-muted" />
+    </button>
+    <button
+      v-if="searchable && model !== 'all'"
+      type="button"
+      aria-label="Clear project selection"
+      class="picker-clear absolute right-1 top-1 size-8 flex items-center justify-center text-muted hover:bg-paper rounded"
+      @click="choose('all')"
+    >
+      <X />
+    </button>
+    <div
+      v-if="open"
+      class="absolute top-full mt-2 z-10 card shadow-lg min-w-full p-1.5"
+      :class="[
+        searchable ? 'w-64 max-w-[90vw] max-sm:w-full' : 'w-40',
+        alignLeft ? 'left-0' : 'right-0',
+      ]"
+    >
+      <div
+        v-if="searchable"
+        class="picker-search flex items-center gap-2 px-2 py-1 mb-1 border-b border-line"
+      >
+        <Search class="text-muted" />
+        <input
+          ref="search"
+          v-model="query"
+          class="py-2 w-full min-w-0 focus:outline-none"
+          role="combobox"
+          aria-label="Search projects"
+          placeholder="Search projects…"
+          :aria-controls="id"
+          :aria-activedescendant="highlighted"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          @input="highlight(0)"
+          @keydown="keydown"
+        />
+      </div>
+      <div
+        :id="id"
+        role="listbox"
+        :aria-label="label"
+        class="max-h-60 overflow-y-auto"
+        @mousedown.prevent
+      >
+        <div
+          v-for="([value, name], index) in matches"
+          :id="id + '-' + index"
+          :key="value"
+          role="option"
+          :aria-selected="value === model"
+          class="flex cursor-pointer gap-2 items-center justify-between rounded-md p-2.5 wrap-anywhere"
+          :class="{ 'bg-zinc-100': index === active }"
+          @pointermove="active = index"
+          @click="choose(value)"
+        >
+          {{ name }}
+          <Check v-if="value === model" />
+        </div>
+        <p v-if="!matches.length" role="status" class="sub p-3">No projects found</p>
+      </div>
+    </div>
+  </div>
+</template>

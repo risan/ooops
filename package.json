@@ -4,7 +4,8 @@
   "workspaces": [
     "worker",
     "client",
-    "mcp"
+    "mcp",
+    "dashboard"
   ],
   "scripts": {
     "test": "npm run test --workspace worker && npm run test --workspace client && npm run test --workspace mcp",

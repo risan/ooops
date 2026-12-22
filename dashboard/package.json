@@ -1,0 +1,24 @@
+{
+  "name": "ooops-dashboard",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "lint": "oxlint --vue-plugin .",
+    "format": "oxfmt --write .",
+    "check": "npm run lint && oxfmt --check ."
+  },
+  "dependencies": {
+    "@jridgewell/trace-mapping": "0.3.31",
+    "@lucide/vue": "^1.94.0",
+    "vue": "^3.5.48"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.5"
+  }
+}

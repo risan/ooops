@@ -5,10 +5,10 @@
   "scripts": {
     "dev": "cf dev --profile risan -- --local-upstream localhost:8787 --upstream-protocol http",
     "deploy": "cf deploy --profile risan",
-    "test": "vitest run && npm run test:sourcemaps && npm run check:dashboard",
+    "test": "npm run check:dashboard && vitest run && npm run test:sourcemaps",
     "typecheck": "tsc --noEmit",
-    "check:dashboard": "node --check public/app.js && node --check public/picker.js && node --check public/analytics.js && node --check public/sourcemaps.js && node scripts/build-dashboard.mjs --check && ! grep -rnE 'innerHTML|insertAdjacentHTML|outerHTML|document\\.write|setAttribute\\([\"\\'\\'']style' public/",
-    "build:dashboard": "node scripts/build-dashboard.mjs",
+    "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs && npm run build:dashboard",
+    "build:dashboard": "npm run build -w ooops-dashboard",
     "test:sourcemaps": "node --test test/dashboard/sourcemaps.node.mjs",
     "predev": "npm run build:dashboard",
     "predeploy": "npm run build:dashboard"
@@ -23,7 +23,6 @@
     "wrangler": "^4.176.0"
   },
   "dependencies": {
-    "@jridgewell/trace-mapping": "0.3.31",
     "jose": "^6.3.1"
   }
 }

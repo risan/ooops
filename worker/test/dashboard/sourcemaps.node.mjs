@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
-import { assetPath, checkMapAsset, stackFrames, parseMap, mappedFrame, mapRecord, forgetScope } from "../../dashboard/sourcemaps.js";
+import { assetPath, checkMapAsset, stackFrames, parseMap, mappedFrame, mapRecord, forgetScope } from "../../../dashboard/sourcemaps.js";
 
 const map = JSON.stringify({ version: 3, file: "app.min.js", sources: ["../src/checkout.ts"], sourcesContent: ["throw new Error('example');"], names: ["calculateTotal"], mappings: "AAAAA" });
 

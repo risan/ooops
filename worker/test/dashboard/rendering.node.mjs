@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { glob, readFile } from "node:fs/promises";
+import { effectScope, nextTick, ref } from "vue";
+import { session, api } from "../../../dashboard/api.js";
+import { useResource } from "../../../dashboard/data.js";
+
+test("dashboard treats event values as text under the production CSP", async () => {
+  const source = new URL("../../../dashboard/", import.meta.url);
+  let files = 0;
+  for await (const file of glob("**/*.{vue,js,html}", { cwd: source, exclude: ["node_modules/**"] })) {
+    const content = await readFile(new URL(file, source), "utf8");
+    assert.doesNotMatch(content, /v-html|innerHTML|insertAdjacentHTML|outerHTML|document\.write|setAttribute\(["']style|:style=/i, file);
+    files++;
+  }
+
+  assert.ok(files > 0);
+});
+
+test("changing filters discards a slow response for the previous project", async (t) => {
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const first = Promise.withResolvers();
+  t.mock.method(globalThis, "fetch", async (path) =>
+    path === "/one" ? first.promise : Response.json({ name: "second" }),
+  );
+
+  const path = ref("/one");
+  const { data } = scope.run(() => useResource(path));
+  path.value = "/two";
+  await nextTick();
+  await t.waitFor(() => data.value?.name === "second");
+  first.resolve(Response.json({ name: "first" }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(data.value.name, "second");
+});
+
+test("an Access redirect stops further requests until the user reconnects", async (t) => {
+  session.mode = "access";
+  t.after(() => {
+    session.mode = null;
+    session.problem = null;
+  });
+
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 302 }));
+  await assert.rejects(api("PATCH", "/api/admin/issues/1", { status: "resolved" }), /reconnect/i);
+  assert.equal(fetch.mock.calls[0].arguments[1].redirect, "manual");
+  assert.equal(session.problem, "expired");
+  await assert.rejects(api("GET", "/api/admin/projects"), /reconnect/i);
+  assert.equal(fetch.mock.callCount(), 1);
+});

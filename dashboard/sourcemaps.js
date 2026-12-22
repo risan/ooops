@@ -17,23 +17,31 @@ export function assetPath(value) {
 }
 
 export function stackFrames(stack) {
-  return String(stack).split("\n").map((text) => {
-    // V8/Chromium and Firefox/WebKit put the location at the end of a frame.
-    const match = text.match(/((?:https?:\/\/|\/)[^\s()]+):(\d+):(\d+)\)?\s*$/);
+  return String(stack)
+    .split("\n")
+    .map((text) => {
+      // V8/Chromium and Firefox/WebKit put the location at the end of a frame.
+      const match = text.match(/((?:https?:\/\/|\/)[^\s()]+):(\d+):(\d+)\)?\s*$/);
 
-    if (!match) {
-      return { text };
-    }
+      if (!match) {
+        return { text };
+      }
 
-    const line = Number(match[2]);
-    const column = Number(match[3]);
+      const line = Number(match[2]);
+      const column = Number(match[3]);
 
-    if (!Number.isSafeInteger(line) || !Number.isSafeInteger(column) || line < 1 || column < 1) {
-      return { text };
-    }
+      if (!Number.isSafeInteger(line) || !Number.isSafeInteger(column) || line < 1 || column < 1) {
+        return { text };
+      }
 
-    return { text, asset: assetPath(match[1]), line, column, location: match[0].replace(/\)\s*$/, "") };
-  });
+      return {
+        text,
+        asset: assetPath(match[1]),
+        line,
+        column,
+        location: match[0].replace(/\)\s*$/, ""),
+      };
+    });
 }
 
 export function parseMap(text) {
@@ -43,11 +51,26 @@ export function parseMap(text) {
 
   const map = JSON.parse(text);
 
-  if (!map || map.version !== 3 || !Array.isArray(map.sources) || !Array.isArray(map.names) || typeof map.mappings !== "string" || map.sections || !map.sources.every((source) => typeof source === "string") || !map.names.every((name) => typeof name === "string") || (map.sourceRoot !== undefined && typeof map.sourceRoot !== "string") || !/^[A-Za-z0-9+/,;]*$/.test(map.mappings)) {
+  if (
+    !map ||
+    map.version !== 3 ||
+    !Array.isArray(map.sources) ||
+    !Array.isArray(map.names) ||
+    typeof map.mappings !== "string" ||
+    map.sections ||
+    !map.sources.every((source) => typeof source === "string") ||
+    !map.names.every((name) => typeof name === "string") ||
+    (map.sourceRoot !== undefined && typeof map.sourceRoot !== "string") ||
+    !/^[A-Za-z0-9+/,;]*$/.test(map.mappings)
+  ) {
     throw new Error("Unsupported source map. Choose a standard version 3 .map file.");
   }
 
-  if (map.sourcesContent !== undefined && (!Array.isArray(map.sourcesContent) || !map.sourcesContent.every((source) => source === null || typeof source === "string"))) {
+  if (
+    map.sourcesContent !== undefined &&
+    (!Array.isArray(map.sourcesContent) ||
+      !map.sourcesContent.every((source) => source === null || typeof source === "string"))
+  ) {
     throw new Error("Invalid source content in map.");
   }
 
@@ -74,7 +97,9 @@ export function parseMap(text) {
       let continued = false;
 
       for (const character of segment) {
-        const digit = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(character);
+        const digit = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(
+          character,
+        );
         continued = digit >= 32;
 
         if (!continued) {
@@ -97,7 +122,14 @@ export function parseMap(text) {
     for (const segment of line) {
       segments += 1;
 
-      if (segments > 500000 || ![1, 4, 5].includes(segment.length) || !segment.every((value) => Number.isSafeInteger(value) && value >= 0) || segment[0] < previous || (segment.length > 1 && segment[1] >= map.sources.length) || (segment.length === 5 && segment[4] >= map.names.length)) {
+      if (
+        segments > 500000 ||
+        ![1, 4, 5].includes(segment.length) ||
+        !segment.every((value) => Number.isSafeInteger(value) && value >= 0) ||
+        segment[0] < previous ||
+        (segment.length > 1 && segment[1] >= map.sources.length) ||
+        (segment.length === 5 && segment[4] >= map.names.length)
+      ) {
         throw new Error("Invalid or overly complex source map.");
       }
 
@@ -110,8 +142,13 @@ export function parseMap(text) {
 
 export function checkMapAsset(trace, asset) {
   if (trace.file !== undefined && trace.file !== null) {
-    if (typeof trace.file !== "string" || trace.file.split("/").pop() !== asset.split("?")[0].split("/").pop()) {
-      throw new Error("Map file does not match the selected asset. Choose its exact generated asset path.");
+    if (
+      typeof trace.file !== "string" ||
+      trace.file.split("/").pop() !== asset.split("?")[0].split("/").pop()
+    ) {
+      throw new Error(
+        "Map file does not match the selected asset. Choose its exact generated asset path.",
+      );
     }
   }
 }
@@ -131,7 +168,12 @@ export function mappedFrame(frame, trace) {
 
     const name = original.name ? ` [${original.name}]` : "";
 
-    return frame.text.replace(frame.location, () => `${original.source}:${original.line}:${original.column + 1}`) + name;
+    return (
+      frame.text.replace(
+        frame.location,
+        () => `${original.source}:${original.line}:${original.column + 1}`,
+      ) + name
+    );
   } catch {
     return frame.text;
   }
@@ -167,9 +209,19 @@ export async function mapRecord(action, project, release, asset, text, indexedDB
       const transaction = db.transaction("maps", action === "get" ? "readonly" : "readwrite");
       const store = transaction.objectStore("maps");
       const key = [String(project), release, asset];
-      const request = action === "get" ? store.get(key) : action === "delete" ? store.delete(key) : store.put({ project: String(project), release, asset, text });
+      const request =
+        action === "get"
+          ? store.get(key)
+          : action === "delete"
+            ? store.delete(key)
+            : store.put({ project: String(project), release, asset, text });
       transaction.oncomplete = () => resolve(request.result?.text || null);
-      transaction.onerror = () => reject(new Error("Could not save or read local source maps. Browser storage may be full or unavailable."));
+      transaction.onerror = () =>
+        reject(
+          new Error(
+            "Could not save or read local source maps. Browser storage may be full or unavailable.",
+          ),
+        );
       transaction.onabort = transaction.onerror;
     });
   } finally {
@@ -194,8 +246,20 @@ export function attach({ projectId, release, stack, container, onChange }) {
   const traces = new Map();
   const panel = element("details", "", "source-maps");
   panel.append(element("summary", "Private source maps"));
-  panel.append(element("p", "Import hidden .map files from your build to read original frames. Maps stay in this browser; nothing is uploaded or fetched.", "sub"));
-  panel.append(element("p", `Sample release: ${release || "not provided"}. Storage is separate for each project, release and exact asset path.`, "sub"));
+  panel.append(
+    element(
+      "p",
+      "Import hidden .map files from your build to read original frames. Maps stay in this browser; nothing is uploaded or fetched.",
+      "sub",
+    ),
+  );
+  panel.append(
+    element(
+      "p",
+      `Sample release: ${release || "not provided"}. Storage is separate for each project, release and exact asset path.`,
+      "sub",
+    ),
+  );
   const status = element("p", "", "source-map-status");
   status.setAttribute("role", "status");
   const select = element("select");
@@ -219,7 +283,11 @@ export function attach({ projectId, release, stack, container, onChange }) {
   let busy = false;
 
   function refresh() {
-    const mapped = frames.map((frame) => traces.has(frame.asset) ? mappedFrame(frame, traces.get(frame.asset)) : frame.text).join("\n");
+    const mapped = frames
+      .map((frame) =>
+        traces.has(frame.asset) ? mappedFrame(frame, traces.get(frame.asset)) : frame.text,
+      )
+      .join("\n");
     raw.disabled = mapped === stack;
     raw.textContent = rawMode ? "Show mapped trace" : "Show raw trace";
     raw.setAttribute("aria-pressed", String(rawMode));
@@ -308,7 +376,9 @@ export function attach({ projectId, release, stack, container, onChange }) {
     select.disabled = true;
     forget.disabled = true;
     forgetRelease.disabled = true;
-    status.textContent = !release ? "Send a release with the event before importing maps. Unversioned samples cannot be matched safely." : "No supported generated stack locations in this sample.";
+    status.textContent = !release
+      ? "Send a release with the event before importing maps. Unversioned samples cannot be matched safely."
+      : "No supported generated stack locations in this sample.";
 
     return;
   }
@@ -331,7 +401,11 @@ export function attach({ projectId, release, stack, container, onChange }) {
       }
     }
 
-    status.textContent = failed ? "Some local maps could not be read. Import again or forget maps for this release." : traces.size ? `${traces.size} local map(s) loaded. Unmapped frames keep their raw locations.` : "Choose the exact generated asset, then import its .map file.";
+    status.textContent = failed
+      ? "Some local maps could not be read. Import again or forget maps for this release."
+      : traces.size
+        ? `${traces.size} local map(s) loaded. Unmapped frames keep their raw locations.`
+        : "Choose the exact generated asset, then import its .map file.";
     setBusy(false);
   }
 
