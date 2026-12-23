@@ -1,6 +1,9 @@
 // Deploys the Worker and checks the live address, also after a failed deploy:
 // a part of it can be online already. With --check it only checks.
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { accountId, hostname, workerName } from "../instance.mjs";
@@ -10,19 +13,36 @@ const { values: { check, profile } } = parseArgs({
   options: { check: { type: "boolean" }, profile: { type: "string" } },
 });
 
-const OPEN = 3; // The exit code of smoke.mjs for a dashboard without a login.
-const ATTEMPTS = 15;
+// The exit codes of smoke.mjs.
+const PASSED = 0;
+const OPEN = 3;
+const NO_ANSWER = 4;
+
+const WAIT = 90_000;
 const root = fileURLToPath(new URL("..", import.meta.url));
 const address = `https://${hostname}`;
 
+// `cf deploy` also ends without an error when someone answers no to a question,
+// so only the version that it writes to this file proves a deploy.
 function deploy() {
-  const { status } = spawnSync("npm", ["run", "deploy", "--", ...(profile ? ["--profile", profile] : [])], {
-    cwd: root,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  });
+  const folder = mkdtempSync(join(tmpdir(), "ooops-deploy-"));
+  const output = join(folder, "output");
 
-  return status === 0;
+  try {
+    const { status } = spawnSync("npm", ["run", "deploy", "--", ...(profile ? ["--profile", profile] : [])], {
+      cwd: root,
+      stdio: "inherit",
+      env: { ...process.env, WRANGLER_OUTPUT_FILE_PATH: output },
+      shell: process.platform === "win32",
+    });
+    const records = readFileSync(output, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+
+    return status === 0 && records.some(({ type, version_id: version }) => type === "deploy" && version);
+  } catch {
+    return false;
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 }
 
 function smoke() {
@@ -33,8 +53,11 @@ function smoke() {
   });
 }
 
-// Returns true or false, or null when no DNS service gives a clear answer.
+// Asks others and not this computer: a computer that looks up a new address too
+// early can remember for 30 minutes that it does not exist.
 async function exists() {
+  let state = "unknown";
+
   for (const service of ["https://cloudflare-dns.com/dns-query", "https://dns.google/resolve"]) {
     try {
       const response = await fetch(`${service}?name=${hostname}&type=A`, {
@@ -43,75 +66,82 @@ async function exists() {
       });
       const { Status, Answer = [] } = await response.json();
 
+      if (response.ok && Answer.some(({ type }) => type === 1)) {
+        return "found";
+      }
+
       // 0 is a normal answer, and 3 means that the name does not exist.
       if (response.ok && (Status === 0 || Status === 3)) {
-        return Answer.some(({ type }) => type === 1);
+        state = "missing";
       }
     } catch {
-      // Some networks block these services. Try the next one.
+      // Some networks block these services.
     }
   }
 
-  return null;
+  return state;
 }
 
 // A new address needs about a minute. Until then it is not in DNS, or some
-// requests get an error 500, so this repeats the check. It returns undefined
-// when the address does not exist.
+// requests get an error 500, so this repeats the check.
 async function checkAddress() {
-  let found = false;
+  const end = Date.now() + WAIT;
+  let state;
   let result;
 
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    // A computer that looks up a new address too early can remember for 30
-    // minutes that it does not exist. So ask others first, and without a clear
-    // answer wait as long as possible.
-    if (!found) {
-      const answer = await exists();
-      found = answer ?? attempt === ATTEMPTS;
+  for (;;) {
+    if (state !== "found") {
+      state = await exists();
     }
 
-    if (found) {
+    if (state === "found") {
       result = smoke();
 
-      if (result.status === 0 || result.status === OPEN) {
+      if (result.status !== NO_ANSWER) {
         break;
       }
     }
 
-    if (attempt === 1) {
-      console.log(`\nWaiting for ${address}. A new address needs about a minute.`);
+    if (Date.now() >= end) {
+      break;
     }
 
-    if (attempt < ATTEMPTS) {
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-    }
+    console.log(`Waiting for ${address}. A new address needs about a minute.`);
+    await new Promise((resolve) => setTimeout(resolve, 5000));
   }
 
-  return result;
+  return { state, result };
 }
 
+const AGAIN = "Do not use it before this passes:\n  npm run go-live -- --check";
 const deployed = !check && deploy();
-const result = await checkAddress();
-const locked = result?.status === 0;
+const { state, result } = await checkAddress();
+const locked = result?.status === PASSED;
 
 if (result) {
   console.log(`\n${result.stdout}${result.stderr}`);
 }
 
-if (result?.status === OPEN) {
-  console.error(`DANGER: ${address} opens without a login.
+if (state === "unknown") {
+  console.error(`Not checked: this network blocks the DNS services that tell if ${address} exists.
+Use another network. ${AGAIN}`);
+} else if (state === "missing") {
+  console.error(`${address} does not exist yet. It can still come online. ${AGAIN}`);
+} else if (result.status === OPEN) {
+  console.error(`DANGER: everyone can open ${address} without a login.
 - A new installation: delete the Worker "${workerName}" in the Cloudflare dashboard,
   in the account ${accountId}. Then correct the Access application.
 - An installation that you already used: correct its Access application now.`);
+} else if (result.status === NO_ANSWER) {
+  console.error(`${address} does not answer well yet. This is normal for a new address, for up to
+30 minutes. ${AGAIN}`);
 } else if (!locked) {
-  console.error(`${address} ${result ? "did not pass the check" : "does not exist yet"}.
-This is normal for a new address, for up to 30 minutes. Do not use it before this passes:
-  npm run go-live -- --check`);
+  console.error(`The last line of the check shows what is wrong. Compare the Access application and
+instance.mjs with the guide. ${AGAIN}`);
 }
 
 if (!check && !deployed) {
-  console.error("\nThe deploy failed. Correct the error above and run this again: --check does not deploy.");
+  console.error("\nThe deploy did not finish. Correct that and run npm run go-live again: --check does not deploy.");
 }
 
 if (locked && check) {

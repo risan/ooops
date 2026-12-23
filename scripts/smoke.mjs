@@ -18,8 +18,29 @@ if (!local && target.protocol !== "https:") {
 
 const base = target.origin;
 
+// The exit codes that go-live.mjs acts on. Every other failure ends with 1.
+const OPEN = 3;
+const NO_ANSWER = 4;
+
+function stop(code, message) {
+  console.error(message);
+  process.exit(code);
+}
+
 async function request(path, options = {}) {
-  return fetch(`${base}${path}`, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
+  let response;
+
+  try {
+    response = await fetch(`${base}${path}`, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
+  } catch (error) {
+    stop(NO_ANSWER, `${path} gives no answer: ${error.cause?.code ?? error.message}`);
+  }
+
+  if (!local && response.status >= 500) {
+    stop(NO_ANSWER, `${path} gives an error ${response.status}`);
+  }
+
+  return response;
 }
 
 // The Worker checks Origin on login and admin writes; a browser sends it,
@@ -79,10 +100,9 @@ async function publicSmoke() {
     "/api/source-maps/", "/api/source-maps/child"]) {
     const response = await request(path);
 
-    // go-live.mjs acts on this exit code.
-    if (response.ok) {
-      console.error(`${path} opens without a login`);
-      process.exit(3);
+    // Only the page itself proves that the dashboard is open.
+    if (path === "/" && response.ok && (await response.text()).includes("<title>Ooops!</title>")) {
+      stop(OPEN, "The dashboard opens without a login");
     }
 
     const location = response.headers.get("Location");

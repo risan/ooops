@@ -282,23 +282,35 @@ const targets = {
 };
 const small = matchMedia("(max-width: 600px)");
 let current = 0;
+let wanted = 0;
 
+// Changes the button and the picture together, when the picture is ready.
+// Returns false when it cannot load and nobody chose another one meanwhile.
 async function show(index) {
-  current = index;
-  press(stops, stops[index]);
+  const id = ++wanted;
 
-  // Keep the old picture until the new one is here, or when it cannot load.
   try {
     await shots[index].querySelector("img").decode();
   } catch {
-    return;
+    return id !== wanted;
   }
 
-  if (index !== current) {
-    return;
+  if (id === wanted) {
+    current = index;
+    press(stops, stops[index]);
+    shots.forEach((shot, i) => shot.classList.toggle("on", i === index));
   }
 
-  shots.forEach((shot, i) => shot.classList.toggle("on", i === index));
+  return true;
+}
+
+// Goes to the next picture that loads.
+async function showNext() {
+  for (let step = 1; step < stops.length; step += 1) {
+    if (await show((current + step) % stops.length)) {
+      return;
+    }
+  }
 }
 
 function setPaused(paused) {
@@ -332,7 +344,7 @@ for (const [index, stop] of stops.entries()) {
 
     // Someone may have chosen another page in the meantime.
     if (current === index && !hero.classList.contains("paused")) {
-      show(next);
+      showNext();
     }
   });
 }
@@ -342,7 +354,7 @@ pause.addEventListener("click", () => {
   setPaused(paused);
 
   if (!paused) {
-    show((current + 1) % stops.length);
+    showNext();
   }
 });
 
@@ -587,12 +599,20 @@ function liven() {
   }
 }
 
-let answered;
+// null means that the ghost still has to look which question is open.
+let answered = null;
 
 function follow() {
   const open = questions.find((question) => question.open);
 
-  if (!seen || open === answered) {
+  if (open === answered) {
+    return;
+  }
+
+  if (!seen) {
+    thought += 1;
+    answered = null;
+
     return;
   }
 

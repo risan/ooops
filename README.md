@@ -107,12 +107,14 @@ npm run go-live
 This also checks that the dashboard asks for a login and that the three public
 paths are open. Continue only when it says that your address is online:
 
-- **Did the deploy fail?** Correct the error and run `npm run go-live` again.
-- **Did only the check fail?** That is normal for a new address, for up to 30
-  minutes. Run `npm run go-live -- --check` until it passes.
 - **Does it say DANGER?** Your new dashboard is open to everyone. Delete the new
   Worker in the Cloudflare dashboard. Its name and account are in your
   `instance.mjs`. Then correct step 2 and deploy again.
+- **Does it not answer yet?** That is normal for a new address, for up to 30
+  minutes. Run `npm run go-live -- --check` until it passes, also after a failed
+  deploy.
+- **Did the deploy fail?** After that check, correct the error and run
+  `npm run go-live` again.
 
 Then open `https://errors.example.com` and log in.
 

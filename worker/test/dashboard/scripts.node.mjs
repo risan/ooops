@@ -4,7 +4,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // The stand-ins are shell scripts, which Windows does not run.
 const options = { skip: process.platform === "win32" };
@@ -12,7 +12,7 @@ const options = { skip: process.platform === "win32" };
 // Runs a copy of a script with stand-ins for all that it starts. Each command
 // is logged with | between its arguments. "smoke" and "dns" are lists: each run
 // or request takes the next answer, and the last one repeats.
-async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", smoke = "0", dns = "yes", settings }) {
+async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", version = "v1", smoke = "0", dns = "yes", settings }) {
   const root = await mkdtemp(join(tmpdir(), "ooops-scripts-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await Promise.all(["scripts", "worker", "bin"].map((name) => mkdir(join(root, name))));
@@ -38,7 +38,9 @@ async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", s
     process.exitCode = Number(codes[Math.min(earlier, codes.length - 1)]);
   `);
   const log = (name) => `#!/bin/sh\n{ printf ${name}; printf '|%s' "$@"; echo; } >> "$LOG"\n`;
-  await writeFile(join(root, "bin/npm"), `${log("npm")}exit ${npm}\n`, { mode: 0o755 });
+  const lines = `{"type":"session"}\n${JSON.stringify({ type: "deploy", version_id: version })}`;
+  const record = `if [ "$2" = deploy ]; then echo '${lines}' > "$WRANGLER_OUTPUT_FILE_PATH"; fi\n`;
+  await writeFile(join(root, "bin/npm"), `${log("npm")}${record}exit ${npm}\n`, { mode: 0o755 });
   await writeFile(join(root, "bin/npx"), `${log("npx")}echo '${listing}'\necho broken >&2\nexit ${npx}\n`, { mode: 0o755 });
   // Nothing reaches the network, and no wait takes time.
   await writeFile(join(root, "network.mjs"), `
@@ -50,7 +52,12 @@ async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", s
       other: { Status: 0, Answer: [{ type: 5 }] },
       failed: { Status: 2 },
     };
-    globalThis.setTimeout = (callback) => setImmediate(callback);
+    let time = 0;
+    Date.now = () => time;
+    globalThis.setTimeout = (callback, wait) => {
+      time += wait;
+      setImmediate(callback);
+    };
     globalThis.fetch = async (url) => {
       const answer = list.length > 1 ? list.shift() : list[0];
       appendFileSync(process.env.LOG, new URL(url).hostname + "|" + answer + "\\n");
@@ -130,10 +137,17 @@ test("go-live refuses other options of the deploy", options, async (t) => {
   assert.deepEqual(ran, []);
 });
 
+test("go-live fails when the deploy made no version, as after a no", options, async (t) => {
+  const { status, stdout, stderr } = await start(t, "go-live.mjs", { version: null });
+  assert.equal(status, 1);
+  assert.match(stderr, /The deploy did not finish/);
+  assert.doesNotMatch(stdout, /is online/);
+});
+
 test("go-live checks the address also after a failed deploy, and still fails", options, async (t) => {
   const { status, stdout, stderr, ran } = await start(t, "go-live.mjs", { npm: 1 });
   assert.equal(status, 1);
-  assert.match(stderr, /The deploy failed/);
+  assert.match(stderr, /The deploy did not finish/);
   assert.doesNotMatch(stdout, /is online/);
   assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE]);
 });
@@ -146,52 +160,115 @@ test("go-live --check does not deploy, and does not say that a deploy worked", o
 });
 
 test("go-live stops at once for an open dashboard, and names the Worker", options, async (t) => {
-  const { status, stderr, ran } = await start(t, "go-live.mjs", { smoke: "1 3" });
+  const { status, stderr, ran } = await start(t, "go-live.mjs", { npm: 1, smoke: "4 3" });
   assert.equal(status, 1);
   assert.match(stderr, /DANGER[^]*delete the Worker "tracker"[^]*account account/);
   assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE, SMOKE]);
 });
 
-test("go-live repeats a check that fails, and never says to delete then", options, async (t) => {
-  const { status, stdout, stderr, ran } = await start(t, "go-live.mjs", { smoke: "1" });
+test("go-live does not repeat a wrong setting, and never says to delete then", options, async (t) => {
+  const { status, stderr, ran } = await start(t, "go-live.mjs", { smoke: "1" });
   assert.equal(status, 1);
-  assert.match(stderr, /up to 30 minutes/);
+  assert.match(stderr, /Compare the Access application/);
   assert.doesNotMatch(stderr, /delete/);
-  assert.match(stdout, /result 15/);
-  assert.deepEqual(ran, [DEPLOY, FOUND, ...Array(15).fill(SMOKE)]);
+  assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE]);
 });
 
 test("go-live passes when the errors of a new Worker stop", options, async (t) => {
-  const { status, stdout, ran } = await start(t, "go-live.mjs", { smoke: "1 1 0" });
+  const { status, stdout, ran } = await start(t, "go-live.mjs", { smoke: "4 4 0" });
   assert.equal(status, 0);
   assert.doesNotMatch(stdout, /result [12]/);
   assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE, SMOKE, SMOKE]);
 });
 
-test("go-live does not open a new address before it exists", options, async (t) => {
-  const { status, ran } = await start(t, "go-live.mjs", { dns: "no other yes" });
-  assert.equal(status, 0);
-  assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|no`, `${CLOUDFLARE}|other`, FOUND, SMOKE]);
-});
-
-test("go-live fails without a check when the address stays missing", options, async (t) => {
-  const { status, stderr, ran } = await start(t, "go-live.mjs", { dns: "no" });
+test("go-live gives up after 90 seconds of errors", options, async (t) => {
+  const { status, stderr, ran } = await start(t, "go-live.mjs", { smoke: "4" });
   assert.equal(status, 1);
-  assert.match(stderr, /does not exist yet/);
-  assert.deepEqual(ran, [DEPLOY, ...Array(15).fill(`${CLOUDFLARE}|no`)]);
+  assert.match(stderr, /up to\n30 minutes/);
+  assert.doesNotMatch(stderr, /delete/);
+  assert.deepEqual(ran, [DEPLOY, FOUND, ...Array(19).fill(SMOKE)]);
 });
 
-test("go-live asks a second service when the first gives no clear answer", options, async (t) => {
-  for (const answer of ["blocked", "failed", "page"]) {
+test("go-live does not open a new address before it exists", options, async (t) => {
+  const { status, ran } = await start(t, "go-live.mjs", { dns: "no no other failed yes" });
+  assert.equal(status, 0);
+  assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|no`, `${GOOGLE}|no`, `${CLOUDFLARE}|other`, `${GOOGLE}|failed`, FOUND, SMOKE]);
+});
+
+test("go-live believes the second DNS service when the first does not know the address", options, async (t) => {
+  for (const answer of ["blocked", "failed", "page", "no"]) {
     const { status, ran } = await start(t, "go-live.mjs", { dns: `${answer} yes` });
     assert.equal(status, 0);
     assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|${answer}`, `${GOOGLE}|yes`, SMOKE]);
   }
 });
 
-test("go-live opens the address only at the end when both services are blocked", options, async (t) => {
-  const { status, ran } = await start(t, "go-live.mjs", { dns: "blocked" });
+test("go-live never opens an address that no DNS service confirms", options, async (t) => {
+  for (const [dns, message] of [["no", /does not exist yet/], ["blocked", /this network blocks/]]) {
+    const { status, stderr, ran } = await start(t, "go-live.mjs", { dns });
+    assert.equal(status, 1);
+    assert.match(stderr, message);
+    assert.ok(!ran.includes(SMOKE));
+  }
+});
+
+// Runs the real check against answers from `site`, a function of path and method.
+async function check(t, site) {
+  const root = await mkdtemp(join(tmpdir(), "ooops-smoke-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, "scripts"));
+  await copyFile(new URL("../../../scripts/smoke.mjs", import.meta.url), join(root, "scripts/smoke.mjs"));
+  await writeFile(join(root, "instance.mjs"), 'export const accessTeam = "team.example.com";\nexport const mcpAud = "";');
+  await writeFile(join(root, "network.mjs"), `
+    const login = () => new Response(null, { status: 302, headers: { Location: "https://team.example.com/cdn-cgi/access/login/x" } });
+    const cors = { "Access-Control-Allow-Origin": "*" };
+    const correct = {
+      "GET /api/health": () => Response.json({ ok: true }),
+      "OPTIONS /api/health": () => Response.json({ ok: true }),
+      "OPTIONS /api/ingest": () => new Response(null, { status: 204, headers: cors }),
+      "POST /api/ingest": () => Response.json({ error: "unknown key" }, { status: 401, headers: cors }),
+      "PUT /api/source-maps": () => Response.json({ error: "unauthorized" }, { status: 401 }),
+    };
+    const site = ${site};
+    globalThis.fetch = async (url, { method = "GET" }) => {
+      const { pathname } = new URL(url);
+
+      return site(pathname, method) ?? (correct[method + " " + pathname] ?? login)();
+    };
+  `);
+  const env = { SNAG_URL: "https://errors.example.com", NODE_OPTIONS: `--import=${pathToFileURL(join(root, "network.mjs"))}` };
+
+  return spawnSync(process.execPath, [join(root, "scripts/smoke.mjs")], { env, encoding: "utf8" });
+}
+
+test("the check passes for a locked dashboard with its public paths", async (t) => {
+  const { status, stderr } = await check(t, () => undefined);
+  assert.equal(status, 0, stderr);
+});
+
+test("the check has its own code only for the open dashboard itself", async (t) => {
+  const page = await check(t, (path) => path === "/" ? new Response("<title>Ooops!</title>") : undefined);
+  assert.equal(page.status, 3);
+  const other = await check(t, (path) => path === "/" ? new Response("<title>Another app</title>") : undefined);
+  assert.equal(other.status, 1);
+  const api = await check(t, (path) => path === "/api/auth" ? Response.json({ mode: "access" }) : undefined);
+  assert.equal(api.status, 1);
+  assert.match(api.stderr, /\/api\/auth requires Cloudflare Access \(200\)/);
+});
+
+test("the check has its own code for server errors and no answer", async (t) => {
+  const error = await check(t, (path, method) => method === "OPTIONS" ? new Response("", { status: 500 }) : undefined);
+  assert.equal(error.status, 4);
+  const silent = await check(t, () => { throw new TypeError("fetch failed"); });
+  assert.equal(silent.status, 4);
+});
+
+test("brief shows only the fields that setup needs, and fails without a list", () => {
+  const run = (input) => spawnSync(process.execPath, [fileURLToPath(new URL("../../../scripts/brief.mjs", import.meta.url))], { input, encoding: "utf8" });
+  const { status, stdout } = run(JSON.stringify([{ id: "1", type: "saml", config: { client_secret: "hidden" } }]));
   assert.equal(status, 0);
-  assert.equal(ran.length, 1 + 15 * 2 + 1);
-  assert.equal(ran.at(-1), SMOKE);
+  assert.equal(stdout, '{"id":"1","type":"saml"}\n1 in this list\n');
+  assert.equal(run("[]").status, 0);
+  assert.equal(run("").status, 1);
+  assert.equal(run('{"error":{}}').status, 1);
 });
