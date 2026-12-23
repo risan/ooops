@@ -80,11 +80,19 @@
       <p class="actions"><a class="button" href="#setup">Set up your own</a><a class="button light" href="https://github.com/risan/ooops">View the code</a></p>
     </div>
     <div class="stage">
-      <svg class="peek" viewBox="0 0 40 40" aria-hidden="true">
+      <svg class="peek" viewBox="0 0 100 120" aria-hidden="true">
         <g class="bob">
-          <path class="sparks" stroke="#141416" stroke-width="2.4" stroke-linecap="round" d="m30 5 2-3m2 7 4-2"/>
-          <path fill="#fff" stroke="#141416" stroke-width="1.4" stroke-linejoin="round" d="M3 45V19a15 15 0 0 1 30 0v26Z"/>
-          <g class="look" fill="#141416"><g class="blink"><ellipse cx="13" cy="16" rx="2.2" ry="3.3"/><ellipse cx="24" cy="16" rx="2.2" ry="3.3"/></g><ellipse class="mouth" cx="18.5" cy="25" rx="3.5" ry="4.3"/></g>
+          <path class="sparks" fill="none" stroke="#141416" stroke-width="5" stroke-linecap="round" d="m79 14 6-9m4 19 10-5"/>
+          <g class="arms" fill="#fff" stroke="#141416" stroke-width="3.5" stroke-linejoin="round"><path d="M16 62C4 58-2 66 1 72S12 80 18 76"/><path d="M84 62c12-4 18 4 15 10s-11 8-17 4"/></g>
+          <path fill="#fff" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"><animate attributeName="d" dur=".7s" repeatCount="indefinite" values="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z;M12 50C12 29 29 12 50 12S88 29 88 50V103C88 95 79 94 75 102S66 110 62 102 54 94 50 102 41 110 37 102 29 94 25 102 12 95 12 103Z;M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/></path>
+          <path fill="#e8e3f1" d="M56 12.5C75 15 88 31 88 50V95C78 95 73 78 73 52 73 34 67 21 56 12.5Z"/>
+          <path fill="none" stroke="#141416" stroke-width="3.5" stroke-linejoin="round" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"><animate attributeName="d" dur=".7s" repeatCount="indefinite" values="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z;M12 50C12 29 29 12 50 12S88 29 88 50V103C88 95 79 94 75 102S66 110 62 102 54 94 50 102 41 110 37 102 29 94 25 102 12 95 12 103Z;M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/></path>
+          <g class="look">
+            <g fill="#ffa79f"><ellipse cx="27" cy="63" rx="5.5" ry="3.2"/><ellipse cx="69" cy="63" rx="5.5" ry="3.2"/></g>
+            <g class="blink"><g fill="#141416"><ellipse cx="36" cy="48" rx="6.3" ry="9"/><ellipse cx="60" cy="48" rx="6.3" ry="9"/></g><g fill="#fff"><circle cx="38.5" cy="44" r="2.4"/><circle cx="62.5" cy="44" r="2.4"/></g></g>
+            <ellipse class="oh" cx="48" cy="69" rx="5" ry="6.5" fill="#141416"/>
+            <g class="smile"><path fill="#141416" d="M38 63q10 3 20 0-1 14-10 14T38 63Z"/><path fill="#ff7b70" d="M43 74q5-5 10 0-2 3-5 3t-5-3Z"/></g>
+          </g>
         </g>
       </svg>
       <div class="window">
@@ -106,6 +114,7 @@
         </picture>
         <svg class="cursor" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="4" r="4"/><path d="m5 3 14 8.5-6.3 1.3L9.5 19Z"/></svg>
       </div>
+      <svg class="hands" viewBox="0 0 100 20" fill="#fff" stroke="#141416" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M8 9a7 7 0 0 1 7-7h9a7 7 0 0 1 7 7v2a7 7 0 0 1-7 7h-9a7 7 0 0 1-7-7ZM16 11v5M23 11v5M69 9a7 7 0 0 1 7-7h9a7 7 0 0 1 7 7v2a7 7 0 0 1-7 7h-9a7 7 0 0 1-7-7ZM77 11v5M84 11v5"/></svg>
       <div class="tour" role="group" aria-label="Tour of the dashboard">
         <button type="button" aria-pressed="true">Issues</button>
         <button type="button" aria-pressed="false">Details</button>
@@ -118,6 +127,7 @@
 </section>
 
 <section id="features" class="wrap detail">
+  <svg class="wire" aria-hidden="true"><path/><path/><circle r="5"/><circle r="5"/></svg>
   <div class="features">
     <h2>See what broke, and why</h2>
     <ul>
@@ -178,11 +188,11 @@
     <p>Connect your coding agent to the built-in MCP server. It reads the stack trace and the steps before the error, just like you would.</p>
     <div class="panel agent tabs">
       <div class="bar" role="tablist" aria-label="Your coding agent">
-        <button type="button" role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true">Claude Code</button>
-        <button type="button" role="tab" id="t-codex" aria-controls="p-codex">Codex</button>
-        <button type="button" role="tab" id="t-opencode" aria-controls="p-opencode">OpenCode</button>
-        <button type="button" role="tab" id="t-agy" aria-controls="p-agy">Antigravity</button>
-        <button type="button" role="tab" id="t-cursor" aria-controls="p-cursor">Cursor</button>
+        <button type="button" role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true"><img src="/img/agents/claude.svg" width="24" height="24" alt="">Claude Code</button>
+        <button type="button" role="tab" id="t-codex" aria-controls="p-codex"><img src="/img/agents/codex.svg" width="24" height="24" alt="">Codex</button>
+        <button type="button" role="tab" id="t-opencode" aria-controls="p-opencode"><img src="/img/agents/opencode.svg" width="24" height="24" alt="">OpenCode</button>
+        <button type="button" role="tab" id="t-agy" aria-controls="p-agy"><img src="/img/agents/antigravity.svg" width="24" height="24" alt="">Antigravity</button>
+        <button type="button" role="tab" id="t-cursor" aria-controls="p-cursor"><img src="/img/agents/cursor.svg" width="24" height="24" alt="">Cursor</button>
       </div>
       <div role="tabpanel" data-name="Claude Code" id="p-claude" aria-labelledby="t-claude"><pre><code tabindex="0" class="sh">claude mcp add --transport http --scope user \
   ooops https://errors.example.com/mcp</code></pre></div>

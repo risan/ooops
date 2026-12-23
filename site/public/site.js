@@ -112,16 +112,20 @@ for (const root of all(".tabs")) {
 addEventListener("resize", reach);
 
 // The ghost looks at the mouse, or at the cursor in the tour.
-const peek = document.querySelector(".peek");
+const hero = document.querySelector(".hero");
+const stage = hero.querySelector(".stage");
+const peek = hero.querySelector(".peek");
+const hands = hero.querySelector(".hands");
 const eyes = peek.querySelector(".look");
+let upsideDown = false;
 
 function lookAt(x, y) {
   const box = peek.getBoundingClientRect();
   const dx = x - box.x - box.width / 2;
   const dy = y - box.y - box.height / 3;
   const far = Math.hypot(dx, dy) || 1;
-  const reachBy = Math.min(far / 80, 1) * 2.2;
-  eyes.style.transform = `translate(${(dx / far) * reachBy}px, ${(dy / far) * reachBy}px)`;
+  const step = Math.min(far / 80, 1) * (upsideDown ? -5 : 5);
+  eyes.style.transform = `translate(${(dx / far) * step}px, ${(dy / far) * step}px)`;
 }
 
 addEventListener("pointermove", (event) => {
@@ -130,17 +134,126 @@ addEventListener("pointermove", (event) => {
   }
 }, { passive: true });
 
-peek.addEventListener("click", async () => {
-  if (!still.matches) {
-    peek.classList.add("hide");
-    await wait(700);
-    peek.classList.remove("hide");
+// The ghost's places, as [x, y, turn, size] from where the CSS puts it.
+let place = [0, 0, 0, 1];
+let moving = null;
+let busy = false;
+
+const resting = () => still.matches || hero.classList.contains("paused");
+const css = ([x, y, turn, size]) => `translate(${x}px, ${y}px) rotate(${turn}deg) scale(${size})`;
+
+function spot(name) {
+  const width = stage.clientWidth;
+  const home = width * 0.86 - 118;
+  const x = { home: 0, left: width * 0.07 - home, middle: width * 0.45 - 59 - home, top: width * (small.matches ? 0.6 : narrow.matches ? 0.35 : 0.12) - home }[name];
+
+  // Hanging from the top of the page.
+  return name === "top" ? [x, hero.getBoundingClientRect().top - stage.getBoundingClientRect().top - 84, 180, 1] : [x, 0, 0, 1];
+}
+
+async function move(places, duration, easing = "ease-in-out") {
+  moving = peek.animate([place, ...places].map((to) => ({ transform: css(to) })), { duration: resting() ? 0 : duration, easing, fill: "forwards" });
+  await moving.finished;
+  place = places.at(-1);
+  peek.style.transform = css(place);
+  moving.cancel();
+  moving = null;
+}
+
+// A smooth line through the points. The ghost leans into its direction.
+function curve(points) {
+  const line = [];
+
+  for (let i = 1; i < points.length - 2; i++) {
+    const [a, b, c, d] = points.slice(i - 1, i + 3);
+
+    for (let t = 0; t < 1; t += 0.1) {
+      line.push([0, 1].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t ** 2 + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3)));
+    }
   }
-});
+
+  return line.map(([x, y], i) => {
+    const [nextX] = line[i + 1] ?? [x];
+
+    return [x, y, Math.max(-24, Math.min(24, (nextX - x) * 0.9)), 0.62];
+  });
+}
+
+async function duck() {
+  hands.classList.add("off");
+  await move([[place[0], place[1] + (upsideDown ? -90 : 90), place[2], 1]], 220, "ease-in");
+}
+
+async function appear(name) {
+  const to = spot(name);
+  upsideDown = name === "top";
+  place = [to[0], to[1] + (upsideDown ? -90 : 90), to[2], 1];
+  peek.style.transform = css(place);
+  hands.style.translate = `${to[0]}px 0`;
+
+  if (!upsideDown) {
+    hands.classList.remove("off");
+  }
+
+  await move([to], 420, "cubic-bezier(.3, 1.7, .6, 1)");
+}
+
+async function fly() {
+  const width = stage.clientWidth;
+  const height = Math.min(stage.clientHeight, 560);
+  const home = width * 0.86 - 118;
+  const [x] = place;
+  const at = (part, y) => [width * part - 59 - home, y];
+  hands.classList.add("off");
+  peek.classList.add("fly");
+  await move([[x, 16, 0, 1], [x, -46, 0, 0.62]], 520);
+  // It is above the window now, so it can pass in front of it.
+  peek.classList.add("front");
+  await move(curve([[x, 0], [x, -46], at(0.5, -50), at(0.1, -10), at(0.14, height * 0.36), at(0.45, height * 0.42), at(0.62, height * 0.16), at(0.42, height * 0.05), at(0.3, height * 0.28), at(0.62, height * 0.5), at(0.9, height * 0.2), [0, -46], [0, 0]]), 5200, "linear");
+  peek.classList.remove("front");
+  await move([[0, 0, 0, 1]], 420, "cubic-bezier(.3, 1.5, .6, 1)");
+  peek.classList.remove("fly");
+  hands.style.translate = "0 0";
+  hands.classList.remove("off");
+}
+
+async function play(act) {
+  if (busy || resting()) {
+    return;
+  }
+
+  busy = true;
+
+  if (act === "fly") {
+    if (upsideDown) {
+      await duck();
+      await appear("left");
+    }
+
+    await fly();
+  } else {
+    await duck();
+    await appear(act);
+  }
+
+  busy = false;
+}
+
+// Slow enough to be a surprise and not a distraction.
+async function haunt() {
+  for (let i = 0; ; i++) {
+    await wait(i ? 5000 : 2500);
+
+    if (!document.hidden && scrollY < hero.clientHeight * 0.6) {
+      await play(["fly", "left", "top", "middle"][i % 4]);
+    }
+  }
+}
+
+peek.addEventListener("click", () => play("fly"));
 
 // The tour in the hero. The bar in the active button is the clock: when its
 // CSS animation ends, the cursor clicks its way to the next page.
-const hero = document.querySelector(".hero");
 const screen = hero.querySelector(".window");
 const shots = all(".shot", screen);
 const cursor = screen.querySelector(".cursor");
@@ -162,6 +275,14 @@ function show(index) {
 
 function setPaused(paused) {
   hero.classList.toggle("paused", paused);
+
+  if (paused) {
+    moving?.finish();
+    peek.pauseAnimations();
+  } else {
+    peek.unpauseAnimations();
+  }
+
   pause.setAttribute("aria-label", paused ? "Play the animation" : "Pause the animation");
 }
 
@@ -208,6 +329,7 @@ function loadTour() {
 
   hero.classList.add("playing");
   setPaused(still.matches);
+  haunt();
 }
 
 still.addEventListener("change", () => setPaused(still.matches));
@@ -222,9 +344,67 @@ if (document.readyState === "complete") {
 const features = all(".features button");
 const viewer = document.querySelector(".viewer");
 const pan = viewer.querySelector(".pan");
-const spot = viewer.querySelector(".spot");
+const mark = viewer.querySelector(".spot");
 const narrow = matchMedia("(max-width: 960px)");
 let feature = features[0];
+
+const detail = document.querySelector(".detail");
+const wire = detail.querySelector(".wire");
+let wiredUntil = 0;
+
+// Lines between the points, with round corners.
+function route(points) {
+  let d = `M${points[0]}`;
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const [before, corner, after] = points.slice(i - 1, i + 2);
+    const near = ([x, y]) => {
+      const length = Math.hypot(x - corner[0], y - corner[1]) || 1;
+      const part = Math.min(12, length / 2) / length;
+
+      return [corner[0] + (x - corner[0]) * part, corner[1] + (y - corner[1]) * part];
+    };
+    d += `L${near(before)}Q${corner} ${near(after)}`;
+  }
+
+  return `${d}L${points.at(-1)}`;
+}
+
+// Draws the line from the feature to its part of the picture.
+function connect() {
+  const base = detail.getBoundingClientRect();
+  const from = feature.getBoundingClientRect();
+  const to = mark.getBoundingClientRect();
+  const frame = viewer.getBoundingClientRect();
+  const start = [from.right - base.x, from.y + from.height / 2 - base.y];
+  const gap = (from.right + frame.x) / 2 - base.x;
+  let points = [start, [gap, start[1]], [gap, to.y + to.height / 2 - base.y], [to.x - base.x, to.y + to.height / 2 - base.y]];
+
+  // A part on the right side: go around the picture and not across it.
+  if (to.x > frame.x + frame.width / 2) {
+    const above = to.bottom < frame.y + frame.height / 2;
+    const x = to.x + to.width / 2 - base.x;
+    const y = (above ? frame.y - 16 : frame.bottom + 16) - base.y;
+    points = [start, [gap, start[1]], [gap, y], [x, y], [x, (above ? to.y : to.bottom) - base.y]];
+  }
+
+  const d = route(points);
+
+  for (const path of wire.querySelectorAll("path")) {
+    path.setAttribute("d", d);
+  }
+
+  wire.querySelectorAll("circle").forEach((dot, i) => {
+    const [x, y] = points.at(-i);
+    dot.setAttribute("cx", x);
+    dot.setAttribute("cy", y);
+  });
+
+  // The picture and the highlight slide for a moment, and the line follows.
+  if (performance.now() < wiredUntil) {
+    requestAnimationFrame(connect);
+  }
+}
 
 function point() {
   const [width, height] = narrow.matches ? [390, 2484] : [960, 1260];
@@ -235,12 +415,15 @@ function point() {
   const room = viewer.clientHeight / scale;
   const top = y + h / 2 - room / 2;
   const left = pan.clientWidth * (1 - zoom) / 2;
-  spot.style.left = `${(x / width) * 100}%`;
-  spot.style.top = `${(y / height) * 100}%`;
-  spot.style.width = `${(w / width) * 100}%`;
-  spot.style.height = `${(h / height) * 100}%`;
+  mark.style.left = `${(x / width) * 100}%`;
+  mark.style.top = `${(y / height) * 100}%`;
+  mark.style.width = `${(w / width) * 100}%`;
+  mark.style.height = `${(h / height) * 100}%`;
   pan.style.transform = `translate(${left}px, ${-Math.max(0, Math.min(top, height - room)) * scale}px) scale(${zoom})`;
   press(features, feature);
+  detail.classList.toggle("wired", !narrow.matches);
+  wiredUntil = performance.now() + 700;
+  connect();
 }
 
 for (const button of features) {
