@@ -522,19 +522,83 @@ new IntersectionObserver(([entry], observer) => {
   }
 }, { threshold: 0.5 }).observe(storm);
 
-// The ghost gives the short answer to the open question, and looks at it.
+// The ghost thinks about the open question, gives the short answer, and then
+// wonders if there is another one.
 const answer = document.querySelector(".answer");
+const drawing = answer.querySelector("svg");
 const questions = all(".faq details");
+let thought = 0;
+let seen = false;
+// Only the pause button stops this ghost. Choosing a page in the tour does not.
+let stopped = false;
 
-for (const [index, question] of questions.entries()) {
+const quiet = () => stopped || still.matches;
+
+function say(text, thinks) {
+  answer.querySelector(".say").textContent = text;
+  answer.classList.toggle("thinks", thinks);
+  answer.classList.remove("pop");
+  // Reading the size makes the browser start the animation again.
+  answer.getBoundingClientRect();
+  answer.classList.toggle("pop", !quiet());
+}
+
+async function reply(question) {
+  const id = ++thought;
+
+  if (!quiet()) {
+    say("Hmm…", true);
+    await wait(1300);
+  }
+
+  if (id !== thought) {
+    return;
+  }
+
+  answer.querySelector(".gaze").style.transform = `translate(5px, ${questions.indexOf(question) * 2.5 - 5}px)`;
+  say(question.dataset.say, false);
+  await wait(6000);
+
+  if (id === thought && !quiet()) {
+    say("Anything else?", true);
+  }
+}
+
+function liven() {
+  const live = seen && !quiet();
+  answer.classList.toggle("live", live);
+
+  if (live) {
+    drawing.unpauseAnimations();
+  } else {
+    drawing.pauseAnimations();
+  }
+}
+
+for (const question of questions) {
   question.addEventListener("toggle", () => {
-    if (question.open) {
-      answer.querySelector(".say").textContent = question.dataset.say;
-      answer.querySelector(".gaze").style.transform = `translate(5px, ${index * 2.5 - 5}px)`;
-      answer.classList.remove("pop");
-      // Reading the size makes the browser start the animation again.
-      answer.getBoundingClientRect();
-      answer.classList.add("pop");
+    if (question.open && seen) {
+      reply(question);
     }
   });
 }
+
+for (const tail of drawing.querySelectorAll("animate")) {
+  tail.beginElement();
+}
+
+pause.addEventListener("click", () => {
+  stopped = hero.classList.contains("paused");
+  liven();
+});
+still.addEventListener("change", liven);
+new IntersectionObserver(([entry]) => {
+  const first = entry.isIntersecting && !seen;
+  seen = entry.isIntersecting;
+  liven();
+
+  if (first && !thought) {
+    reply(questions.find((question) => question.open) ?? questions[0]);
+  }
+}, { threshold: 0.4 }).observe(answer);
+liven();

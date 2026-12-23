@@ -242,6 +242,15 @@ figcaption { display: grid; justify-items: center; gap: 12px; padding-top: 14px;
 .answer { display: flex; align-items: center; gap: 18px; }
 .answer svg { flex: none; width: 128px; overflow: visible; }
 .gaze { transition: transform .3s; }
+.hmm, .thinks .aha { visibility: hidden; }
+.thinks .hmm { visibility: visible; }
+.live .floats { animation: bob 3.6s ease-in-out infinite; }
+.live .blink { animation: blink 4.1s infinite; }
+.live.thinks .gaze { animation: ponder 3.2s ease-in-out infinite; }
+.live.thinks .chin { animation: rub 1.1s ease-in-out infinite alternate; }
+.live .marks path { animation: rise 2.7s ease-out infinite both; }
+.live .marks path:nth-child(2) { animation-delay: .9s; }
+.live .marks path:nth-child(3) { animation-delay: 1.8s; }
 .say { position: relative; padding: 9px 14px; border: 2.5px solid var(--ink); border-radius: 14px; background: var(--yellow); font-size: 17px; font-weight: 700; line-height: 1.25; }
 /* The tip of the speech bubble. */
 .say::before { content: ""; position: absolute; left: -8.5px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border: solid var(--ink); border-width: 0 0 2.5px 2.5px; background: inherit; rotate: 45deg; }
@@ -269,6 +278,9 @@ footer :focus-visible { outline-color: var(--coral); }
 .lost { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 100svh; padding: 24px; background: var(--coral); text-align: center; }
 .lost img { width: 120px; }
 
+@keyframes ponder { 0%, 100% { transform: translate(5px, -6px); } 45%, 55% { transform: translate(-6px, -5px); } }
+@keyframes rub { from { transform: translate(-1px, 1px); } to { transform: translate(2px, -1px); } }
+@keyframes rise { 0% { opacity: 0; transform: translateY(12px); } 25%, 60% { opacity: 1; } 100% { opacity: 0; transform: translateY(-14px); } }
 @keyframes pop { from { opacity: 0; scale: .7; } }
 @keyframes hop { 40% { translate: 0 -9px; } }
 @keyframes clock { from { transform: scaleX(0); } }
