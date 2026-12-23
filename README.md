@@ -35,18 +35,28 @@ npm ci
 This step is optional. It needs no Cloudflare account.
 
 ```sh
-cp worker/.dev.vars.example worker/.dev.vars
-npm run migrate -- --local
-npm run dev
+npm run try
 ```
 
 Open <http://localhost:8787> and log in with the password from
-`worker/.dev.vars`. Change it there first if other people use this computer.
+`worker/.dev.vars`. Change it there if other people use this computer.
 
 ## Set it up
 
+**With a coding agent:** paste this into Claude Code, Codex or another agent.
+
+```text
+Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
+Clone https://github.com/risan/ooops and follow docs/agent-setup.md step by step.
+Ask me before you create or change anything on Cloudflare.
+```
+
+**By hand:** follow the steps below.
+
 You need a free Cloudflare account and a domain that is on it. These steps use
-`errors.example.com` as the address of your tracker.
+`errors.example.com` as the address of your tracker, and `ooops` as the name of
+the Worker and the database. Choose others if you already use them: a deploy
+replaces a Worker or a DNS record with the same name.
 
 ### 1. Create the database
 
@@ -91,11 +101,19 @@ npm run migrate
 When each migration shows ✅, deploy:
 
 ```sh
-npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+npm run go-live
 ```
 
-The second part checks that the dashboard asks for a login and that the three
-public paths are open. Then open `https://errors.example.com` and log in.
+This also checks that the dashboard asks for a login and that the three public
+paths are open. Continue only when it says that your address is online:
+
+- **No answer yet?** A new address can need a few minutes. Then run
+  `npm run go-live -- --check`.
+- **Does it open without a login?** Delete the new Worker in the Cloudflare
+  dashboard. Its name and account are in your `instance.mjs`. Then correct step 2
+  and deploy again.
+
+Then open `https://errors.example.com` and log in.
 
 ### 5. Add it to your app
 

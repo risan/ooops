@@ -8,9 +8,11 @@
     "dashboard"
   ],
   "scripts": {
+    "try": "node scripts/try.mjs",
     "dev": "npm run dev --workspace worker",
     "migrate": "node scripts/migrate.mjs",
     "deploy": "npm run deploy --workspace worker --",
+    "go-live": "node scripts/go-live.mjs",
     "deploy:site": "cd site && cf deploy ./public",
     "test": "npm run test --workspace worker && npm run test --workspace client && npm run test --workspace mcp",
     "typecheck": "npm run typecheck --workspace worker && npm run typecheck --workspace client",

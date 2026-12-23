@@ -6,8 +6,9 @@
    `errors.example.com/mcp`. Use the same policy as the dashboard, with no
    public paths.
 2. Turn on Managed OAuth, with dynamic client registration for loopback and
-   localhost callbacks. Cursor also needs the callback
-   `cursor://anysphere.cursor-mcp/oauth/callback`.
+   localhost callbacks. Two agents need their own callback in the list too:
+   - Cursor: `cursor://anysphere.cursor-mcp/oauth/callback`
+   - Antigravity: `https://antigravity.google/oauth-callback`
 3. Copy the AUD tag of this application to `mcpAud` in `instance.mjs`. It must
    differ from `accessAud`. Then run `npm run deploy`.
 
@@ -28,6 +29,12 @@ codex mcp add ooops --url https://errors.example.com/mcp
 # If the client didn't already open the sign-in flow, or to renew access
 codex mcp login ooops
 ```
+
+| Agent | Command |
+|---|---|
+| Claude Code | `claude mcp add --transport http --scope user ooops https://errors.example.com/mcp`, then `/mcp` in a session to sign in |
+| OpenCode | `opencode mcp add --global --url https://errors.example.com/mcp ooops`, then `opencode mcp auth ooops` |
+| Antigravity | `agy mcp add ooops https://errors.example.com/mcp` |
 
 Start a new session and ask for `list_projects`. Other clients can use the
 same URL with OAuth. Keep credentials out of client configuration.

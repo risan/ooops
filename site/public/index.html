@@ -6,7 +6,7 @@
 <title>Ooops! – Self-hosted error tracker on Cloudflare's free plan</title>
 <meta name="description" content="Ooops! is a small error tracker you host yourself. It groups JavaScript errors, emails you when something new breaks, and fits Cloudflare's free plan.">
 <link rel="canonical" href="https://ooops.risanb.com/">
-<meta name="theme-color" content="#ff675e">
+<meta name="theme-color" content="#ff7b70">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Ooops!">
 <meta property="og:title" content="Ooops! – Know when your web app breaks">
@@ -21,7 +21,7 @@
 <link rel="apple-touch-icon" href="/img/touch-icon.png">
 <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
-<script src="/copy.js" defer></script>
+<script src="/site.js" defer></script>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -40,10 +40,27 @@
 <body>
 <svg width="0" height="0" class="defs" aria-hidden="true">
   <symbol id="ghost" viewBox="0 0 40 40">
-    <path fill="#fff" stroke="#19191c" stroke-width="1.4" stroke-linejoin="round" d="M3 33V19a15 15 0 0 1 30 0v14c0 4-3 5-6 3l-4-3-4 3c-1 1-2 1-3 0l-4-3-4 3c-3 2-5 0-5-3Z"/>
-    <g fill="#19191c"><ellipse cx="13" cy="16" rx="2.2" ry="3.3"/><ellipse cx="24" cy="16" rx="2.2" ry="3.3"/><ellipse cx="18.5" cy="25" rx="3.5" ry="4.3"/></g>
-    <path stroke="#19191c" stroke-width="2.4" stroke-linecap="round" d="m30 5 2-3m2 7 4-2"/>
+    <path fill="#fff" stroke="#141416" stroke-width="1.4" stroke-linejoin="round" d="M3 33V19a15 15 0 0 1 30 0v14c0 4-3 5-6 3l-4-3-4 3c-1 1-2 1-3 0l-4-3-4 3c-3 2-5 0-5-3Z"/>
+    <g fill="#141416"><ellipse cx="13" cy="16" rx="2.2" ry="3.3"/><ellipse cx="24" cy="16" rx="2.2" ry="3.3"/><ellipse cx="18.5" cy="25" rx="3.5" ry="4.3"/></g>
+    <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m30 5 2-3m2 7 4-2"/>
   </symbol>
+  <symbol id="i-line" viewBox="0 0 24 24"><path class="fill" d="M3 13h18v5H3z"/><path d="M4 6h9M4 10.5h13M4 15.5h7M14 15.5h3M4 20h6"/><path d="m20 4-3 2 3 2"/></symbol>
+  <symbol id="i-steps" viewBox="0 0 24 24"><circle class="fill" cx="18.5" cy="18.5" r="3"/><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M8 5.5h7a3.2 3.2 0 0 1 0 6.5H9a3.2 3.2 0 0 0 0 6.5h7"/></symbol>
+  <symbol id="i-device" viewBox="0 0 24 24"><rect class="fill" x="14" y="9" width="7" height="12" rx="2"/><path d="M11 17H4a1.5 1.5 0 0 1-1.5-1.5v-10A1.5 1.5 0 0 1 4 4h14a1.5 1.5 0 0 1 1.5 1.5V6M7 20.5h4"/><rect x="14" y="9" width="7" height="12" rx="2"/><path d="M17 18h1"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><rect class="fill" x="15.5" y="4" width="4.5" height="16" rx="1"/><rect x="15.5" y="4" width="4.5" height="16" rx="1"/><rect x="9.7" y="10" width="4.5" height="10" rx="1"/><rect x="4" y="15" width="4.5" height="5" rx="1"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><circle class="fill" cx="12" cy="13" r="8"/><path d="M4 13a8 8 0 1 0 2.6-5.9L4 9.5M4 4.5v5h5"/><path d="m9 13.2 2.2 2.2 4-4.4"/></symbol>
+  <symbol id="i-quiet" viewBox="0 0 24 24"><path class="fill" d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5ZM15 4h5l-5 5h5"/></symbol>
+  <symbol id="i-half" viewBox="0 0 24 24"><path class="fill" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17"/></symbol>
+  <symbol id="i-fence" viewBox="0 0 24 24"><path class="fill" d="M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6Z"/><path d="M12 3l8 3v6c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V6ZM8.5 12h7"/></symbol>
+  <symbol id="i-yes" viewBox="0 0 24 24"><circle class="fill" cx="12" cy="12" r="9"/><path d="m7.8 12.3 2.9 2.9 5.6-6"/></symbol>
+  <symbol id="i-no" viewBox="0 0 24 24"><circle class="fill" cx="12" cy="12" r="9"/><path d="M8 12h8m-3.2-3.2L16 12l-3.2 3.2"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.75c0 .26.18.58.69.48A10 10 0 0 0 12 2Z"/></symbol>
+  <!-- Agent icons: LobeHub, MIT license, see /img/agent-icons-license.txt -->
+  <symbol id="a-claude" viewBox="0 0 24 24" fill-rule="evenodd"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></symbol>
+  <symbol id="a-codex" viewBox="0 0 24 24" fill-rule="evenodd"><path clip-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></symbol>
+  <symbol id="a-opencode" viewBox="0 0 24 24" fill-rule="evenodd"><path d="M16 6H8v12h8V6zm4 16H4V2h16v20z"></path></symbol>
+  <symbol id="a-agy" viewBox="0 0 24 24" fill-rule="evenodd"><path d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"></path></symbol>
+  <symbol id="a-cursor" viewBox="0 0 24 24" fill-rule="evenodd"><path d="M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z"></path></symbol>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
 
@@ -54,7 +71,7 @@
       <a href="#features">Features</a>
       <a href="#free">Free plan</a>
       <a href="#setup">Set up</a>
-      <a href="https://github.com/risan/ooops">GitHub</a>
+      <a href="https://github.com/risan/ooops"><svg class="icon" aria-hidden="true"><use href="#i-github"/></svg>GitHub</a>
     </nav>
   </div>
 </header>
@@ -65,54 +82,96 @@
     <div class="pitch">
       <h1>Know when your web app breaks</h1>
       <p>Ooops! is a small error tracker you host yourself. It catches errors in your browser and Node.js apps, groups the repeats, and emails you when something new breaks.</p>
-      <p>It runs on Cloudflare’s free plan.</p>
-      <p class="actions"><a class="button" href="#setup">Set up your own</a><a href="https://github.com/risan/ooops">View the code</a></p>
+      <p><b>Free to run on your own Cloudflare account.</b></p>
+      <p class="actions"><a class="button" href="#setup">Set up your own</a><a class="button light" href="https://github.com/risan/ooops">View the code</a></p>
     </div>
-    <div class="window">
-      <svg class="peek" aria-hidden="true"><use href="#ghost"/></svg>
-      <picture>
-        <source media="(max-width: 600px)" srcset="/img/issues-small.webp" width="780" height="1400">
-        <img src="/img/issues.webp" width="2360" height="1580" fetchpriority="high" alt="The Ooops! dashboard. A list of open issues from three apps, each with its message, number of events and when it was last seen.">
-      </picture>
+    <div class="stage">
+      <svg class="peek" viewBox="0 0 100 120" aria-hidden="true">
+        <g class="bob">
+          <path class="sparks" fill="none" stroke="#141416" stroke-width="5" stroke-linecap="round" d="m79 14 6-9m4 19 10-5"/>
+          <g class="arms" fill="#fff" stroke="#141416" stroke-width="3.5" stroke-linejoin="round"><path d="M16 62C4 58-2 66 1 72S12 80 18 76"/><path d="M84 62c12-4 18 4 15 10s-11 8-17 4"/></g>
+          <path fill="#fff" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"><animate attributeName="d" dur=".7s" repeatCount="indefinite" values="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z;M12 50C12 29 29 12 50 12S88 29 88 50V103C88 95 79 94 75 102S66 110 62 102 54 94 50 102 41 110 37 102 29 94 25 102 12 95 12 103Z;M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/></path>
+          <path fill="#e8e3f1" d="M56 12.5C75 15 88 31 88 50V95C78 95 73 78 73 52 73 34 67 21 56 12.5Z"/>
+          <path fill="none" stroke="#141416" stroke-width="3.5" stroke-linejoin="round" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"><animate attributeName="d" dur=".7s" repeatCount="indefinite" values="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z;M12 50C12 29 29 12 50 12S88 29 88 50V103C88 95 79 94 75 102S66 110 62 102 54 94 50 102 41 110 37 102 29 94 25 102 12 95 12 103Z;M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/></path>
+          <g class="look">
+            <g fill="#ffa79f"><ellipse cx="27" cy="63" rx="5.5" ry="3.2"/><ellipse cx="69" cy="63" rx="5.5" ry="3.2"/></g>
+            <g class="blink"><g fill="#141416"><ellipse cx="36" cy="48" rx="6.3" ry="9"/><ellipse cx="60" cy="48" rx="6.3" ry="9"/></g><g fill="#fff"><circle cx="38.5" cy="44" r="2.4"/><circle cx="62.5" cy="44" r="2.4"/></g></g>
+            <ellipse class="oh" cx="48" cy="69" rx="5" ry="6.5" fill="#141416"/>
+            <g class="smile"><path fill="#141416" d="M38 63q10 3 20 0-1 14-10 14T38 63Z"/><path fill="#ff7b70" d="M43 74q5-5 10 0-2 3-5 3t-5-3Z"/></g>
+          </g>
+        </g>
+      </svg>
+      <div class="window">
+        <picture class="shot on">
+          <source media="(max-width: 600px)" srcset="/img/issues-small.webp" width="780" height="1040">
+          <img src="/img/issues.webp" width="1880" height="1139" fetchpriority="high" alt="The Ooops! dashboard. A list of open issues from three apps, each with its message, number of events and when it was last seen.">
+        </picture>
+        <picture class="shot">
+          <source media="(max-width: 600px)" data-srcset="/img/tour-issue-small.webp" width="780" height="1040">
+          <img data-src="/img/tour-issue.webp" width="1880" height="1139" alt="One issue, with its stack trace and the steps before the error.">
+        </picture>
+        <picture class="shot">
+          <source media="(max-width: 600px)" data-srcset="/img/tour-analytics-small.webp" width="780" height="1040">
+          <img data-src="/img/tour-analytics.webp" width="1880" height="1139" alt="Analytics: events per day, events by level and the top issues.">
+        </picture>
+        <picture class="shot">
+          <source media="(max-width: 600px)" data-srcset="/img/tour-mcp-small.webp" width="780" height="1040">
+          <img data-src="/img/tour-mcp.webp" width="1880" height="1139" alt="The MCP page: how to connect an AI agent, with example prompts.">
+        </picture>
+        <svg class="cursor" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="4" r="4"/><path d="m5 3 14 8.5-6.3 1.3L9.5 19Z"/></svg>
+      </div>
+      <svg class="hands" viewBox="0 0 100 20" fill="#fff" stroke="#141416" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M8 11C8 5 12 2 17.5 2S27 5 27 11 23 18 17.5 18 8 17 8 11ZM73 11c0-6 4-9 9.5-9S92 5 92 11s-4 7-9.5 7S73 17 73 11Z"/></svg>
+      <div class="tour" role="group" aria-label="Tour of the dashboard">
+        <button type="button" aria-pressed="true">Issues</button>
+        <button type="button" aria-pressed="false">Details</button>
+        <button type="button" aria-pressed="false">Analytics</button>
+        <button type="button" aria-pressed="false">AI agents</button>
+        <button type="button" class="pause" aria-label="Pause the animation"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5v14M16 5v14"/><path class="p2" d="M8 5l11 7-11 7Z"/></svg></button>
+      </div>
     </div>
   </div>
 </section>
 
 <section id="features" class="wrap detail">
-  <div>
+  <svg class="wire" aria-hidden="true"><path/><path/><circle r="5"/><circle r="5"/></svg>
+  <div class="features">
     <h2>See what broke, and why</h2>
-    <dl>
-      <dt>The line in your own code</dt>
-      <dd>Upload your source maps, and a minified stack trace shows the original file and line.</dd>
-      <dt>The steps before the error</dt>
-      <dd>Page changes, clicks and failed requests, recorded without form values or page text.</dd>
-      <dt>Where it happened</dt>
-      <dd>Browser, system, screen size, release, and the number of events on each day.</dd>
-      <dt>Whether it came back</dt>
-      <dd>Mark an issue resolved after your fix. If the error happens on a page opened later, the issue reopens.</dd>
-    </dl>
+    <ul>
+      <li><button type="button" disabled data-wide="10 244 632 270" data-small="10 431 370 414"><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg><span><b>The line in your own code</b> Upload your source maps, and a minified stack trace shows the original file and line.</span></button></li>
+      <li><button type="button" disabled data-wide="10 521 632 253" data-small="10 853 370 379"><svg class="icon" aria-hidden="true"><use href="#i-steps"/></svg><span><b>The steps before the error</b> Page changes, clicks and failed requests. It never reads form fields or page text.</span></button></li>
+      <li><button type="button" disabled data-wide="10 782 632 179" data-small="10 1240 370 232"><svg class="icon" aria-hidden="true"><use href="#i-device"/></svg><span><b>Where it happened</b> Browser, system, device and screen size.</span></button></li>
+      <li><button type="button" disabled data-wide="650 444 284 275" data-small="10 2195 370 275"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span><b>How often it happens</b> The number of events on each of the last 30 days.</span></button></li>
+      <li><button type="button" disabled data-wide="658 70 156 48" data-small="10 205 156 52"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span><b>Whether your fix worked</b> Mark the issue resolved. If the error happens again on a newly opened page, the issue reopens.</span></button></li>
+    </ul>
   </div>
-  <picture>
-    <source media="(max-width: 600px)" srcset="/img/issue-small.webp" width="780" height="1620">
-    <img src="/img/issue.webp" width="2036" height="1490" loading="lazy" alt="One issue in the dashboard: a TypeError with a stack trace that points to src/shopping/scale.ts line 42, the clicks and requests before it, and a chart of events per day.">
-  </picture>
+  <div class="viewer">
+    <div class="pan">
+      <picture>
+        <source media="(max-width: 960px)" srcset="/img/issue-small.webp" width="780" height="4968">
+        <img src="/img/issue.webp" width="1760" height="2310" loading="lazy" alt="One issue in the dashboard: a TypeError with a stack trace that points to src/shopping/scale.ts line 42, the clicks and requests before it, the browser and screen size, and a chart of events per day.">
+      </picture>
+      <div class="spot"></div>
+    </div>
+  </div>
 </section>
 
 <section id="free" class="free">
   <div class="wrap">
-    <h2>10,000 repeats become one issue</h2>
-    <p class="lead">The free plan limits how much you can write to the database each day. So Ooops! groups errors inside your app, before it sends them. It then stores one issue with a count, not one row for every error.</p>
+    <h2>Your app’s worst day still costs $0</h2>
+    <p class="lead">Ooops! runs on your own Cloudflare account. The free plan includes 100,000 database writes a day. Worried that one looping bug eats them all? Ooops! groups repeats inside your app, before it sends them.</p>
     <figure>
-      <div class="dots" role="img" aria-label="10,000 dots, one for each time the error happened"></div>
+      <div class="count"><strong><output>10,000</output> errors</strong> <span>from one looping bug, in one batch</span> <button type="button" class="again" hidden>Break it again</button></div>
+      <div class="dots" role="img" aria-label="10,000 dots, one for each error"></div>
       <figcaption>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
-        <span class="row"><span><b>TypeError</b> <code>Cannot read properties of undefined</code></span><strong>10,000 events</strong></span>
+        <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
+        <span class="row"><span><b>TypeError</b> <code>Cannot read properties of undefined</code></span><strong>1 issue, 10,000 events</strong></span>
+        <span class="quota"><span><b>About 10</b> of your 100,000 free writes</span><i></i><small>See the thin red line on the left? That is all 10,000 errors.</small></span>
       </figcaption>
     </figure>
     <ul>
-      <li><b>Small batches, every 30 seconds.</b> A page with no errors sends nothing at all.</li>
-      <li><b>A budget of half the free daily writes.</b> The other half is for your other apps. You can change the budget.</li>
-      <li><b>A daily limit for each project.</b> When a noisy app reaches it, Ooops! stops storing its errors until the next day.</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-quiet"/></svg><p><b>No errors, no traffic</b> A page that works sends nothing at all.</p></li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-half"/></svg><p><b>Half stays yours</b> Ooops! stops at about half of the daily writes. The rest is for your other apps.</p></li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-fence"/></svg><p><b>One bad app can’t take it all</b> Each project has its own daily limit.</p></li>
     </ul>
   </div>
 </section>
@@ -120,119 +179,213 @@
 <section class="wrap pair">
   <div>
     <h2>Get an email when something new breaks</h2>
-    <p>You hear about new errors, and about resolved ones that come back. You get at most one email every 30 minutes, however bad the day is.</p>
-    <div class="mail" role="img" aria-label="Example alert email: 1 new issue and 1 that came back, in 2 projects">
-      <p><b>1 new issue, 1 came back</b> in 2 projects</p>
-      <div><p><mark>New</mark> <em>ChunkLoadError:</em> Failed to fetch dynamically imported module</p><small><b>recipe-box</b> · 58 events · release 9f31c2e · <i>View issue</i></small></div>
-      <div><p><mark class="back">Came back</mark> <em>QuotaExceededError:</em> The quota has been exceeded</p><small><b>trail-notes</b> · 312 events · release v2.8.1 · <i>View issue</i></small></div>
+    <p>You hear about new errors, and about fixed ones that come back. At most one email every 30 minutes, however bad the day is.</p>
+    <div class="panel mail" role="img" aria-label="Example alert email: 1 new issue and 1 that came back, in 2 projects">
+      <div class="bar"><svg><use href="#ghost"/></svg><p><b>Ooops!</b><small>alerts@errors.example.com</small></p><small>9:41</small></div>
+      <div class="inside">
+        <p><b>1 new issue, 1 came back</b> in 2 projects</p>
+        <div><p><mark>New</mark> <em>ChunkLoadError:</em> Failed to fetch dynamically imported module</p><small><b>recipe-box</b> · 58 events · release 9f31c2e · <i>View issue</i></small></div>
+        <div><p><mark class="back">Came back</mark> <em>QuotaExceededError:</em> The quota has been exceeded</p><small><b>trail-notes</b> · 312 events · release v2.8.1 · <i>View issue</i></small></div>
+      </div>
     </div>
   </div>
   <div>
-    <h2>Let your AI agent look into it</h2>
-    <p>Connect Claude Code, Codex or Cursor through the built-in MCP server. The agent reads the stack trace and the steps before the error, then suggests a fix.</p>
-    <pre><code>claude mcp add --transport http ooops \
-  https://errors.example.com/mcp</code></pre>
-    <p class="ask">Then ask: “Find the most frequent open error in Ooops and suggest a fix.”</p>
+    <h2>Let your AI agent find the cause and suggest a fix</h2>
+    <p><a href="https://github.com/risan/ooops/blob/main/docs/mcp.md">Turn on the MCP server</a> and connect your coding agent. It reads the stack trace and the steps before the error, like you would.</p>
+    <div class="panel agent tabs">
+      <div class="bar" role="tablist" aria-label="Your coding agent">
+        <button type="button" role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true"><svg aria-hidden="true"><use href="#a-claude"/></svg>Claude Code</button>
+        <button type="button" role="tab" id="t-codex" aria-controls="p-codex"><svg aria-hidden="true"><use href="#a-codex"/></svg>Codex</button>
+        <button type="button" role="tab" id="t-opencode" aria-controls="p-opencode"><svg aria-hidden="true"><use href="#a-opencode"/></svg>OpenCode</button>
+        <button type="button" role="tab" id="t-agy" aria-controls="p-agy"><svg aria-hidden="true"><use href="#a-agy"/></svg>Antigravity</button>
+        <button type="button" role="tab" id="t-cursor" aria-controls="p-cursor"><svg aria-hidden="true"><use href="#a-cursor"/></svg>Cursor</button>
+      </div>
+      <div role="tabpanel" data-name="Claude Code" id="p-claude" aria-labelledby="t-claude"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">claude mcp add -t http -s user ooops https://errors.example.com/mcp</code></pre></div>
+      <div role="tabpanel" data-name="Codex" id="p-codex" aria-labelledby="t-codex"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">codex mcp add ooops --url https://errors.example.com/mcp</code></pre></div>
+      <div role="tabpanel" data-name="OpenCode" id="p-opencode" aria-labelledby="t-opencode"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">opencode mcp add --global --url https://errors.example.com/mcp ooops</code></pre></div>
+      <div role="tabpanel" data-name="Antigravity" id="p-agy" aria-labelledby="t-agy"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">agy mcp add ooops https://errors.example.com/mcp</code></pre></div>
+      <div role="tabpanel" data-name="Cursor" id="p-cursor" aria-labelledby="t-cursor"><pre><small>Add this to your ~/.cursor/mcp.json</small><code tabindex="0" class="js">{"mcpServers":{"ooops":{"url":"https://errors.example.com/mcp"}}}</code></pre></div>
+      <div class="chat">
+        <p class="you">Find the most frequent open error in Ooops and suggest a fix.</p>
+        <p><b>TypeError</b> in recipe-box, 1,284 events. It starts at <code>src/shopping/scale.ts:42</code>, right after a failed request (503).</p>
+        <p><b>Fix:</b> check the response before you call <code>scaleIngredient()</code>.</p>
+      </div>
+    </div>
   </div>
 </section>
 
 <section id="setup" class="setup">
   <div class="wrap">
     <h2>Set up your own</h2>
-    <div class="start">
-      <div>
-        <h3>First, try it on your computer</h3>
-        <p>You need <a href="https://nodejs.org/">Node.js</a> 22.19 or newer. You don’t need a Cloudflare account yet.</p>
-        <p>Open <code>http://localhost:8787</code> and log in with the password from <code>worker/.dev.vars</code>. Change it there first if other people use this computer.</p>
+    <p class="lead">You need <a href="https://nodejs.org/">Node.js</a> 22.19 or newer. To put it online, you also need a free Cloudflare account with a domain on it.</p>
+    <div class="tabs">
+      <div class="ways" role="tablist" aria-label="How to set it up">
+        <button type="button" role="tab" id="t-ask" aria-controls="p-ask" aria-selected="true">Ask your agent</button>
+        <button type="button" role="tab" id="t-hand" aria-controls="p-hand">Do it by hand</button>
+        <button type="button" role="tab" id="t-try" aria-controls="p-try">Just try it first</button>
       </div>
-      <pre><code>git clone https://github.com/risan/ooops.git
+
+      <div role="tabpanel" id="p-ask" aria-labelledby="t-ask" class="ask">
+        <div>
+          <h3>Paste this into your coding agent</h3>
+          <p>It works with any agent that can run commands, such as Claude Code or Codex. The agent follows a guide in the repo.</p>
+          <h4>Your part</h4>
+          <ol>
+            <li>Choose an address, such as errors.example.com, and the email that may log in.</li>
+            <li>Log in to Cloudflare in your browser when the agent asks.</li>
+            <li>Say yes to each change before it happens.</li>
+          </ol>
+        </div>
+        <pre><small>Prompt</small><code tabindex="0" class="prompt">Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
+
+Clone https://github.com/risan/ooops and follow docs/agent-setup.md step by step.
+
+Ask me before you create or change anything on Cloudflare.</code></pre>
+      </div>
+
+      <div role="tabpanel" id="p-hand" aria-labelledby="t-hand"><ol class="steps">
+        <li>
+          <div><h3>Get the code</h3><p>Download Ooops! and install its packages.</p></div>
+          <pre><small>Terminal</small><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
 cd ooops
-npm ci
-cp worker/.dev.vars.example worker/.dev.vars
-npm run migrate -- --local
-npm run dev</code></pre>
-    </div>
-    <h3>Then put it on Cloudflare</h3>
-    <p>You need a free Cloudflare account and a domain that is on it.</p>
-    <ol>
-      <li>
-        <div><h4>Create the database</h4><p>Log in, choose your account and create a D1 database. Keep both IDs.</p></div>
-        <pre><code>npx cf auth login
+npm ci</code></pre>
+        </li>
+        <li>
+          <div><h3>Create the database</h3><p>Log in to Cloudflare and list your accounts. Put your account ID into the third command, then create an empty database.</p><p>Do you already have a Worker or database called <code>ooops</code>? Choose another name now, and use it in step 4 too.</p><p class="keep"><b>Write down</b> the account ID and the database ID.</p></div>
+          <pre><small>Terminal</small><code tabindex="0" class="sh">npx cf auth login
 npx cf accounts list
 export CLOUDFLARE_ACCOUNT_ID=your-account-id
 npx cf d1 create --name ooops</code></pre>
-      </li>
-      <li>
-        <div><h4>Lock the dashboard</h4><p>In Cloudflare Zero Trust, add an Access application for your address, and allow only your email. Make these three paths public, so that your apps can send errors.</p></div>
-        <pre><code>/api/health
+        </li>
+        <li>
+          <div><h3>Lock the dashboard</h3><p>Only you should see your errors. In the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>, go to <b>Zero Trust</b> &gt; <b>Access controls</b> &gt; <b>Applications</b>:</p>
+          <ol class="todo">
+            <li>Create a <b>Self-hosted</b> application for a new address, such as errors.example.com. No other app may use it, also not through a wildcard DNS record or a Worker route.</li>
+            <li>Add a policy that allows only your email address.</li>
+            <li>Under <b>Public path overrides</b>, add these three paths. Your apps send their errors there.</li>
+          </ol><p class="keep"><b>Write down</b> the AUD tag and your team domain.</p></div>
+          <pre><small>Public paths</small><code tabindex="0">/api/health
 /api/ingest
 /api/source-maps</code></pre>
-      </li>
-      <li>
-        <div><h4>Fill in one file</h4><p>Put your account, address, database and Access values in <code>instance.mjs</code>. The file explains each one.</p></div>
-        <pre><code>export const hostname = "errors.example.com";
-export const databaseId = "…";
-export const accessAud = "…";</code></pre>
-      </li>
-      <li>
-        <div><h4>Deploy</h4><p>The first command creates the tables. When each migration shows ✅, run the second one to put your tracker online.</p></div>
-        <div class="stack"><pre><code>npm run migrate</code></pre>
-        <pre><code>npm run deploy</code></pre></div>
-      </li>
-      <li>
-        <div><h4>Add it to your app</h4><p>Commit your settings, then copy the client into your app.</p><p>Create a project in the dashboard. It shows the <code>init</code> code with your own key. From then on, Ooops! catches errors that your code does not handle.</p></div>
-        <div class="stack"><pre><code>git commit -am "Use my settings"
+        </li>
+        <li>
+          <div><h3>Fill in your settings</h3><p>Open <code>instance.mjs</code> and replace every value with yours. It is the only file to change.</p><p>A deploy replaces a Worker with the same <code>workerName</code>, so that name must be new.</p></div>
+          <pre><small>instance.mjs</small><code tabindex="0" class="js">export const accountId = "from step 2";
+export const hostname = "errors.example.com";
+export const workerName = "ooops";
+export const databaseName = "ooops";
+export const databaseId = "from step 2";
+export const accessTeam = "from step 3, the team domain";
+export const accessAud = "from step 3, the AUD tag";
+export const mcpAud = ""; // off for now
+export const alertFrom = ""; // off for now
+export const timeZone = "Europe/Berlin";</code></pre>
+        </li>
+        <li>
+          <div><h3>Put it online</h3><p>Create the tables, and answer yes. When every migration shows ✅, deploy.</p><p>The last command also checks that the dashboard asks for a login. Go on only when it says that your address is online. If not, it tells you what to do.</p></div>
+          <div class="stack"><pre><small>Create the tables</small><code tabindex="0" class="sh">npm run migrate</code></pre>
+          <pre><small>Deploy and check</small><code tabindex="0" class="sh">npm run go-live</code></pre></div>
+        </li>
+        <li>
+          <div><h3>Connect your app</h3><p>Save your settings and copy the client into your app.</p><p>Then open your new address, log in and create a project. It shows the second block with your own key. Run it as early as possible in your app.</p></div>
+          <div class="stack"><pre><small>Terminal</small><code tabindex="0" class="sh">git commit -am "Use my settings"
 npm run export:app -- ../my-app/src/vendor/ooops</code></pre>
-        <pre><code>import { init } from "./vendor/ooops/index.js";
+          <pre><small>Your app</small><code tabindex="0" class="js">import { init } from "./vendor/ooops/index.js";
 
 init({
   endpoint: "https://errors.example.com/api/ingest",
   key: "your project key",
   release: "1.0.0",
 });</code></pre></div>
-      </li>
-    </ol>
-    <p>Email alerts, source maps and the MCP server are optional. The guide shows how to turn on each one.</p>
-    <p><a class="button" href="https://github.com/risan/ooops#get-the-code">Read the full setup guide</a></p>
+        </li>
+      </ol></div>
+
+      <div role="tabpanel" id="p-try" aria-labelledby="t-try" class="ask">
+        <div>
+          <h3>Run it on your computer</h3>
+          <p>This needs only Node.js, no Cloudflare account.</p>
+          <ol>
+            <li>Run these commands. Answer yes when it asks to create the tables.</li>
+            <li>Open <code>http://localhost:8787</code> in your browser.</li>
+            <li>Log in with the password from the file <code>worker/.dev.vars</code>.</li>
+          </ol>
+        </div>
+        <pre><small>Terminal</small><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
+cd ooops
+npm ci
+npm run try</code></pre>
+      </div>
+    </div>
+    <p class="more">Email alerts, source maps and the MCP server are optional. <a href="https://github.com/risan/ooops#set-it-up">The full guide</a> shows how to turn on each one.</p>
   </div>
 </section>
 
 <section class="wrap fit">
   <h2>Is it right for you?</h2>
-  <div>
+  <div class="yes">
     <h3>Yes, if you</h3>
     <ul>
-      <li>run your own web apps and want to know when they break</li>
-      <li>write JavaScript or TypeScript, with any framework</li>
-      <li>want the error data in your own account</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-yes"/></svg>run your own web apps and want to know when they break</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-yes"/></svg>write JavaScript or TypeScript, with any framework</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-yes"/></svg>want the error data in your own account</li>
     </ul>
   </div>
-  <div>
+  <div class="no">
     <h3>Pick a bigger tool, if you</h3>
     <ul>
-      <li>need team roles, or issues assigned to people</li>
-      <li>need performance tracing or session replay</li>
-      <li>have apps in other languages, or native mobile apps</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-no"/></svg>need team roles, or issues assigned to people</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-no"/></svg>need performance tracing or session replay</li>
+      <li><svg class="icon" aria-hidden="true"><use href="#i-no"/></svg>have apps in other languages, or native mobile apps</li>
     </ul>
   </div>
 </section>
 
 <section class="wrap faq">
-  <h2>Questions</h2>
-  <dl>
-    <div><dt>What does it cost?</dt><dd>Nothing for the tracker. It is made to fit Cloudflare’s free plan, so you pay only for your domain.</dd></div>
-    <div><dt>Where is my data?</dt><dd>In a database in your own Cloudflare account. A daily cleanup deletes issues that were not seen for 90 days. You can change that.</dd></div>
-    <div><dt>Will it slow down or break my app?</dt><dd>It is made not to. It sends errors in small batches, and a problem inside Ooops! never throws an error into your app.</dd></div>
-    <div><dt>Who can see the dashboard?</dt><dd>Only the email addresses you allow in Cloudflare Access. The key in your app can send errors, but it can’t read them.</dd></div>
-  </dl>
+  <div class="ask-ghost">
+    <h2>Questions</h2>
+    <div class="answer" aria-hidden="true">
+      <svg viewBox="-4 0 108 118">
+        <g class="floats">
+          <path class="aha" fill="none" stroke="#141416" stroke-width="5" stroke-linecap="round" d="m79 14 6-9m4 19 10-5"/>
+          <g class="aha" fill="#fff" stroke="#141416" stroke-width="3.5" stroke-linejoin="round"><path class="wave" d="M84 62c12-4 18 4 15 10s-11 8-17 4"/></g>
+          <path fill="#fff" stroke="#141416" stroke-width="3.5" stroke-linejoin="round" d="M16 62C4 58-2 66 1 72S12 80 18 76"/>
+          <path fill="#fff" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"><animate attributeName="d" dur="1.6s" begin="indefinite" repeatCount="indefinite" values="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z;M12 50C12 29 29 12 50 12S88 29 88 50V103C88 95 79 94 75 102S66 110 62 102 54 94 50 102 41 110 37 102 29 94 25 102 12 95 12 103Z;M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/></path>
+          <path fill="#e8e3f1" d="M56 12.5C75 15 88 31 88 50V95C78 95 73 78 73 52 73 34 67 21 56 12.5Z"/>
+          <path fill="none" stroke="#141416" stroke-width="3.5" stroke-linejoin="round" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"><animate attributeName="d" dur="1.6s" begin="indefinite" repeatCount="indefinite" values="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z;M12 50C12 29 29 12 50 12S88 29 88 50V103C88 95 79 94 75 102S66 110 62 102 54 94 50 102 41 110 37 102 29 94 25 102 12 95 12 103Z;M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/></path>
+          <g class="gaze">
+            <g fill="#ffa79f"><ellipse cx="27" cy="63" rx="5.5" ry="3.2"/><ellipse cx="69" cy="63" rx="5.5" ry="3.2"/></g>
+            <g class="blink"><g fill="#141416"><ellipse cx="36" cy="48" rx="6.3" ry="9"/><ellipse cx="60" cy="48" rx="6.3" ry="9"/></g><g fill="#fff"><circle cx="38.5" cy="44" r="2.4"/><circle cx="62.5" cy="44" r="2.4"/></g></g>
+            <g class="aha"><path fill="#141416" d="M38 63q10 3 20 0-1 14-10 14T38 63Z"/><path fill="#ff7b70" d="M43 74q5-5 10 0-2 3-5 3t-5-3Z"/></g>
+            <path class="hmm" fill="none" stroke="#141416" stroke-width="3" stroke-linecap="round" d="M29 35q6-3 12 0M53 31q7-5 13 1M41 70q3.5-4 7 0t7-1"/>
+          </g>
+          <path class="hmm chin" fill="#fff" stroke="#141416" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" d="M88 72C90 88 78 94 66 90 56 88 52 82 56 78s10-2 14 0"/>
+        </g>
+        <g class="hmm marks" fill="none" stroke="#141416" stroke-width="3" stroke-linecap="round"><path d="M86 12a5 5 0 1 1 7 4.6q-2 1.2-2 4m0 5v.1"/><path d="M102 32a5 5 0 1 1 7 4.6q-2 1.2-2 4m0 5v.1"/><path d="M106 6a5 5 0 1 1 7 4.6q-2 1.2-2 4m0 5v.1"/></g>
+      </svg>
+      <span class="say">It’s $0!</span>
+    </div>
+    <p>Something else? <a href="https://github.com/risan/ooops/issues/new">Ask on GitHub</a></p>
+  </div>
+  <div>
+    <details name="faq" data-say="It’s $0!" open><summary>What does it cost?</summary><p>Nothing for the tracker. It is made to fit Cloudflare’s free plan, so you pay only for your domain.</p></details>
+    <details name="faq" data-say="I try hard not to!"><summary>Will it slow down or break my app?</summary><p>It is made not to. It sends errors in small batches, and a problem inside Ooops! never throws an error into your app.</p></details>
+    <details name="faq" data-say="At your place!"><summary>Where is my data?</summary><p>In a database in your own Cloudflare account. A daily cleanup deletes issues that were not seen for 90 days. You can change that.</p></details>
+    <details name="faq" data-say="Only who you let in!"><summary>Who can see the dashboard?</summary><p>Only the email addresses you allow in Cloudflare Access. The key in your app can send errors, but it can’t read them.</p></details>
+    <details name="faq" data-say="I take a nap!"><summary>What happens when I reach the daily limit?</summary><p>Ooops! stops storing errors until the next day, at 00:00 UTC. Your app keeps working, and the free plan does not turn into a bill.</p></details>
+  </div>
 </section>
 </main>
 
 <footer>
   <div class="wrap">
     <a class="logo" href="/"><svg aria-hidden="true"><use href="#ghost"/></svg>Ooops!</a>
+    <nav aria-label="Footer">
+      <a href="https://github.com/risan/ooops">GitHub</a>
+      <a href="https://github.com/risan/ooops#docs">Docs</a>
+      <a href="https://github.com/risan/ooops/blob/main/docs/security.md">Security</a>
+      <a href="https://github.com/risan/ooops/blob/main/LICENSE">MIT license</a>
+    </nav>
     <p>Made by <a href="https://risanb.com">Risan</a>. The apps and errors in the pictures are made up.</p>
-    <a href="https://github.com/risan/ooops">GitHub</a>
   </div>
 </footer>
 </body>
