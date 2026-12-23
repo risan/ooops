@@ -55,8 +55,15 @@ async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", v
     let time = 0;
     Date.now = () => time;
     globalThis.setTimeout = (callback, wait) => {
-      time += wait;
-      setImmediate(callback);
+      setImmediate(() => {
+        time += wait;
+
+        if (wait !== 5000) {
+          appendFileSync(process.env.LOG, "wait|" + wait + "\\n");
+        }
+
+        callback();
+      });
     };
     globalThis.fetch = async (url) => {
       const answer = list.length > 1 ? list.shift() : list[0];
@@ -124,12 +131,13 @@ const SMOKE = "smoke|https://errors.example.com";
 const CLOUDFLARE = "cloudflare-dns.com";
 const GOOGLE = "dns.google";
 const FOUND = `${CLOUDFLARE}|yes`;
+const SPREAD = "wait|30000";
 
 test("go-live deploys and checks the address from the settings", options, async (t) => {
   const { status, stdout, ran } = await start(t, "go-live.mjs", { args: ["--profile", "me"] });
   assert.equal(status, 0);
   assert.match(stdout, /is online, and it asks for a login/);
-  assert.deepEqual(ran, [`${DEPLOY}|--profile|me`, FOUND, SMOKE]);
+  assert.deepEqual(ran, [`${DEPLOY}|--profile|me`, FOUND, SPREAD, SMOKE]);
 });
 
 test("go-live refuses other options of the deploy", options, async (t) => {
@@ -150,7 +158,7 @@ test("go-live checks the address also after a failed deploy, and still fails", o
   assert.equal(status, 1);
   assert.match(stderr, /The deploy did not finish/);
   assert.doesNotMatch(stdout, /is online/);
-  assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE]);
+  assert.deepEqual(ran, [DEPLOY, FOUND, SPREAD, SMOKE]);
 });
 
 test("go-live --check does not deploy, and does not say that a deploy worked", options, async (t) => {
@@ -164,7 +172,7 @@ test("go-live stops at once for an open dashboard, and names the Worker", option
   const { status, stderr, ran } = await start(t, "go-live.mjs", { npm: 1, smoke: "4 3" });
   assert.equal(status, 1);
   assert.match(stderr, /DANGER[^]*delete the Worker "tracker"[^]*account account/);
-  assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE, SMOKE]);
+  assert.deepEqual(ran, [DEPLOY, FOUND, SPREAD, SMOKE, SMOKE]);
 });
 
 test("go-live does not repeat a wrong setting, and never says to delete then", options, async (t) => {
@@ -172,22 +180,22 @@ test("go-live does not repeat a wrong setting, and never says to delete then", o
   assert.equal(status, 1);
   assert.match(stderr, /The last line of the check shows what is wrong/);
   assert.doesNotMatch(stderr, /delete/);
-  assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE]);
+  assert.deepEqual(ran, [DEPLOY, FOUND, SPREAD, SMOKE]);
 });
 
 test("go-live passes when the errors of a new Worker stop", options, async (t) => {
   const { status, stdout, ran } = await start(t, "go-live.mjs", { smoke: "4 4 0" });
   assert.equal(status, 0);
   assert.doesNotMatch(stdout, /result [12]/);
-  assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE, SMOKE, SMOKE]);
+  assert.deepEqual(ran, [DEPLOY, FOUND, SPREAD, SMOKE, SMOKE, SMOKE]);
 });
 
-test("go-live gives up after 90 seconds of errors", options, async (t) => {
+test("go-live gives up after two minutes of errors", options, async (t) => {
   const { status, stderr, ran } = await start(t, "go-live.mjs", { smoke: "4" });
   assert.equal(status, 1);
   assert.match(stderr, /up to\n30 minutes/);
   assert.doesNotMatch(stderr, /delete/);
-  assert.deepEqual(ran, [DEPLOY, FOUND, ...Array(19).fill(SMOKE)]);
+  assert.deepEqual(ran, [DEPLOY, FOUND, SPREAD, ...Array(19).fill(SMOKE)]);
 });
 
 test("go-live still checks the address when it cannot prove the deploy", options, async (t) => {
@@ -200,14 +208,25 @@ test("go-live still checks the address when it cannot prove the deploy", options
 test("go-live does not open a new address before it exists", options, async (t) => {
   const { status, ran } = await start(t, "go-live.mjs", { dns: "no no other failed yes" });
   assert.equal(status, 0);
-  assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|no`, `${GOOGLE}|no`, `${CLOUDFLARE}|other`, `${GOOGLE}|failed`, FOUND, SMOKE]);
+  assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|no`, `${GOOGLE}|no`, `${CLOUDFLARE}|other`, `${GOOGLE}|failed`, FOUND, SPREAD, SMOKE]);
+});
+
+test("go-live --check waits only for an address that did not exist a moment ago", options, async (t) => {
+  const old = await start(t, "go-live.mjs", { args: ["--check"] });
+  assert.deepEqual(old.ran, [FOUND, SMOKE]);
+  const late = await start(t, "go-live.mjs", { args: ["--check"], dns: "no failed yes" });
+  assert.deepEqual(late.ran, [`${CLOUDFLARE}|no`, `${GOOGLE}|failed`, FOUND, SPREAD, SMOKE]);
+  const disagree = await start(t, "go-live.mjs", { args: ["--check"], dns: "no yes" });
+  assert.deepEqual(disagree.ran, [`${CLOUDFLARE}|no`, `${GOOGLE}|yes`, SPREAD, SMOKE]);
+  const unknown = await start(t, "go-live.mjs", { args: ["--check"], dns: "failed blocked yes" });
+  assert.deepEqual(unknown.ran, [`${CLOUDFLARE}|failed`, `${GOOGLE}|blocked`, FOUND, SMOKE]);
 });
 
 test("go-live believes the second DNS service when the first does not know the address", options, async (t) => {
   for (const answer of ["blocked", "failed", "page", "no"]) {
     const { status, ran } = await start(t, "go-live.mjs", { dns: `${answer} yes` });
     assert.equal(status, 0);
-    assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|${answer}`, `${GOOGLE}|yes`, SMOKE]);
+    assert.deepEqual(ran, [DEPLOY, `${CLOUDFLARE}|${answer}`, `${GOOGLE}|yes`, SPREAD, SMOKE]);
   }
 });
 

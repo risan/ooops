@@ -18,7 +18,8 @@ const PASSED = 0;
 const OPEN = 3;
 const NO_ANSWER = 4;
 
-const WAIT = 90_000;
+const WAIT = 120_000;
+const SPREAD = 30_000;
 const ONE_CHECK = 30_000;
 const root = fileURLToPath(new URL("..", import.meta.url));
 const address = `https://${hostname}`;
@@ -54,6 +55,9 @@ function smoke() {
   });
 }
 
+// Every deploy may be for a new address, and so is one that a service does not know.
+let maybeNew = !check;
+
 // Asks others and not this computer: a computer that looks up a new address too
 // early can remember for 30 minutes that it does not exist.
 async function exists() {
@@ -74,6 +78,7 @@ async function exists() {
       // 0 is a normal answer, and 3 means that the name does not exist.
       if (response.ok && (Status === 0 || Status === 3)) {
         state = "missing";
+        maybeNew = true;
       }
     } catch {
       // Some networks block these services.
@@ -83,8 +88,15 @@ async function exists() {
   return state;
 }
 
+function pause(time) {
+  return new Promise((resolve) => setTimeout(resolve, time));
+}
+
 // A new address needs about a minute. Until then it is not in DNS, or some
 // requests get an error 500, so this repeats the check.
+//
+// The DNS servers do not all get a new address at the same moment. A lookup from
+// here in the first seconds can still get "does not exist", so this waits first.
 async function checkAddress() {
   const end = Date.now() + WAIT;
   let state;
@@ -93,6 +105,11 @@ async function checkAddress() {
   for (;;) {
     if (state !== "found") {
       state = await exists();
+
+      if (state === "found" && maybeNew) {
+        console.log(`Found ${address}. Waiting 30 seconds before the check, because it may be new.`);
+        await pause(SPREAD);
+      }
     }
 
     if (state === "found") {
@@ -111,7 +128,7 @@ async function checkAddress() {
     }
 
     console.log(`Waiting for ${address}. A new address needs about a minute.`);
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await pause(5000);
   }
 
   return { state, result };
