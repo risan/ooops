@@ -8,7 +8,7 @@ npm run export:app -- /path/to/app/src/vendor/ooops
 
 The folder also holds `upload-maps.mjs`, which sends
 [source maps](../SOURCEMAPS.md) from your build. Run the command again to
-update the client, and commit the folder with your app.
+update the client, and commit the folder with your app. Keep its `LICENSE` file.
 
 ```js
 import { init, addBreadcrumb, captureException, captureMessage, flush } from "./vendor/ooops/index.js";

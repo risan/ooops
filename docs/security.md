@@ -13,6 +13,11 @@
   Trailing-slash and child paths remain protected. The owner
   signs in using an email One-time PIN; the Access policy allows only that
   explicit email.
+- **Keep the Worker's other addresses off.** Access protects only your own
+  hostname. The `domains` setting in `worker/cloudflare.config.ts` turns off the
+  `workers.dev` address and the preview URLs. After you change the hostname,
+  check in the Cloudflare dashboard, under the Worker's domains, that both are
+  still off.
 - **The Worker also verifies identity.** It validates
   `Cf-Access-Jwt-Assertion` with `jose`, RS256 only, the pinned
   `https://your-team.cloudflareaccess.com` issuer and that team's JWKS, the

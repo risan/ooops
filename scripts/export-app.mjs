@@ -50,7 +50,7 @@ async function buildClient() {
 }
 
 async function bundleUploader() {
-  const { outputFiles } = await build({
+  const { metafile, outputFiles } = await build({
     stdin: { contents: 'export { uploadMaps } from "./scripts/upload-maps.mjs";', resolveDir: root },
     absWorkingDir: root,
     banner: { js: "// Written by scripts/export-app.mjs in Ooops. Do not edit." },
@@ -58,14 +58,33 @@ async function bundleUploader() {
     format: "esm",
     platform: "node",
     target: "node22",
+    metafile: true,
     write: false,
   });
+  const packages = new Set(Object.keys(metafile.inputs)
+    .map((path) => /^.*node_modules\/(?:@[^/]+\/)?[^/]+/.exec(path)?.[0])
+    .filter(Boolean));
 
-  return outputFiles[0].text;
+  return { code: outputFiles[0].text, packages: [...packages].sort() };
+}
+
+// MIT asks that its text goes with every copy, also for the bundled packages.
+async function licenses(packages) {
+  const texts = [await readFile(join(root, "LICENSE"), "utf8")];
+
+  for (const path of packages) {
+    const name = path.split("node_modules/").at(-1);
+    const text = await readFile(join(root, path, "LICENSE"), "utf8");
+    texts.push(`upload-maps.mjs contains ${name}:\n\n${text}`);
+  }
+
+  return texts.map((text) => text.trim() + "\n").join("\n---\n\n");
 }
 
 async function buildFiles() {
-  return { ...await buildClient(), "upload-maps.mjs": await bundleUploader() };
+  const { code, packages } = await bundleUploader();
+
+  return { LICENSE: await licenses(packages), ...await buildClient(), "upload-maps.mjs": code };
 }
 
 function sha256(content) {

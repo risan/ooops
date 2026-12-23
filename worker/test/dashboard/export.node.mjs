@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { exportApp } from "../../../scripts/export-app.mjs";
 
 const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
-const FILES = ["breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "upload-maps.mjs"];
+const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "upload-maps.mjs"];
 
 // A clean repository in place of this one, which has changes during development.
 async function setup(t) {
@@ -56,6 +56,16 @@ test("an export matches its manifest, and a second one is identical", async (t) 
     for (const [, source] of first[name].matchAll(/^(?:import|export)\b[^;]*?from\s*"([^"]+)"/gm)) {
       assert.ok(source.startsWith("node:") || FILES.includes(source.replace("./", "")), `${name} imports ${source}`);
     }
+  }
+
+  assert.match(first.LICENSE, /^MIT License\n\nCopyright \(c\) 2026 Risan Bagja Pradana/);
+
+  // esbuild writes the path of each bundled file in a comment.
+  const bundled = new Set([...first["upload-maps.mjs"].matchAll(/^\/\/ .*node_modules\/((?:@[^/]+\/)?[^/]+)/gm)].map(([, name]) => name));
+  assert.ok(bundled.size > 0);
+
+  for (const name of bundled) {
+    assert.ok(first.LICENSE.includes(`contains ${name}:`), `${name} has no license text`);
   }
 
   await exportApp(target, checkout);

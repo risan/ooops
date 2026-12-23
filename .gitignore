@@ -4,3 +4,7 @@ dist/
 .dev.vars
 *.log
 .cloudflare/
+
+# Private notes of the maintainer.
+/.works/
+/HANDOFF.md

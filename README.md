@@ -169,3 +169,11 @@ One Cloudflare Worker, one D1 database and one cron trigger.
 | `mcp/` | The MCP server |
 | `scripts/` | Migrations, source maps, client export and the smoke test |
 | `site/` | The homepage |
+
+## License
+
+[MIT](LICENSE), except for two parts made by others:
+
+- The Inter and IBM Plex Mono fonts: [SIL Open Font License](site/public/fonts/).
+- The Cloudflare types in `worker/worker-configuration.d.ts`:
+  [Apache License 2.0](worker/worker-configuration.LICENSE.txt).
