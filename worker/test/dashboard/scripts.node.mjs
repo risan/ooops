@@ -12,7 +12,7 @@ const options = { skip: process.platform === "win32" };
 // Runs a copy of a script with stand-ins for all that it starts. Each command
 // is logged with | between its arguments. "smoke" and "dns" are lists: each run
 // or request takes the next answer, and the last one repeats.
-async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", version = "v1", smoke = "0", dns = "yes", settings }) {
+async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", version = "v1", smoke = "0", dns = "yes", settings, temporary = tmpdir() }) {
   const root = await mkdtemp(join(tmpdir(), "ooops-scripts-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await Promise.all(["scripts", "worker", "bin"].map((name) => mkdir(join(root, name))));
@@ -73,6 +73,7 @@ async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", v
   const env = {
     LOG: join(root, "log"),
     PATH: join(root, "bin"),
+    TMPDIR: temporary,
     NODE_OPTIONS: `--import=${pathToFileURL(join(root, "network.mjs"))}`,
   };
   await writeFile(env.LOG, "");
@@ -169,7 +170,7 @@ test("go-live stops at once for an open dashboard, and names the Worker", option
 test("go-live does not repeat a wrong setting, and never says to delete then", options, async (t) => {
   const { status, stderr, ran } = await start(t, "go-live.mjs", { smoke: "1" });
   assert.equal(status, 1);
-  assert.match(stderr, /Compare the Access application/);
+  assert.match(stderr, /The last line of the check shows what is wrong/);
   assert.doesNotMatch(stderr, /delete/);
   assert.deepEqual(ran, [DEPLOY, FOUND, SMOKE]);
 });
@@ -187,6 +188,13 @@ test("go-live gives up after 90 seconds of errors", options, async (t) => {
   assert.match(stderr, /up to\n30 minutes/);
   assert.doesNotMatch(stderr, /delete/);
   assert.deepEqual(ran, [DEPLOY, FOUND, ...Array(19).fill(SMOKE)]);
+});
+
+test("go-live still checks the address when it cannot prove the deploy", options, async (t) => {
+  const { status, stderr, ran } = await start(t, "go-live.mjs", { temporary: "/missing" });
+  assert.equal(status, 1);
+  assert.match(stderr, /No proof of a deploy/);
+  assert.equal(ran.at(-1), SMOKE);
 });
 
 test("go-live does not open a new address before it exists", options, async (t) => {
@@ -256,7 +264,11 @@ test("the check has its own code only for the open dashboard itself", async (t) 
   assert.match(api.stderr, /\/api\/auth requires Cloudflare Access \(200\)/);
 });
 
-test("the check has its own code for server errors and no answer", async (t) => {
+test("the check has its own code for server errors, no answer and a broken answer", async (t) => {
+  const broken = await check(t, (path, method) => method === "PUT"
+    ? new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError("terminated")) }), { status: 401 })
+    : undefined);
+  assert.equal(broken.status, 4);
   const error = await check(t, (path, method) => method === "OPTIONS" ? new Response("", { status: 500 }) : undefined);
   assert.equal(error.status, 4);
   const silent = await check(t, () => { throw new TypeError("fetch failed"); });
@@ -265,9 +277,12 @@ test("the check has its own code for server errors and no answer", async (t) => 
 
 test("brief shows only the fields that setup needs, and fails without a list", () => {
   const run = (input) => spawnSync(process.execPath, [fileURLToPath(new URL("../../../scripts/brief.mjs", import.meta.url))], { input, encoding: "utf8" });
-  const { status, stdout } = run(JSON.stringify([{ id: "1", type: "saml", config: { client_secret: "hidden" } }]));
+  const { status, stdout } = run(JSON.stringify([
+    { id: "1", type: "saml", config: { client_secret: "hidden" } },
+    { id: "2", domain: "a.example.com", destinations: [{ type: "public", uri: "*.example.com", secret: "hidden" }] },
+  ]));
   assert.equal(status, 0);
-  assert.equal(stdout, '{"id":"1","type":"saml"}\n1 in this list\n');
+  assert.equal(stdout, '{"id":"1","type":"saml"}\n{"id":"2","domain":"a.example.com","addresses":["*.example.com"]}\n2 in this list\n');
   assert.equal(run("[]").status, 0);
   assert.equal(run("").status, 1);
   assert.equal(run('{"error":{}}').status, 1);

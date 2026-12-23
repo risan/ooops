@@ -317,6 +317,8 @@ function setPaused(paused) {
   hero.classList.toggle("paused", paused);
 
   if (paused) {
+    // A picture that still loads must not change the page now.
+    wanted += 1;
     moving?.finish();
     peek.pauseAnimations();
   } else {
@@ -328,8 +330,8 @@ function setPaused(paused) {
 
 for (const [index, stop] of stops.entries()) {
   stop.addEventListener("click", () => {
-    show(index);
     setPaused(true);
+    show(index);
   });
   stop.addEventListener("animationend", async () => {
     const next = (index + 1) % stops.length;

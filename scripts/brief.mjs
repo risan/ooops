@@ -2,13 +2,20 @@
 // secrets of other apps. It fails when the command before it gave no list.
 import { text } from "node:stream/consumers";
 
-const FIELDS = ["id", "type", "name", "domain", "self_hosted_domains", "allowed_idps"];
+const FIELDS = ["id", "type", "name", "domain", "allowed_idps"];
 
 try {
   const list = JSON.parse(await text(process.stdin));
 
   for (const item of list) {
-    console.log(JSON.stringify(Object.fromEntries(FIELDS.filter((key) => key in item).map((key) => [key, item[key]]))));
+    const short = Object.fromEntries(FIELDS.filter((key) => key in item).map((key) => [key, item[key]]));
+
+    // An application can cover more addresses than its main one.
+    if (item.destinations) {
+      short.addresses = item.destinations.map(({ uri, type }) => uri ?? type);
+    }
+
+    console.log(JSON.stringify(short));
   }
 
   console.log(`${list.length} in this list`);

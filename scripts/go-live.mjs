@@ -1,7 +1,7 @@
 // Deploys the Worker and checks the live address, also after a failed deploy:
 // a part of it can be online already. With --check it only checks.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,16 +19,15 @@ const OPEN = 3;
 const NO_ANSWER = 4;
 
 const WAIT = 90_000;
+const ONE_CHECK = 30_000;
 const root = fileURLToPath(new URL("..", import.meta.url));
 const address = `https://${hostname}`;
 
 // `cf deploy` also ends without an error when someone answers no to a question,
 // so only the version that it writes to this file proves a deploy.
 function deploy() {
-  const folder = mkdtempSync(join(tmpdir(), "ooops-deploy-"));
-  const output = join(folder, "output");
-
   try {
+    const output = join(mkdtempSync(join(tmpdir(), "ooops-deploy-")), "output");
     const { status } = spawnSync("npm", ["run", "deploy", "--", ...(profile ? ["--profile", profile] : [])], {
       cwd: root,
       stdio: "inherit",
@@ -38,10 +37,11 @@ function deploy() {
     const records = readFileSync(output, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 
     return status === 0 && records.some(({ type, version_id: version }) => type === "deploy" && version);
-  } catch {
+  } catch (error) {
+    // The check must also run now, because the Worker can be online.
+    console.error(`No proof of a deploy: ${error.message}`);
+
     return false;
-  } finally {
-    rmSync(folder, { recursive: true });
   }
 }
 
@@ -50,6 +50,7 @@ function smoke() {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, SNAG_URL: address },
+    timeout: ONE_CHECK,
   });
 }
 
@@ -97,6 +98,9 @@ async function checkAddress() {
     if (state === "found") {
       result = smoke();
 
+      // null means that the check took too long.
+      result.status ??= NO_ANSWER;
+
       if (result.status !== NO_ANSWER) {
         break;
       }
@@ -136,8 +140,10 @@ Use another network. ${AGAIN}`);
   console.error(`${address} does not answer well yet. This is normal for a new address, for up to
 30 minutes. ${AGAIN}`);
 } else if (!locked) {
-  console.error(`The last line of the check shows what is wrong. Compare the Access application and
-instance.mjs with the guide. ${AGAIN}`);
+  console.error(`The last line of the check shows what is wrong. Do not use the address before you
+corrected it:
+- In the Access application: then run npm run go-live -- --check
+- In instance.mjs: then run npm run go-live, because the Worker needs the new values.`);
 }
 
 if (!check && !deployed) {

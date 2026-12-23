@@ -178,7 +178,8 @@ npm run go-live
 It deploys, waits up to two minutes for the address, and then checks that the
 dashboard is locked and that the public paths are open. It does the check also
 when the deploy fails, because a part of it can be online already. Continue only
-when it exits with 0. Otherwise go through this list in this order:
+after a deploy that finished and a check that passed. Otherwise go through this
+list in this order:
 
 1. **It says DANGER:** everyone can open the dashboard. Look at `created_on` of
    `npx cf workers get <workerName>`. When it is after your yes from the person,
@@ -188,19 +189,21 @@ when it exits with 0. Otherwise go through this list in this order:
    command that it is gone (error 404). Then find the difference in the Access
    application, and start this step again. In every other case do not delete
    anything: tell the person at once.
-2. **The address does not exist or does not answer yet:** this is normal for a new
-   address, for up to 30 minutes. Run `npm run go-live -- --check` until it
-   passes, **also after a failed deploy**, because the address can still come
-   online.
-3. **The deploy did not finish:** show the error and stop. After the correction,
-   run `npm run go-live` again. A passed `--check` is not enough, because it does
-   not deploy.
+2. **The deploy did not finish:** show the error. After the correction, start this
+   step again: ask, check and deploy. The Worker may exist now. Go on only when
+   its `created_on` shows that it is from your own try. When the person does not
+   want to go on now, run `npm run go-live -- --check` once more after 30
+   minutes, because a part of the deploy can still come online.
+3. **Only the address does not exist or does not answer yet:** this is normal for a
+   new address. Run `npm run go-live -- --check` every few minutes. When it still
+   fails after 30 minutes, show the result and stop.
 4. **The check shows another problem:** compare the Access application with step 5
-   and `instance.mjs` with step 6. Then run `npm run go-live -- --check`.
+   and `instance.mjs` with step 6. After a change in the Access application, run
+   `npm run go-live -- --check`. After a change in `instance.mjs`, run
+   `npm run go-live`, because the Worker needs the new values.
 
-When it exits with 0, save the settings with
-`git commit -am "Use my settings"`. Then ask the person to log in. A code must
-arrive by email.
+Save the settings with `git commit -am "Use my settings"`, and ask the person to
+log in. A code must arrive by email.
 
 ## 8. Connect the app
 
