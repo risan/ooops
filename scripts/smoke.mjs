@@ -18,8 +18,46 @@ if (!local && target.protocol !== "https:") {
 
 const base = target.origin;
 
+// The exit codes that go-live.mjs acts on. Every other failure ends with 1.
+const OPEN = 3;
+const NO_ANSWER = 4;
+
+function stop(code, message) {
+  console.error(message);
+  process.exit(code);
+}
+
+function noAnswer(path, error) {
+  stop(NO_ANSWER, `${path} gives no answer: ${error.cause?.code ?? error.message}`);
+}
+
 async function request(path, options = {}) {
-  return fetch(`${base}${path}`, { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
+  let response;
+
+  try {
+    response = await fetch(new URL(path, base), { ...options, redirect: "manual", signal: AbortSignal.timeout(15000) });
+  } catch (error) {
+    noAnswer(path, error);
+  }
+
+  if (!local && response.status >= 500) {
+    stop(NO_ANSWER, `${path} gives an error ${response.status}`);
+  }
+
+  return response;
+}
+
+// Returns null for an answer that is not JSON. A connection can also break here.
+async function json(response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) {
+      noAnswer(response.url, error);
+    }
+
+    return null;
+  }
 }
 
 // The Worker checks Origin on login and admin writes; a browser sends it,
@@ -61,15 +99,13 @@ async function mcpSmoke() {
   const metadata = "/.well-known/cloudflare-access-protected-resource/mcp";
   check(mcp.status === 401 && /^Bearer /i.test(challenge) && challenge.includes(`resource_metadata="${base}${metadata}"`),
     "MCP advertises its OAuth resource metadata");
-  const resource = await (await request(metadata)).json();
+  const resource = await json(await request(metadata));
   const issuer = `https://${accessTeam}`;
-  check(resource.resource === `${base}/mcp` && resource.authorization_servers?.includes(issuer),
+  check(resource?.resource === `${base}/mcp` && resource.authorization_servers?.includes(issuer),
     "MCP discovery points to the expected Access team");
-  const discovery = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
-    redirect: "manual", signal: AbortSignal.timeout(15000),
-  });
-  const server = await discovery.json();
-  check(discovery.ok && server.issuer === issuer &&
+  const discovery = await request(`${issuer}/.well-known/oauth-authorization-server`);
+  const server = await json(discovery);
+  check(discovery.ok && server?.issuer === issuer &&
     ["authorization_endpoint", "token_endpoint", "registration_endpoint"].every(key => new URL(server[key]).origin === issuer),
     "Access advertises OAuth login, token exchange and client registration");
 }
@@ -78,13 +114,19 @@ async function publicSmoke() {
   for (const path of ["/", "/assets/index.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child",
     "/api/source-maps/", "/api/source-maps/child"]) {
     const response = await request(path);
+
+    // Only the page itself proves that the dashboard is open.
+    if (path === "/" && response.ok && (await response.text().catch((error) => noAnswer(path, error))).includes("<title>Ooops!</title>")) {
+      stop(OPEN, "The dashboard opens without a login");
+    }
+
     const location = response.headers.get("Location");
     const challenge = location ? new URL(location, base) : null;
     check(
       response.status === 302 && challenge?.protocol === "https:" &&
         challenge.hostname === accessTeam &&
         challenge.pathname.startsWith("/cdn-cgi/access/login/"),
-      `${path} requires Cloudflare Access`,
+      `${path} requires Cloudflare Access (${response.status})`,
     );
   }
 
@@ -95,11 +137,11 @@ async function publicSmoke() {
   }
 
   const health = await request("/api/health");
-  const healthData = await health.json().catch(() => null);
-  check(health.status === 200 && healthData?.ok === true, "health is public");
+  const healthData = await json(health);
+  check(health.status === 200 && healthData?.ok === true, `health is public (${health.status})`);
 
   const healthOptions = await request("/api/health", { method: "OPTIONS" });
-  check(healthOptions.ok, "health OPTIONS bypasses Access");
+  check(healthOptions.ok, `health OPTIONS bypasses Access (${healthOptions.status})`);
 
   const preflight = await request("/api/ingest", {
     method: "OPTIONS",
@@ -112,7 +154,7 @@ async function publicSmoke() {
     headers: { "Content-Type": "text/plain", Origin: "https://example.com" },
     body: "{}",
   });
-  const ingestData = await ingest.json().catch(() => null);
+  const ingestData = await json(ingest);
   check(ingest.status === 401 && ingestData?.error === "unknown key", "no-key ingest reaches Worker and is rejected");
   check(ingest.headers.get("Access-Control-Allow-Origin") === "*", "ingest rejection has CORS");
 
@@ -121,7 +163,7 @@ async function publicSmoke() {
     headers: { "Content-Type": "application/json", Origin: "https://example.com" },
     body: "{}",
   });
-  const uploadData = await upload.json().catch(() => null);
+  const uploadData = await json(upload);
   check(upload.status === 401 && uploadData?.error === "unauthorized", "map upload without a token reaches Worker and is rejected");
   check(upload.headers.get("Access-Control-Allow-Origin") === null, "map upload has no CORS");
   console.log("public Access smoke test passed (no credentials or project writes)");

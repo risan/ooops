@@ -1,13 +1,17 @@
 // Starts Ooops! on this computer: settings, local tables, then the dev server.
 import { spawnSync } from "node:child_process";
-import { constants, copyFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { databaseId } from "../instance.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 try {
-  copyFileSync(`${root}/worker/.dev.vars.example`, `${root}/worker/.dev.vars`, constants.COPYFILE_EXCL);
+  // The password in the example is public, so each copy gets its own.
+  const example = readFileSync(`${root}/worker/.dev.vars.example`, "utf8");
+  const settings = example.replace(/^ADMIN_PASSWORD=.*$/m, () => `ADMIN_PASSWORD=${randomBytes(12).toString("hex")}`);
+  writeFileSync(`${root}/worker/.dev.vars`, settings, { flag: "wx", mode: 0o600 });
 } catch (error) {
   if (error.code !== "EEXIST") {
     throw error;

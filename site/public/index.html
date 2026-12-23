@@ -39,10 +39,16 @@
 </head>
 <body>
 <svg width="0" height="0" class="defs" aria-hidden="true">
-  <symbol id="ghost" viewBox="0 0 40 40">
-    <path fill="#fff" stroke="#141416" stroke-width="1.4" stroke-linejoin="round" d="M3 33V19a15 15 0 0 1 30 0v14c0 4-3 5-6 3l-4-3-4 3c-1 1-2 1-3 0l-4-3-4 3c-3 2-5 0-5-3Z"/>
-    <g fill="#141416"><ellipse cx="13" cy="16" rx="2.2" ry="3.3"/><ellipse cx="24" cy="16" rx="2.2" ry="3.3"/><ellipse cx="18.5" cy="25" rx="3.5" ry="4.3"/></g>
-    <path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="m30 5 2-3m2 7 4-2"/>
+  <symbol id="ghost" viewBox="4 1 108 108">
+    <path fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" d="m82 15 6-10m5 20 11-6"/>
+    <path fill="#fff" d="M12 50C12 29 29 12 50 12S88 29 88 50V96C88 107 77 109 72 101S58 94 50 101 34 109 28 101 12 107 12 96Z"/>
+    <path fill="#e8e3f1" d="M56 12.5C75 15 88 31 88 50V95C78 95 73 78 73 52 73 34 67 21 56 12.5Z"/>
+    <path fill="none" stroke="#141416" stroke-width="5.5" stroke-linejoin="round" d="M12 50C12 29 29 12 50 12S88 29 88 50V96C88 107 77 109 72 101S58 94 50 101 34 109 28 101 12 107 12 96Z"/>
+    <g fill="#ffa79f"><ellipse cx="24" cy="65" rx="6.5" ry="4"/><ellipse cx="72" cy="65" rx="6.5" ry="4"/></g>
+    <g fill="#141416"><ellipse cx="35" cy="49" rx="7.5" ry="10.5"/><ellipse cx="61" cy="49" rx="7.5" ry="10.5"/></g>
+    <g fill="#fff"><circle cx="38" cy="44.5" r="3"/><circle cx="64" cy="44.5" r="3"/></g>
+    <path fill="#141416" d="M35 65q13 4 26 0-1 18-13 18T35 65Z"/>
+    <path fill="#ff7b70" d="M41 79q7-6 14 0-3 4-7 4t-7-4Z"/>
   </symbol>
   <symbol id="i-line" viewBox="0 0 24 24"><path class="fill" d="M3 13h18v5H3z"/><path d="M4 6h9M4 10.5h13M4 15.5h7M14 15.5h3M4 20h6"/><path d="m20 4-3 2 3 2"/></symbol>
   <symbol id="i-steps" viewBox="0 0 24 24"><circle class="fill" cx="18.5" cy="18.5" r="3"/><circle cx="5.5" cy="5.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/><path d="M8 5.5h7a3.2 3.2 0 0 1 0 6.5H9a3.2 3.2 0 0 0 0 6.5h7"/></symbol>
@@ -160,7 +166,7 @@
     <h2>Your app’s worst day still costs $0</h2>
     <p class="lead">Ooops! runs on your own Cloudflare account. The free plan includes 100,000 database writes a day. Worried that one looping bug eats them all? Ooops! groups repeats inside your app, before it sends them.</p>
     <figure>
-      <div class="count"><strong><output>10,000</output> errors</strong> <span>from one looping bug, in one batch</span> <button type="button" class="again" hidden>Break it again</button></div>
+      <div class="count"><strong><output aria-live="off">10,000</output> errors</strong> <span>from one looping bug, in one batch</span> <button type="button" class="again" hidden>Break it again</button></div>
       <div class="dots" role="img" aria-label="10,000 dots, one for each error"></div>
       <figcaption>
         <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>

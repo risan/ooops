@@ -11,13 +11,16 @@ working tracker on their own Cloudflare account, and a test message in it. The
   does and wait for a yes. Never replace something that already exists there:
   a deploy overwrites a Worker or a DNS record with the same name **without
   asking**, so the checks in step 3 are the only protection.
-- Never print secrets. The values below are IDs, not secrets.
+- Never print secrets. The values below are IDs, not secrets. Keep the
+  `| node scripts/brief.mjs`: the full lists describe the person's other apps.
 - When a step fails, stop and show the error. Do not go on.
 
 ## 1. Ask
 
 1. The address for the tracker, for example `errors.example.com`. The domain has
-   to be on their Cloudflare account, and the address must be unused.
+   to be on their Cloudflare account, and the address must be unused. Nobody
+   should open it before step 7, because a computer can remember for 30 minutes
+   that an address does not exist.
 2. The email address that may log in to the dashboard.
 3. Their time zone, for example `Europe/Berlin`.
 4. The app that should send its errors, if it is on this computer.
@@ -46,7 +49,7 @@ npx cf dns records list --zone example.com --name errors.example.com
 npx cf dns records list --zone example.com --name '*.example.com'
 npx cf workers get ooops
 npx cf d1 list --name ooops
-npx cf zero-trust access applications list --per-page 100 --page 1
+npx cf zero-trust access applications list --per-page 100 --page 1 | node scripts/brief.mjs
 ```
 
 Go on only when all of this is true:
@@ -85,10 +88,10 @@ npx cf zero-trust organization get
 
 Keep `auth_domain`. When there is no organization, the person has to open **Zero
 Trust** in the [Cloudflare dashboard](https://dash.cloudflare.com/) once and
-choose a team name on the Free plan.
+choose a team name on the Free plan. Then run the command again.
 
 ```sh
-npx cf zero-trust identity-providers list
+npx cf zero-trust identity-providers list --per-page 100 --page 1 | node scripts/brief.mjs
 ```
 
 Keep the `id` of the provider with type `onetimepin`: it sends a code to any
@@ -136,8 +139,8 @@ Keep `id` and `aud` from the answer.
 ## 6. Fill in `instance.mjs`
 
 Replace every value. `accessTeam` is the `auth_domain`, `accessAud` is the
-`aud`, `databaseName` and `workerName` are the names from step 3. Set `mcpAud` and `alertFrom`
-to `""` for now. No value of the previous owner may stay in the file.
+`aud`, `databaseName` and `workerName` are the names from step 3. Set `mcpAud`
+and `alertFrom` to `""` for now. No value of the previous owner may stay in the file.
 
 ## 7. Deploy
 
@@ -157,36 +160,50 @@ Compare it with `instance.mjs`. Do not deploy unless all of this is true:
 Then create the tables:
 
 ```sh
-npm run migrate          # answer yes
+npm run migrate          # without a terminal, it answers yes by itself
 ```
 
-Continue only when each migration shows ✅. Tell the person now: if the check
-after the deploy finds an open dashboard, you will delete the new Worker at
-once. Ask for a yes to both, then:
+Continue only when each migration shows ✅. Tell the person: the next command
+puts the tracker online, and if the new dashboard turns out to be open, you will
+delete the new Worker at once. Ask for a yes to both.
+
+After the yes, **run the checks of step 3 for the DNS address and the Worker
+again**, because something may have taken them in the meantime. When they are still
+free, deploy directly after it:
 
 ```sh
 npm run go-live
 ```
 
-It deploys and then checks that the dashboard is locked and that the public paths
-are open. It does the check also when the deploy fails, because a part of it can
-be online already. Continue only when it exits with 0:
+It deploys, waits up to two minutes for the address, and then checks that the
+dashboard is locked and that the public paths are open. It does the check also
+when the deploy fails, because a part of it can be online already. Continue only
+after a deploy that finished and a check that passed. Otherwise go through this
+list in this order:
 
-- The address does not answer: wait a few minutes and run
-  `npm run go-live -- --check`. Repeat this until it answers, **also after a
-  failed deploy**, because the address can still come online.
-- The deploy failed, and the check shows that the dashboard is locked: show the
-  error of the deploy and stop.
-- The address answers without asking for a login: take it offline with
-  `npx cf workers delete <workerName> --force`. First make sure that
-  `CLOUDFLARE_ACCOUNT_ID` is the `accountId` of `instance.mjs`. Without
-  `--force` the command stops, because it cannot ask you. Check with
-  `npx cf workers get <workerName>` that the Worker is gone (error 404). Then
-  find the difference in the Access application, and only then deploy again.
+1. **It says DANGER:** everyone can open the dashboard. Look at `created_on` of
+   `npx cf workers get <workerName>`. When it is after your yes from the person,
+   and `CLOUDFLARE_ACCOUNT_ID` is the `accountId` of `instance.mjs`, take the
+   Worker offline with `npx cf workers delete <workerName> --force`. Without
+   `--force` the command stops, because it cannot ask you. Check with the first
+   command that it is gone (error 404). Then find the difference in the Access
+   application, and start this step again. In every other case do not delete
+   anything: tell the person at once.
+2. **The deploy did not finish:** show the error. After the correction, start this
+   step again: ask, check and deploy. The Worker may exist now. Go on only when
+   its `created_on` shows that it is from your own try. When the person does not
+   want to go on now, run `npm run go-live -- --check` once more after 30
+   minutes, because a part of the deploy can still come online.
+3. **Only the address does not exist or does not answer yet:** this is normal for a
+   new address. Run `npm run go-live -- --check` every few minutes. When it still
+   fails after 30 minutes, show the result and stop.
+4. **The check shows another problem:** compare the Access application with step 5
+   and `instance.mjs` with step 6. After a change in the Access application, run
+   `npm run go-live -- --check`. After a change in `instance.mjs`, run
+   `npm run go-live`, because the Worker needs the new values.
 
-When it exits with 0, save the settings with
-`git commit -am "Use my settings"`. Then ask the person to log in. A code must
-arrive by email.
+Save the settings with `git commit -am "Use my settings"`, and ask the person to
+log in. A code must arrive by email.
 
 ## 8. Connect the app
 

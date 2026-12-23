@@ -282,17 +282,43 @@ const targets = {
 };
 const small = matchMedia("(max-width: 600px)");
 let current = 0;
+let wanted = 0;
 
-function show(index) {
-  current = index;
-  press(stops, stops[index]);
-  shots.forEach((shot, i) => shot.classList.toggle("on", i === index));
+// Changes the button and the picture together, when the picture is ready.
+// Returns false when it cannot load and nobody chose another one meanwhile.
+async function show(index) {
+  const id = ++wanted;
+
+  try {
+    await shots[index].querySelector("img").decode();
+  } catch {
+    return id !== wanted;
+  }
+
+  if (id === wanted) {
+    current = index;
+    press(stops, stops[index]);
+    shots.forEach((shot, i) => shot.classList.toggle("on", i === index));
+  }
+
+  return true;
+}
+
+// Goes to the next picture that loads.
+async function showNext() {
+  for (let step = 1; step < stops.length; step += 1) {
+    if (await show((current + step) % stops.length)) {
+      return;
+    }
+  }
 }
 
 function setPaused(paused) {
   hero.classList.toggle("paused", paused);
 
   if (paused) {
+    // A picture that still loads must not change the page now.
+    wanted += 1;
     moving?.finish();
     peek.pauseAnimations();
   } else {
@@ -304,8 +330,8 @@ function setPaused(paused) {
 
 for (const [index, stop] of stops.entries()) {
   stop.addEventListener("click", () => {
-    show(index);
     setPaused(true);
+    show(index);
   });
   stop.addEventListener("animationend", async () => {
     const next = (index + 1) % stops.length;
@@ -320,7 +346,7 @@ for (const [index, stop] of stops.entries()) {
 
     // Someone may have chosen another page in the meantime.
     if (current === index && !hero.classList.contains("paused")) {
-      show(next);
+      showNext();
     }
   });
 }
@@ -330,7 +356,7 @@ pause.addEventListener("click", () => {
   setPaused(paused);
 
   if (!paused) {
-    show((current + 1) % stops.length);
+    showNext();
   }
 });
 
@@ -575,12 +601,35 @@ function liven() {
   }
 }
 
+// null means that the ghost still has to look which question is open.
+let answered = null;
+
+function follow() {
+  const open = questions.find((question) => question.open);
+
+  if (open === answered) {
+    return;
+  }
+
+  if (!seen) {
+    thought += 1;
+    answered = null;
+
+    return;
+  }
+
+  answered = open;
+
+  if (open) {
+    reply(open);
+  } else {
+    thought += 1;
+    say("Anything else?", true);
+  }
+}
+
 for (const question of questions) {
-  question.addEventListener("toggle", () => {
-    if (question.open && seen) {
-      reply(question);
-    }
-  });
+  question.addEventListener("toggle", follow);
 }
 
 for (const tail of drawing.querySelectorAll("animate")) {
@@ -593,12 +642,8 @@ pause.addEventListener("click", () => {
 });
 still.addEventListener("change", liven);
 new IntersectionObserver(([entry]) => {
-  const first = entry.isIntersecting && !seen;
   seen = entry.isIntersecting;
   liven();
-
-  if (first && !thought) {
-    reply(questions.find((question) => question.open) ?? questions[0]);
-  }
+  follow();
 }, { threshold: 0.4 }).observe(answer);
 liven();
