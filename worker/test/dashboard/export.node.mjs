@@ -58,14 +58,16 @@ test("an export matches its manifest, and a second one is identical", async (t) 
     }
   }
 
-  assert.match(first.LICENSE, /^MIT License\n\nCopyright \(c\) 2026 Risan Bagja Pradana/);
+  const repository = new URL("../../../", import.meta.url);
+  assert.ok(first.LICENSE.startsWith((await readFile(new URL("LICENSE", repository), "utf8")).trim()));
 
   // esbuild writes the path of each bundled file in a comment.
-  const bundled = new Set([...first["upload-maps.mjs"].matchAll(/^\/\/ .*node_modules\/((?:@[^/]+\/)?[^/]+)/gm)].map(([, name]) => name));
+  const bundled = new Set([...first["upload-maps.mjs"].matchAll(/^\/\/ (?:\.\.\/)*(.*node_modules\/(?:@[^/]+\/)?[^/]+)/gm)].map(([, path]) => path));
   assert.ok(bundled.size > 0);
 
-  for (const name of bundled) {
-    assert.ok(first.LICENSE.includes(`contains ${name}:`), `${name} has no license text`);
+  for (const path of bundled) {
+    const text = (await readFile(new URL(`${path}/LICENSE`, repository), "utf8")).trim();
+    assert.ok(text.length > 0 && first.LICENSE.includes(text), `${path} has no license text`);
   }
 
   await exportApp(target, checkout);

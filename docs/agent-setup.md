@@ -8,7 +8,9 @@ working tracker on their own Cloudflare account, and a test message in it. The
 
 - Run commands from the root of this repository. Use `npx cf`, not `wrangler`.
 - Before each step that creates or changes something on Cloudflare, say what it
-  does and wait for a yes. Never replace something that already exists there.
+  does and wait for a yes. Never replace something that already exists there:
+  a deploy overwrites a Worker or a DNS record with the same name **without
+  asking**, so the checks in step 3 are the only protection.
 - Never print secrets. The values below are IDs, not secrets.
 - When a step fails, stop and show the error. Do not go on.
 
@@ -29,13 +31,36 @@ npm ci
 npx cf auth login        # the person signs in through the browser
 npx cf accounts list
 export CLOUDFLARE_ACCOUNT_ID=<account ID>
-npx cf zones list        # the domain must be here, with status "active"
 ```
 
 With more than one account, ask which one to use. Set the variable again in each
 new shell.
 
-## 3. Create the database
+## 3. Check that nothing is in the way
+
+These commands only read. Use the person's own domain and address:
+
+```sh
+npx cf zones list --account-id "$CLOUDFLARE_ACCOUNT_ID" --name example.com
+npx cf dns records list --zone example.com --name errors.example.com
+npx cf workers get ooops
+npx cf d1 list --name ooops
+npx cf zero-trust access applications list
+```
+
+Go on only when all of this is true:
+
+- The domain is in the first list, with status `active`.
+- The address has no DNS record. If it has one, ask for another address.
+- The Worker does not exist (error 404), and no database has exactly this name.
+  If one of them exists, choose another name, such as `ooops-errors`, and use it
+  everywhere below.
+- No Access application covers the address, also not with a wildcard such as
+  `*.example.com`. If one does, stop and ask.
+
+A command that fails in any other way is not a yes. Stop and show the error.
+
+## 4. Create the database
 
 ```sh
 npx cf d1 create --name ooops
@@ -43,7 +68,7 @@ npx cf d1 create --name ooops
 
 Keep the ID that it prints.
 
-## 4. Lock the dashboard
+## 5. Lock the dashboard
 
 Do this before the first deploy, so that the dashboard is never open.
 
@@ -59,17 +84,23 @@ choose a team name on the Free plan.
 npx cf zero-trust identity-providers list
 ```
 
-When the list is empty, add the login by email code:
-`npx cf zero-trust identity-providers create --body '{"type":"onetimepin","name":"Email code","config":{}}'`.
+Keep the `id` of the provider with type `onetimepin`: it sends a code to any
+email address. When there is none, add it, even if there are other providers:
 
-Then create the application. Change the address and the email, and nothing else.
-The three public paths let apps send errors; every other path needs the login.
+```sh
+npx cf zero-trust identity-providers create --body '{"type":"onetimepin","name":"Email code","config":{}}'
+```
+
+Then create the application. Change the address, the provider ID and the email,
+and nothing else. The three public paths let apps send errors; every other path
+needs the login.
 
 ```sh
 npx cf zero-trust access applications create --body '{
   "type": "self_hosted",
   "name": "Ooops!",
   "session_duration": "24h",
+  "allowed_idps": ["<ID of the onetimepin provider>"],
   "destinations": [{
     "type": "public",
     "uri": "errors.example.com",
@@ -87,21 +118,38 @@ npx cf zero-trust access applications create --body '{
 }'
 ```
 
-Keep `aud` from the answer.
+Keep `id` and `aud` from the answer.
 
-## 5. Fill in `instance.mjs`
+## 6. Fill in `instance.mjs`
 
 Replace every value. `accessTeam` is the `auth_domain`, `accessAud` is the
-`aud`, `databaseName` and `workerName` are `ooops`. Set `mcpAud` and `alertFrom`
+`aud`, `databaseName` and `workerName` are the names from step 3. Set `mcpAud` and `alertFrom`
 to `""` for now. No value of the previous owner may stay in the file.
 
-## 6. Deploy
+## 7. Deploy
+
+First read the application back:
+
+```sh
+npx cf zero-trust access applications get <application ID>
+```
+
+Compare it with `instance.mjs`. Do not deploy unless all of this is true:
+
+- `uri` is exactly the `hostname`, and `aud` is the `accessAud`.
+- `overrides` has the three public paths from step 5, and no other.
+- There is one policy: `allow`, with only the person's email address.
+- `allowed_idps` has only the `onetimepin` provider.
+
+Then create the tables:
 
 ```sh
 npm run migrate          # answer yes
 ```
 
-Continue only when each migration shows ✅. Then:
+Continue only when each migration shows ✅. Tell the person now: if the check
+after the deploy finds an open dashboard, you will delete the new Worker at
+once. Ask for a yes to both, then:
 
 ```sh
 npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
@@ -109,19 +157,27 @@ git commit -am "Use my settings"
 ```
 
 The smoke test must pass: it checks that the dashboard is locked and that the
-public paths are open. A new address can need a few minutes first.
+public paths are open.
 
-## 7. Connect the app
+- The address does not answer yet: wait a few minutes and run only the smoke test
+  again.
+- The address answers without asking for a login: take it offline with
+  `npx cf workers delete <workerName>`, find the difference in the Access
+  application, and only then deploy again.
 
-1. Ask the person to open `https://errors.example.com`, log in, create a project
-   under **Projects** and give you its key. The key is public.
+Then ask the person to log in. A code must arrive by email.
+
+## 8. Connect the app
+
+1. Ask the person to create a project under **Projects** and give you its key.
+   The key is public.
 2. Copy the client: `npm run export:app -- <app>/src/vendor/ooops`.
 3. Call `init` as early as possible in the app, as in
    [Add it to your app](../README.md#5-add-it-to-your-app).
 4. Send a test message with `captureMessage("Hello from my app", "warning")`
    and `await flush()`. Ask the person if it is in the dashboard, then remove it.
 
-## 8. Offer the rest
+## 9. Offer the rest
 
 Ask which of these they want: [readable stack traces](../SOURCEMAPS.md),
 [email alerts](alerts.md) and [MCP for agents](mcp.md).

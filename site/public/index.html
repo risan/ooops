@@ -121,11 +121,11 @@
   <div class="features">
     <h2>See what broke, and why</h2>
     <ul>
-      <li><button type="button" aria-pressed="true" data-wide="10 244 632 270" data-small="10 431 370 414"><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg><span><b>The line in your own code</b> Upload your source maps, and a minified stack trace shows the original file and line.</span></button></li>
-      <li><button type="button" aria-pressed="false" data-wide="10 521 632 253" data-small="10 853 370 379"><svg class="icon" aria-hidden="true"><use href="#i-steps"/></svg><span><b>The steps before the error</b> Page changes, clicks and failed requests. Never form values or page text.</span></button></li>
-      <li><button type="button" aria-pressed="false" data-wide="10 782 632 179" data-small="10 1240 370 232"><svg class="icon" aria-hidden="true"><use href="#i-device"/></svg><span><b>Where it happened</b> Browser, system, device and screen size.</span></button></li>
-      <li><button type="button" aria-pressed="false" data-wide="650 444 284 275" data-small="10 2195 370 275"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span><b>How often it happens</b> The number of events on each of the last 30 days.</span></button></li>
-      <li><button type="button" aria-pressed="false" data-wide="658 70 156 48" data-small="10 205 156 52"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span><b>Whether your fix worked</b> Mark the issue resolved. If the error happens again on a newly opened page, the issue reopens.</span></button></li>
+      <li><button type="button" disabled data-wide="10 244 632 270" data-small="10 431 370 414"><svg class="icon" aria-hidden="true"><use href="#i-line"/></svg><span><b>The line in your own code</b> Upload your source maps, and a minified stack trace shows the original file and line.</span></button></li>
+      <li><button type="button" disabled data-wide="10 521 632 253" data-small="10 853 370 379"><svg class="icon" aria-hidden="true"><use href="#i-steps"/></svg><span><b>The steps before the error</b> Page changes, clicks and failed requests. It never reads form fields or page text.</span></button></li>
+      <li><button type="button" disabled data-wide="10 782 632 179" data-small="10 1240 370 232"><svg class="icon" aria-hidden="true"><use href="#i-device"/></svg><span><b>Where it happened</b> Browser, system, device and screen size.</span></button></li>
+      <li><button type="button" disabled data-wide="650 444 284 275" data-small="10 2195 370 275"><svg class="icon" aria-hidden="true"><use href="#i-chart"/></svg><span><b>How often it happens</b> The number of events on each of the last 30 days.</span></button></li>
+      <li><button type="button" disabled data-wide="658 70 156 48" data-small="10 205 156 52"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span><b>Whether your fix worked</b> Mark the issue resolved. If the error happens again on a newly opened page, the issue reopens.</span></button></li>
     </ul>
   </div>
   <div class="viewer">
@@ -144,12 +144,12 @@
     <h2>Your app’s worst day still costs $0</h2>
     <p class="lead">Ooops! runs on your own Cloudflare account. The free plan includes 100,000 database writes a day. Worried that one looping bug eats them all? Ooops! groups repeats inside your app, before it sends them.</p>
     <figure>
-      <div class="count"><strong><output>10,000</output> errors</strong> <span>from one open tab, in 30 seconds</span> <button type="button" class="again" hidden>Break it again</button></div>
+      <div class="count"><strong><output>10,000</output> errors</strong> <span>from one open tab</span> <button type="button" class="again" hidden>Break it again</button></div>
       <div class="dots" role="img" aria-label="10,000 dots, one for each error"></div>
       <figcaption>
         <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17m-7-7 7 7 7-7"/></svg>
         <span class="row"><span><b>TypeError</b> <code>Cannot read properties of undefined</code></span><strong>1 issue, 10,000 events</strong></span>
-        <span class="quota"><span><b>Fewer than 10</b> of your 100,000 free writes</span><i></i><small>See the thin red line on the left? That is all 10,000 errors.</small></span>
+        <span class="quota"><span><b>About 10</b> of your 100,000 free writes</span><i></i><small>See the thin red line on the left? That is all 10,000 errors.</small></span>
       </figcaption>
     </figure>
     <ul>
@@ -184,15 +184,15 @@
         <button type="button" role="tab" id="t-agy" aria-controls="p-agy">Antigravity</button>
         <button type="button" role="tab" id="t-cursor" aria-controls="p-cursor">Cursor</button>
       </div>
-      <div role="tabpanel" id="p-claude" aria-labelledby="t-claude"><pre><code class="sh">claude mcp add --transport http --scope user \
+      <div role="tabpanel" id="p-claude" aria-labelledby="t-claude"><pre><code tabindex="0" class="sh">claude mcp add --transport http --scope user \
   ooops https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" id="p-codex" aria-labelledby="t-codex"><pre><code class="sh">codex mcp add ooops \
+      <div role="tabpanel" id="p-codex" aria-labelledby="t-codex"><pre><code tabindex="0" class="sh">codex mcp add ooops \
   --url https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" id="p-opencode" aria-labelledby="t-opencode"><pre><code class="sh">opencode mcp add --global \
+      <div role="tabpanel" id="p-opencode" aria-labelledby="t-opencode"><pre><code tabindex="0" class="sh">opencode mcp add --global \
   --url https://errors.example.com/mcp ooops</code></pre></div>
-      <div role="tabpanel" id="p-agy" aria-labelledby="t-agy"><pre><code class="sh">agy mcp add \
+      <div role="tabpanel" id="p-agy" aria-labelledby="t-agy"><pre><code tabindex="0" class="sh">agy mcp add \
   ooops https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" id="p-cursor" aria-labelledby="t-cursor"><pre><code class="js" title="~/.cursor/mcp.json">{ "mcpServers": { "ooops": {
+      <div role="tabpanel" id="p-cursor" aria-labelledby="t-cursor"><pre><small>~/.cursor/mcp.json</small><code tabindex="0" class="js">{ "mcpServers": { "ooops": {
   "url": "https://errors.example.com/mcp" } } }</code></pre></div>
       <div class="chat">
         <p class="you">Find the most frequent open error in Ooops and suggest a fix.</p>
@@ -225,7 +225,7 @@
             <li>Say yes to each change before it happens.</li>
           </ol>
         </div>
-        <pre><code class="prompt">Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
+        <pre><code tabindex="0" class="prompt">Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
 
 Clone https://github.com/risan/ooops and follow docs/agent-setup.md step by step.
 
@@ -235,33 +235,34 @@ Ask me before you create or change anything on Cloudflare.</code></pre>
       <div role="tabpanel" id="p-hand" aria-labelledby="t-hand"><ol class="steps">
         <li>
           <div><h3>Get the code</h3><p>Clone the repo and install what it needs.</p></div>
-          <pre><code class="sh">git clone https://github.com/risan/ooops.git
+          <pre><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
 cd ooops
 npm ci</code></pre>
         </li>
         <li>
           <div><h3>Create the database</h3><p>Log in to Cloudflare and choose your account. Keep both IDs.</p></div>
-          <pre><code class="sh">npx cf auth login
+          <pre><code tabindex="0" class="sh">npx cf auth login
 npx cf accounts list
 export CLOUDFLARE_ACCOUNT_ID=your-account-id
 npx cf d1 create --name ooops</code></pre>
         </li>
         <li>
           <div><h3>Lock the dashboard</h3><p>In <a href="https://dash.cloudflare.com/">Cloudflare</a>, open Zero Trust and add an Access application for your address. Allow only your email. Then make these three paths public, so that your apps can send errors.</p></div>
-          <pre><code>/api/health
+          <pre><code tabindex="0">/api/health
 /api/ingest
 /api/source-maps</code></pre>
         </li>
         <li>
-          <div><h3>Fill in one file and deploy</h3><p>Put your own values in <code>instance.mjs</code>. The file explains each one. Then create the tables. When each migration shows ✅, deploy.</p></div>
-          <div class="stack"><pre><code class="sh">npm run migrate</code></pre>
-          <pre><code class="sh">npm run deploy</code></pre></div>
+          <div><h3>Fill in one file and deploy</h3><p>Put your own values in <code>instance.mjs</code>. The file explains each one. Then create the tables. When each migration shows ✅, deploy. The last command checks that the dashboard is locked.</p></div>
+          <div class="stack"><pre><code tabindex="0" class="sh">npm run migrate</code></pre>
+          <pre><code tabindex="0" class="sh">npm run deploy
+SNAG_URL=https://errors.example.com node scripts/smoke.mjs</code></pre></div>
         </li>
         <li>
           <div><h3>Add it to your app</h3><p>Commit your settings and copy the client into your app. Then create a project in the dashboard. It shows this code with your own key.</p></div>
-          <div class="stack"><pre><code class="sh">git commit -am "Use my settings"
+          <div class="stack"><pre><code tabindex="0" class="sh">git commit -am "Use my settings"
 npm run export:app -- ../my-app/src/vendor/ooops</code></pre>
-          <pre><code class="js">import { init } from "./vendor/ooops/index.js";
+          <pre><code tabindex="0" class="js">import { init } from "./vendor/ooops/index.js";
 
 init({
   endpoint: "https://errors.example.com/api/ingest",
@@ -277,7 +278,7 @@ init({
           <p>This needs only Node.js, no Cloudflare account. Answer yes when it asks to create the tables.</p>
           <p>Then open <code>http://localhost:8787</code> and log in with the password from <code>worker/.dev.vars</code>.</p>
         </div>
-        <pre><code class="sh">git clone https://github.com/risan/ooops.git
+        <pre><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
 cd ooops
 npm ci
 npm run try</code></pre>

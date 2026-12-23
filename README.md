@@ -54,7 +54,9 @@ Ask me before you create or change anything on Cloudflare.
 **By hand:** follow the steps below.
 
 You need a free Cloudflare account and a domain that is on it. These steps use
-`errors.example.com` as the address of your tracker.
+`errors.example.com` as the address of your tracker, and `ooops` as the name of
+the Worker and the database. Choose others if you already use them: a deploy
+replaces a Worker or a DNS record with the same name.
 
 ### 1. Create the database
 

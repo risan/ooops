@@ -2,6 +2,7 @@
 import { spawnSync } from "node:child_process";
 import { constants, copyFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { databaseId } from "../instance.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -22,5 +23,18 @@ function run(...args) {
 }
 
 run("migrate", "--", "--local");
+
+// The command above also succeeds when the answer is no or a migration fails.
+const pending = spawnSync("npx", ["cf", "d1", "migrations", "list", databaseId, "--local"], {
+  cwd: `${root}/worker`,
+  encoding: "utf8",
+  shell: process.platform === "win32",
+});
+
+if (pending.stdout?.trim() !== "[]") {
+  console.error("\nThe tables are not ready. Run this again and answer yes.");
+  process.exit(1);
+}
+
 console.log("\nOpen http://localhost:8787 and log in with the password from worker/.dev.vars\n");
 run("dev");

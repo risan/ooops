@@ -67,10 +67,14 @@ for (const code of all("pre code")) {
   code.after(button);
 }
 
-// Code that scrolls sideways has to be reachable with the keyboard.
+// Only code that scrolls sideways has to be reachable with the keyboard.
 function reach() {
   for (const code of all("pre code")) {
-    code.tabIndex = code.scrollWidth > code.clientWidth ? 0 : -1;
+    if (code.scrollWidth > code.clientWidth) {
+      code.tabIndex = 0;
+    } else {
+      code.removeAttribute("tabindex");
+    }
   }
 }
 
@@ -120,14 +124,19 @@ function lookAt(x, y) {
   eyes.style.transform = `translate(${(dx / far) * reachBy}px, ${(dy / far) * reachBy}px)`;
 }
 
-if (!still.matches) {
-  addEventListener("pointermove", (event) => lookAt(event.clientX, event.clientY), { passive: true });
-  peek.addEventListener("click", async () => {
+addEventListener("pointermove", (event) => {
+  if (!still.matches) {
+    lookAt(event.clientX, event.clientY);
+  }
+}, { passive: true });
+
+peek.addEventListener("click", async () => {
+  if (!still.matches) {
     peek.classList.add("hide");
     await wait(700);
     peek.classList.remove("hide");
-  });
-}
+  }
+});
 
 // The tour in the hero. The bar in the active button is the clock: when its
 // CSS animation ends, the cursor clicks its way to the next page.
@@ -197,12 +206,11 @@ function loadTour() {
     image.src = image.dataset.src;
   }
 
-  if (still.matches) {
-    setPaused(true);
-  } else {
-    hero.classList.add("playing");
-  }
+  hero.classList.add("playing");
+  setPaused(still.matches);
 }
+
+still.addEventListener("change", () => setPaused(still.matches));
 
 if (document.readyState === "complete") {
   loadTour();
@@ -221,15 +229,17 @@ let feature = features[0];
 function point() {
   const [width, height] = narrow.matches ? [390, 2484] : [960, 1260];
   const [x, y, w, h] = (narrow.matches ? feature.dataset.small : feature.dataset.wide).split(" ").map(Number);
-  const scale = pan.clientWidth / width;
+  // Shrink the picture when the part is taller than the viewer.
+  const zoom = Math.min(1, viewer.clientHeight / ((h + 24) * pan.clientWidth / width));
+  const scale = zoom * pan.clientWidth / width;
   const room = viewer.clientHeight / scale;
-  const top = h > room ? y - 8 : y + h / 2 - room / 2;
-  spot.style.inset = "auto";
+  const top = y + h / 2 - room / 2;
+  const left = pan.clientWidth * (1 - zoom) / 2;
   spot.style.left = `${(x / width) * 100}%`;
   spot.style.top = `${(y / height) * 100}%`;
   spot.style.width = `${(w / width) * 100}%`;
   spot.style.height = `${(h / height) * 100}%`;
-  pan.style.transform = `translateY(${-Math.max(0, Math.min(top, height - room)) * scale}px)`;
+  pan.style.transform = `translate(${left}px, ${-Math.max(0, Math.min(top, height - room)) * scale}px) scale(${zoom})`;
   press(features, feature);
 }
 
@@ -239,6 +249,7 @@ for (const button of features) {
     point();
   };
 
+  button.disabled = false;
   button.addEventListener("click", choose);
   button.addEventListener("focus", choose);
   button.addEventListener("pointerenter", (event) => {
@@ -248,6 +259,7 @@ for (const button of features) {
   });
 }
 
+viewer.classList.add("ready");
 new ResizeObserver(point).observe(viewer);
 
 // 10,000 errors, counted up.
@@ -256,6 +268,10 @@ const counter = storm.querySelector("output");
 let run = 0;
 
 function breakIt() {
+  if (still.matches) {
+    return;
+  }
+
   const id = ++run;
   const start = performance.now();
   storm.classList.add("running");
