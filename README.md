@@ -35,15 +35,23 @@ npm ci
 This step is optional. It needs no Cloudflare account.
 
 ```sh
-cp worker/.dev.vars.example worker/.dev.vars
-npm run migrate -- --local
-npm run dev
+npm run try
 ```
 
 Open <http://localhost:8787> and log in with the password from
-`worker/.dev.vars`. Change it there first if other people use this computer.
+`worker/.dev.vars`. Change it there if other people use this computer.
 
 ## Set it up
+
+**With a coding agent:** paste this into Claude Code, Codex or another agent.
+
+```text
+Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
+Clone https://github.com/risan/ooops and follow docs/agent-setup.md step by step.
+Ask me before you create or change anything on Cloudflare.
+```
+
+**By hand:** follow the steps below.
 
 You need a free Cloudflare account and a domain that is on it. These steps use
 `errors.example.com` as the address of your tracker.

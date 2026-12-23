@@ -8,6 +8,7 @@
     "dashboard"
   ],
   "scripts": {
+    "try": "node scripts/try.mjs",
     "dev": "npm run dev --workspace worker",
     "migrate": "node scripts/migrate.mjs",
     "deploy": "npm run deploy --workspace worker --",
