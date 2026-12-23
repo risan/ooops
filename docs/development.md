@@ -16,6 +16,10 @@ npm run dev                             # http://localhost:8787
 SNAG_URL=http://localhost:8787 SNAG_PASSWORD_FILE=/path/to/local-password node scripts/smoke.mjs
 ```
 
+GitHub runs the type check and the tests for each pull request and each change on
+`main` ([test.yml](../.github/workflows/test.yml)). It keeps no artifacts and no
+cache: an install takes about 10 seconds there, so a cache would not save time.
+
 The tests check the values of `instance.mjs` in this repo, so some fail in a
 copy with other values. For such a copy, use the checks in
 [Upgrade](operations.md#upgrade).
