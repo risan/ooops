@@ -165,26 +165,26 @@ after the deploy finds an open dashboard, you will delete the new Worker at
 once. Ask for a yes to both, then:
 
 ```sh
-npm run deploy
-SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+npm run go-live
 ```
 
-Run the smoke test also when the deploy fails: a part of it can be online
-already. In that case, keep the error of the deploy, make sure that the dashboard
-is not open, and then stop.
+It deploys and then checks that the dashboard is locked and that the public paths
+are open. It does the check also when the deploy fails, because a part of it can
+be online already. Continue only when it exits with 0:
 
-The smoke test must pass: it checks that the dashboard is locked and that the
-public paths are open.
-
-- The address does not answer yet after a good deploy: wait a few minutes and run
-  only the smoke test again.
+- The address does not answer: wait a few minutes and run
+  `npm run go-live -- --check`. Repeat this until it answers, **also after a
+  failed deploy**, because the address can still come online.
+- The deploy failed, and the check shows that the dashboard is locked: show the
+  error of the deploy and stop.
 - The address answers without asking for a login: take it offline with
-  `npx cf workers delete <workerName> --force`. Without `--force` the command
-  stops, because it cannot ask you. Check with `npx cf workers get <workerName>`
-  that the Worker is gone (error 404). Then find the difference in the Access
-  application, and only then deploy again.
+  `npx cf workers delete <workerName> --force`. First make sure that
+  `CLOUDFLARE_ACCOUNT_ID` is the `accountId` of `instance.mjs`. Without
+  `--force` the command stops, because it cannot ask you. Check with
+  `npx cf workers get <workerName>` that the Worker is gone (error 404). Then
+  find the difference in the Access application, and only then deploy again.
 
-After the smoke test passes, save the settings with
+When it exits with 0, save the settings with
 `git commit -am "Use my settings"`. Then ask the person to log in. A code must
 arrive by email.
 

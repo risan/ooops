@@ -101,18 +101,19 @@ npm run migrate
 When each migration shows ✅, deploy:
 
 ```sh
-npm run deploy
-SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+npm run go-live
 ```
 
-The second command checks that the dashboard asks for a login and that the three
-public paths are open. Run it also when the deploy shows an error, because a part
-of it may be online already.
+This also checks that the dashboard asks for a login and that the three public
+paths are open. Continue only when it says that your address is online:
 
-If the dashboard opens without a login, take it offline: run
-`npx cf workers delete <workerName>` with the `workerName` from your
-`instance.mjs`. Then correct step 2 and deploy again. Otherwise open
-`https://errors.example.com` and log in.
+- **No answer yet?** A new address can need a few minutes. Then run
+  `npm run go-live -- --check`.
+- **Does it open without a login?** Delete the new Worker in the Cloudflare
+  dashboard. Its name and account are in your `instance.mjs`. Then correct step 2
+  and deploy again.
+
+Then open `https://errors.example.com` and log in.
 
 ### 5. Add it to your app
 

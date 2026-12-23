@@ -25,7 +25,7 @@ img { display: block; width: 100%; height: auto; }
 .lead { font-size: 18px; }
 .icon { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .icon .fill, symbol .fill { fill: var(--coral); stroke: none; }
-.skip { position: absolute; left: -999px; z-index: 2; padding: 10px 16px; background: var(--ink); color: #fff; }
+.skip { position: absolute; left: -999px; z-index: 10; padding: 10px 16px; background: var(--ink); color: #fff; }
 .skip:focus { left: 0; }
 .button { display: inline-block; padding: 12px 21px; border: 2px solid var(--ink); border-radius: 10px; background: var(--yellow); color: var(--ink); font-weight: 650; text-decoration: none; transition: translate .15s, box-shadow .15s; }
 .button.light { background: #fff; }
@@ -103,6 +103,7 @@ nav .icon { width: 20px; height: 20px; }
 .tour .pause { padding-inline: 10px; }
 .p2, .paused .p1 { display: none; }
 .paused .p2 { display: block; }
+.paused .hands, .paused .look { transition: none; }
 .playing .bob { animation: bob 5s ease-in-out infinite; }
 .playing .blink { animation: blink 4.7s infinite; }
 .paused .bob, .paused .blink { animation-play-state: paused; }

@@ -191,7 +191,7 @@
   </div>
   <div>
     <h2>Let your AI agent find the cause and suggest a fix</h2>
-    <p>Connect your coding agent to the built-in MCP server. It reads the stack trace and the steps before the error, just like you would.</p>
+    <p><a href="https://github.com/risan/ooops/blob/main/docs/mcp.md">Turn on the MCP server</a> and connect your coding agent. It reads the stack trace and the steps before the error, like you would.</p>
     <div class="panel agent tabs">
       <div class="bar" role="tablist" aria-label="Your coding agent">
         <button type="button" role="tab" id="t-claude" aria-controls="p-claude" aria-selected="true"><svg aria-hidden="true"><use href="#a-claude"/></svg>Claude Code</button>
@@ -204,7 +204,7 @@
       <div role="tabpanel" data-name="Codex" id="p-codex" aria-labelledby="t-codex"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">codex mcp add ooops --url https://errors.example.com/mcp</code></pre></div>
       <div role="tabpanel" data-name="OpenCode" id="p-opencode" aria-labelledby="t-opencode"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">opencode mcp add --global --url https://errors.example.com/mcp ooops</code></pre></div>
       <div role="tabpanel" data-name="Antigravity" id="p-agy" aria-labelledby="t-agy"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">agy mcp add ooops https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" data-name="Cursor" id="p-cursor" aria-labelledby="t-cursor"><pre><small>Put this in ~/.cursor/mcp.json</small><code tabindex="0" class="js">{"mcpServers":{"ooops":{"url":"https://errors.example.com/mcp"}}}</code></pre></div>
+      <div role="tabpanel" data-name="Cursor" id="p-cursor" aria-labelledby="t-cursor"><pre><small>Add this to your ~/.cursor/mcp.json</small><code tabindex="0" class="js">{"mcpServers":{"ooops":{"url":"https://errors.example.com/mcp"}}}</code></pre></div>
       <div class="chat">
         <p class="you">Find the most frequent open error in Ooops and suggest a fix.</p>
         <p><b>TypeError</b> in recipe-box, 1,284 events. It starts at <code>src/shopping/scale.ts:42</code>, right after a failed request (503).</p>
@@ -251,7 +251,7 @@ cd ooops
 npm ci</code></pre>
         </li>
         <li>
-          <div><h3>Create the database</h3><p>Log in to Cloudflare and list your accounts. Put your account ID into the third command, then create an empty database.</p><p class="keep"><b>Write down</b> the account ID and the database ID.</p></div>
+          <div><h3>Create the database</h3><p>Log in to Cloudflare and list your accounts. Put your account ID into the third command, then create an empty database.</p><p>Do you already have a Worker or database called <code>ooops</code>? Choose another name now, and use it in step 4 too.</p><p class="keep"><b>Write down</b> the account ID and the database ID.</p></div>
           <pre><small>Terminal</small><code tabindex="0" class="sh">npx cf auth login
 npx cf accounts list
 export CLOUDFLARE_ACCOUNT_ID=your-account-id
@@ -260,7 +260,7 @@ npx cf d1 create --name ooops</code></pre>
         <li>
           <div><h3>Lock the dashboard</h3><p>Only you should see your errors. In the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>, go to <b>Zero Trust</b> &gt; <b>Access controls</b> &gt; <b>Applications</b>:</p>
           <ol class="todo">
-            <li>Create a <b>Self-hosted</b> application for a new address, such as errors.example.com.</li>
+            <li>Create a <b>Self-hosted</b> application for a new address, such as errors.example.com. No other app may use it, also not through a wildcard DNS record or a Worker route.</li>
             <li>Add a policy that allows only your email address.</li>
             <li>Under <b>Public path overrides</b>, add these three paths. Your apps send their errors there.</li>
           </ol><p class="keep"><b>Write down</b> the AUD tag and your team domain.</p></div>
@@ -269,7 +269,7 @@ npx cf d1 create --name ooops</code></pre>
 /api/source-maps</code></pre>
         </li>
         <li>
-          <div><h3>Fill in your settings</h3><p>Open <code>instance.mjs</code> and replace every value with yours. It is the only file to change.</p><p>Do you already have a Worker called <code>ooops</code>? Choose another <code>workerName</code>, because a deploy replaces it.</p></div>
+          <div><h3>Fill in your settings</h3><p>Open <code>instance.mjs</code> and replace every value with yours. It is the only file to change.</p><p>A deploy replaces a Worker with the same <code>workerName</code>, so that name must be new.</p></div>
           <pre><small>instance.mjs</small><code tabindex="0" class="js">export const accountId = "from step 2";
 export const hostname = "errors.example.com";
 export const workerName = "ooops";
@@ -282,10 +282,9 @@ export const alertFrom = ""; // off for now
 export const timeZone = "Europe/Berlin";</code></pre>
         </li>
         <li>
-          <div><h3>Put it online</h3><p>Create the tables, and answer yes. When every migration shows ✅, deploy.</p><p>The last command checks that the dashboard asks for a login. If it does not, delete the new Worker in Cloudflare and correct step 3.</p></div>
+          <div><h3>Put it online</h3><p>Create the tables, and answer yes. When every migration shows ✅, deploy.</p><p>The last command also checks that the dashboard asks for a login. Go on only when it says that your address is online. If not, it tells you what to do.</p></div>
           <div class="stack"><pre><small>Create the tables</small><code tabindex="0" class="sh">npm run migrate</code></pre>
-          <pre><small>Deploy and check</small><code tabindex="0" class="sh">npm run deploy
-SNAG_URL=https://errors.example.com node scripts/smoke.mjs</code></pre></div>
+          <pre><small>Deploy and check</small><code tabindex="0" class="sh">npm run go-live</code></pre></div>
         </li>
         <li>
           <div><h3>Connect your app</h3><p>Save your settings and copy the client into your app.</p><p>Then open your new address, log in and create a project. It shows the second block with your own key. Run it as early as possible in your app.</p></div>

@@ -17,19 +17,19 @@ Continue only when each migration shows ✅, or when there is none left to apply
 A new Worker on old tables does not work:
 
 ```sh
-npm run deploy
-SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+npm run go-live
 ```
 
-The smoke test checks the login and the public paths, not the database. Run it also
-when the deploy shows an error, because a part of it may be online already. Log in
-and [send a test message](../README.md#5-add-it-to-your-app) too.
+It deploys and then checks the login and the public paths, also when the deploy
+shows an error, because a part of it may be online already. It does not check the
+database. So log in and [send a test message](../README.md#5-add-it-to-your-app)
+too.
 
 A deploy or `npm run migrate` uses the account in `instance.mjs` only. Other `cf`
 commands follow `CLOUDFLARE_ACCOUNT_ID` first when it is set. With more than one
 Cloudflare login, bind the right one to this folder with
 `npx cf auth activate <name>`, or add `-- --profile <name>` to
-`npm run migrate` and `npm run deploy`.
+`npm run migrate` and `npm run go-live`.
 
 ## Settings
 

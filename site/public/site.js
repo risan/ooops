@@ -130,7 +130,7 @@ function lookAt(x, y) {
 }
 
 addEventListener("pointermove", (event) => {
-  if (!still.matches) {
+  if (!resting()) {
     lookAt(event.clientX, event.clientY);
   }
 }, { passive: true });
@@ -139,6 +139,7 @@ addEventListener("pointermove", (event) => {
 let place = [0, 0, 0, 1];
 let moving = null;
 let busy = false;
+let perch = "home";
 
 const resting = () => still.matches || hero.classList.contains("paused");
 const css = ([x, y, turn, size]) => `translate(${x}px, ${y}px) rotate(${turn}deg) scale(${size})`;
@@ -186,6 +187,7 @@ async function duck() {
 }
 
 async function appear(name) {
+  perch = name;
   const to = spot(name);
   upsideDown = name === "top";
   place = [to[0], to[1] + (upsideDown ? -90 : 90), to[2], 1];
@@ -199,7 +201,17 @@ async function appear(name) {
   await move([to], 420, "cubic-bezier(.3, 1.7, .6, 1)");
 }
 
+// The places depend on the size of the page, which can change at any time.
+function settle() {
+  if (!busy) {
+    place = spot(perch);
+    peek.style.transform = css(place);
+    hands.style.translate = `${place[0]}px 0`;
+  }
+}
+
 async function fly() {
+  perch = "home";
   const width = stage.clientWidth;
   const height = Math.min(stage.clientHeight, 560);
   const home = width * 0.86 - 118;
@@ -238,7 +250,10 @@ async function play(act) {
   }
 
   busy = false;
+  settle();
 }
+
+new ResizeObserver(settle).observe(hero);
 
 // Slow enough to be a surprise and not a distraction.
 async function haunt() {
@@ -352,6 +367,7 @@ let feature = features[0];
 const detail = document.querySelector(".detail");
 const wire = detail.querySelector(".wire");
 let wiredUntil = 0;
+let redraw = 0;
 
 // Lines between the points, with round corners.
 function route(points) {
@@ -403,7 +419,7 @@ function connect() {
 
   // The picture and the highlight slide for a moment, and the line follows.
   if (performance.now() < wiredUntil) {
-    requestAnimationFrame(connect);
+    redraw = requestAnimationFrame(connect);
   }
 }
 
@@ -423,8 +439,12 @@ function point() {
   pan.style.transform = `translate(${left}px, ${-Math.max(0, Math.min(top, height - room)) * scale}px) scale(${zoom})`;
   press(features, feature);
   detail.classList.toggle("wired", !narrow.matches);
-  wiredUntil = performance.now() + 700;
-  connect();
+  cancelAnimationFrame(redraw);
+
+  if (!narrow.matches) {
+    wiredUntil = performance.now() + 700;
+    connect();
+  }
 }
 
 for (const button of features) {
