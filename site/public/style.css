@@ -276,7 +276,7 @@ footer a:hover { color: #fff; }
 footer :focus-visible { outline-color: var(--coral); }
 
 .lost { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 100svh; padding: 24px; background: var(--coral); text-align: center; }
-.lost img { width: 120px; }
+.lost svg { width: 120px; }
 
 @keyframes ponder { 0%, 100% { transform: translate(5px, -6px); } 45%, 55% { transform: translate(-6px, -5px); } }
 @keyframes rub { from { transform: translate(-1px, 1px); } to { transform: translate(2px, -1px); } }

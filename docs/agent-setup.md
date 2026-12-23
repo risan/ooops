@@ -17,7 +17,9 @@ working tracker on their own Cloudflare account, and a test message in it. The
 ## 1. Ask
 
 1. The address for the tracker, for example `errors.example.com`. The domain has
-   to be on their Cloudflare account, and the address must be unused.
+   to be on their Cloudflare account, and the address must be unused. Nobody
+   should open it before step 7, because a computer can remember for 30 minutes
+   that an address does not exist.
 2. The email address that may log in to the dashboard.
 3. Their time zone, for example `Europe/Berlin`.
 4. The app that should send its errors, if it is on this computer.
@@ -136,8 +138,8 @@ Keep `id` and `aud` from the answer.
 ## 6. Fill in `instance.mjs`
 
 Replace every value. `accessTeam` is the `auth_domain`, `accessAud` is the
-`aud`, `databaseName` and `workerName` are the names from step 3. Set `mcpAud` and `alertFrom`
-to `""` for now. No value of the previous owner may stay in the file.
+`aud`, `databaseName` and `workerName` are the names from step 3. Set `mcpAud`
+and `alertFrom` to `""` for now. No value of the previous owner may stay in the file.
 
 ## 7. Deploy
 
@@ -157,7 +159,7 @@ Compare it with `instance.mjs`. Do not deploy unless all of this is true:
 Then create the tables:
 
 ```sh
-npm run migrate          # answer yes
+npm run migrate          # without a terminal, it answers yes by itself
 ```
 
 Continue only when each migration shows ✅. Tell the person now: if the check
@@ -168,13 +170,15 @@ once. Ask for a yes to both, then:
 npm run go-live
 ```
 
-It deploys and then checks that the dashboard is locked and that the public paths
-are open. It does the check also when the deploy fails, because a part of it can
-be online already. Continue only when it exits with 0:
+It deploys, waits up to two minutes for the address, and then checks that the
+dashboard is locked and that the public paths are open. It does the check also
+when the deploy fails, because a part of it can be online already. Continue only
+when it exits with 0:
 
-- The address does not answer: wait a few minutes and run
-  `npm run go-live -- --check`. Repeat this until it answers, **also after a
-  failed deploy**, because the address can still come online.
+- The address does not answer, or gives an error 500: this is normal for a new
+  address, for up to 30 minutes. Run `npm run go-live -- --check` until it
+  passes, **also after a failed deploy**, because the address can still come
+  online.
 - The deploy failed, and the check shows that the dashboard is locked: show the
   error of the deploy and stop.
 - The address answers without asking for a login: take it offline with
