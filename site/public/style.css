@@ -238,14 +238,26 @@ figcaption { display: grid; justify-items: center; gap: 12px; padding-top: 14px;
 .yes .icon { --coral: #fff; }
 .no .icon { --coral: var(--line); }
 .faq { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 16px 48px; padding-block: 56px 64px; }
+.ask-ghost { display: grid; align-content: start; gap: 18px; }
+.answer { display: flex; align-items: center; gap: 18px; }
+.answer svg { flex: none; width: 128px; overflow: visible; }
+.gaze { transition: transform .3s; }
+.say { position: relative; padding: 9px 14px; border: 2.5px solid var(--ink); border-radius: 14px; background: var(--yellow); font-size: 17px; font-weight: 700; line-height: 1.25; }
+/* The tip of the speech bubble. */
+.say::before { content: ""; position: absolute; left: -8.5px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border: solid var(--ink); border-width: 0 0 2.5px 2.5px; background: inherit; rotate: 45deg; }
+.answer.pop .say { animation: pop .35s cubic-bezier(.3, 1.8, .6, 1); }
+.answer.pop svg { animation: hop .4s; }
+.answer.pop .wave { animation: flap .16s 5 alternate; transform-origin: 84px 68px; }
+.ask-ghost p { color: var(--muted); }
+.ask-ghost a { color: var(--ink); font-weight: 600; }
 details { border-top: 1px solid var(--line); }
 details:last-child { border-bottom: 1px solid var(--line); }
-summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 17px; font-size: 18px; font-weight: 650; letter-spacing: -.01em; cursor: pointer; list-style: none; }
+summary { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 14px; font-size: 17px; font-weight: 650; letter-spacing: -.01em; cursor: pointer; list-style: none; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: ""; flex: none; width: 13px; height: 13px; margin-right: 6px; background: linear-gradient(var(--red), var(--red)) center / 100% 2px no-repeat, linear-gradient(var(--red), var(--red)) center / 2px 100% no-repeat; transition: rotate .2s, background-size .2s; }
 summary:hover { color: var(--red); }
 [open] > summary::after { rotate: 90deg; background-size: 0 2px, 2px 100%; }
-details p { max-width: 62ch; padding-bottom: 20px; color: var(--muted); font-size: 17px; }
+details p { max-width: 62ch; padding-bottom: 16px; color: var(--muted); }
 
 footer { background: var(--ink); color: #d8d8de; }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 40px; padding-block: 34px; }
@@ -257,6 +269,8 @@ footer :focus-visible { outline-color: var(--coral); }
 .lost { display: grid; place-content: center; justify-items: center; gap: 16px; min-height: 100svh; padding: 24px; background: var(--coral); text-align: center; }
 .lost img { width: 120px; }
 
+@keyframes pop { from { opacity: 0; scale: .7; } }
+@keyframes hop { 40% { translate: 0 -9px; } }
 @keyframes clock { from { transform: scaleX(0); } }
 @keyframes bob { 50% { transform: translateY(5px); } }
 @keyframes drift { to { transform: translate(-280px, -280px); } }
@@ -280,6 +294,7 @@ footer :focus-visible { outline-color: var(--coral); }
   .features ul { margin-inline: 0; }
   .fit { padding-block: 48px 0; }
   .faq { padding-block: 48px 52px; }
+  .answer svg { width: 92px; }
 }
 /* The commands no longer fit on one line. */
 @media (max-width: 1240px) {

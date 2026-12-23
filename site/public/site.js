@@ -521,3 +521,20 @@ new IntersectionObserver(([entry], observer) => {
     breakIt();
   }
 }, { threshold: 0.5 }).observe(storm);
+
+// The ghost gives the short answer to the open question, and looks at it.
+const answer = document.querySelector(".answer");
+const questions = all(".faq details");
+
+for (const [index, question] of questions.entries()) {
+  question.addEventListener("toggle", () => {
+    if (question.open) {
+      answer.querySelector(".say").textContent = question.dataset.say;
+      answer.querySelector(".gaze").style.transform = `translate(5px, ${index * 2.5 - 5}px)`;
+      answer.classList.remove("pop");
+      // Reading the size makes the browser start the animation again.
+      answer.getBoundingClientRect();
+      answer.classList.add("pop");
+    }
+  });
+}

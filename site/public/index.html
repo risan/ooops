@@ -341,13 +341,32 @@ npm run try</code></pre>
 </section>
 
 <section class="wrap faq">
-  <h2>Questions</h2>
+  <div class="ask-ghost">
+    <h2>Questions</h2>
+    <div class="answer" aria-hidden="true">
+      <svg viewBox="-4 0 108 118">
+        <path fill="none" stroke="#141416" stroke-width="5" stroke-linecap="round" d="m79 14 6-9m4 19 10-5"/>
+        <g fill="#fff" stroke="#141416" stroke-width="3.5" stroke-linejoin="round"><path d="M16 62C4 58-2 66 1 72S12 80 18 76"/><path class="wave" d="M84 62c12-4 18 4 15 10s-11 8-17 4"/></g>
+        <path fill="#fff" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/>
+        <path fill="#e8e3f1" d="M56 12.5C75 15 88 31 88 50V95C78 95 73 78 73 52 73 34 67 21 56 12.5Z"/>
+        <path fill="none" stroke="#141416" stroke-width="3.5" stroke-linejoin="round" d="M12 50C12 29 29 12 50 12S88 29 88 50V100C88 110 79 112 75 104S66 96 62 104 54 112 50 104 41 96 37 104 29 112 25 104 12 110 12 100Z"/>
+        <g class="gaze">
+          <g fill="#ffa79f"><ellipse cx="27" cy="63" rx="5.5" ry="3.2"/><ellipse cx="69" cy="63" rx="5.5" ry="3.2"/></g>
+          <g fill="#141416"><ellipse cx="36" cy="48" rx="6.3" ry="9"/><ellipse cx="60" cy="48" rx="6.3" ry="9"/></g>
+          <g fill="#fff"><circle cx="38.5" cy="44" r="2.4"/><circle cx="62.5" cy="44" r="2.4"/></g>
+          <path fill="#141416" d="M38 63q10 3 20 0-1 14-10 14T38 63Z"/><path fill="#ff7b70" d="M43 74q5-5 10 0-2 3-5 3t-5-3Z"/>
+        </g>
+      </svg>
+      <span class="say">It’s $0!</span>
+    </div>
+    <p>Something else? <a href="https://github.com/risan/ooops/issues/new">Ask on GitHub</a></p>
+  </div>
   <div>
-    <details open><summary>What does it cost?</summary><p>Nothing for the tracker. It is made to fit Cloudflare’s free plan, so you pay only for your domain.</p></details>
-    <details><summary>Will it slow down or break my app?</summary><p>It is made not to. It sends errors in small batches, and a problem inside Ooops! never throws an error into your app.</p></details>
-    <details><summary>Where is my data?</summary><p>In a database in your own Cloudflare account. A daily cleanup deletes issues that were not seen for 90 days. You can change that.</p></details>
-    <details><summary>Who can see the dashboard?</summary><p>Only the email addresses you allow in Cloudflare Access. The key in your app can send errors, but it can’t read them.</p></details>
-    <details><summary>What happens when I reach the daily limit?</summary><p>Ooops! stops storing errors until the next day, at 00:00 UTC. Your app keeps working, and the free plan does not turn into a bill.</p></details>
+    <details name="faq" data-say="It’s $0!" open><summary>What does it cost?</summary><p>Nothing for the tracker. It is made to fit Cloudflare’s free plan, so you pay only for your domain.</p></details>
+    <details name="faq" data-say="I try hard not to!"><summary>Will it slow down or break my app?</summary><p>It is made not to. It sends errors in small batches, and a problem inside Ooops! never throws an error into your app.</p></details>
+    <details name="faq" data-say="At your place!"><summary>Where is my data?</summary><p>In a database in your own Cloudflare account. A daily cleanup deletes issues that were not seen for 90 days. You can change that.</p></details>
+    <details name="faq" data-say="Only who you let in!"><summary>Who can see the dashboard?</summary><p>Only the email addresses you allow in Cloudflare Access. The key in your app can send errors, but it can’t read them.</p></details>
+    <details name="faq" data-say="I take a nap!"><summary>What happens when I reach the daily limit?</summary><p>Ooops! stops storing errors until the next day, at 00:00 UTC. Your app keeps working, and the free plan does not turn into a bill.</p></details>
   </div>
 </section>
 </main>
