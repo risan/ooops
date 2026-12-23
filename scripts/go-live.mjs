@@ -18,7 +18,8 @@ const PASSED = 0;
 const OPEN = 3;
 const NO_ANSWER = 4;
 
-const WAIT = 90_000;
+const WAIT = 120_000;
+const SPREAD = 30_000;
 const ONE_CHECK = 30_000;
 const root = fileURLToPath(new URL("..", import.meta.url));
 const address = `https://${hostname}`;
@@ -83,16 +84,31 @@ async function exists() {
   return state;
 }
 
+function pause(time) {
+  return new Promise((resolve) => setTimeout(resolve, time));
+}
+
 // A new address needs about a minute. Until then it is not in DNS, or some
 // requests get an error 500, so this repeats the check.
+//
+// The DNS servers do not all get a new address at the same moment. A lookup from
+// here in the first seconds can still get "does not exist", so this waits first.
 async function checkAddress() {
   const end = Date.now() + WAIT;
+  let maybeNew = !check;
   let state;
   let result;
 
   for (;;) {
     if (state !== "found") {
       state = await exists();
+
+      if (state === "found" && maybeNew) {
+        console.log(`Found ${address}. Waiting 30 seconds until all DNS servers have it.`);
+        await pause(SPREAD);
+      }
+
+      maybeNew = true;
     }
 
     if (state === "found") {
@@ -111,7 +127,7 @@ async function checkAddress() {
     }
 
     console.log(`Waiting for ${address}. A new address needs about a minute.`);
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    await pause(5000);
   }
 
   return { state, result };
