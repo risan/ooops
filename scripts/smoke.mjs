@@ -78,13 +78,20 @@ async function publicSmoke() {
   for (const path of ["/", "/assets/index.js", "/api/auth", "/api/admin/me", "/api/health/", "/api/ingest/", "/api/health/child", "/api/ingest/child",
     "/api/source-maps/", "/api/source-maps/child"]) {
     const response = await request(path);
+
+    // go-live.mjs acts on this exit code.
+    if (response.ok) {
+      console.error(`${path} opens without a login`);
+      process.exit(3);
+    }
+
     const location = response.headers.get("Location");
     const challenge = location ? new URL(location, base) : null;
     check(
       response.status === 302 && challenge?.protocol === "https:" &&
         challenge.hostname === accessTeam &&
         challenge.pathname.startsWith("/cdn-cgi/access/login/"),
-      `${path} requires Cloudflare Access`,
+      `${path} requires Cloudflare Access (${response.status})`,
     );
   }
 
@@ -96,10 +103,10 @@ async function publicSmoke() {
 
   const health = await request("/api/health");
   const healthData = await health.json().catch(() => null);
-  check(health.status === 200 && healthData?.ok === true, "health is public");
+  check(health.status === 200 && healthData?.ok === true, `health is public (${health.status})`);
 
   const healthOptions = await request("/api/health", { method: "OPTIONS" });
-  check(healthOptions.ok, "health OPTIONS bypasses Access");
+  check(healthOptions.ok, `health OPTIONS bypasses Access (${healthOptions.status})`);
 
   const preflight = await request("/api/ingest", {
     method: "OPTIONS",

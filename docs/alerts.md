@@ -15,7 +15,7 @@ alerts on:
    `you@example.com`, as a destination address and verify it.
 2. **Who it comes from.** In Email Sending, onboard the domain of the sender, for
    example `errors.example.com`. Set `alertFrom` in `instance.mjs` to an address
-   on it, such as `alerts@errors.example.com`, and run `npm run deploy`.
+   on it, such as `alerts@errors.example.com`, and run `npm run go-live`.
 3. **Turn it on.** In the Cloudflare dashboard, open your Worker, **Settings**,
    **Variables and Secrets**. Add the secret `ALERT_EMAIL` with the address of
    step 1. Remove the secret to turn alerts off.

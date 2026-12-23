@@ -283,9 +283,21 @@ const targets = {
 const small = matchMedia("(max-width: 600px)");
 let current = 0;
 
-function show(index) {
+async function show(index) {
   current = index;
   press(stops, stops[index]);
+
+  // Keep the old picture until the new one is here, or when it cannot load.
+  try {
+    await shots[index].querySelector("img").decode();
+  } catch {
+    return;
+  }
+
+  if (index !== current) {
+    return;
+  }
+
   shots.forEach((shot, i) => shot.classList.toggle("on", i === index));
 }
 
@@ -575,12 +587,27 @@ function liven() {
   }
 }
 
+let answered;
+
+function follow() {
+  const open = questions.find((question) => question.open);
+
+  if (!seen || open === answered) {
+    return;
+  }
+
+  answered = open;
+
+  if (open) {
+    reply(open);
+  } else {
+    thought += 1;
+    say("Anything else?", true);
+  }
+}
+
 for (const question of questions) {
-  question.addEventListener("toggle", () => {
-    if (question.open && seen) {
-      reply(question);
-    }
-  });
+  question.addEventListener("toggle", follow);
 }
 
 for (const tail of drawing.querySelectorAll("animate")) {
@@ -593,12 +620,8 @@ pause.addEventListener("click", () => {
 });
 still.addEventListener("change", liven);
 new IntersectionObserver(([entry]) => {
-  const first = entry.isIntersecting && !seen;
   seen = entry.isIntersecting;
   liven();
-
-  if (first && !thought) {
-    reply(questions.find((question) => question.open) ?? questions[0]);
-  }
+  follow();
 }, { threshold: 0.4 }).observe(answer);
 liven();

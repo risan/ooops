@@ -329,7 +329,7 @@ footer :focus-visible { outline-color: var(--coral); }
   .stage { padding-bottom: 26px; }
   .window { border-radius: 14px; }
   .tour { position: static; width: fit-content; max-width: 100%; margin: 14px auto 0; translate: none; }
-  .tour button { padding-inline: 9px; font-size: 13px; }
+  .tour button { padding-inline: min(9px, 1.7vw); font-size: min(13px, 3.4vw); }
   .detail, .free, .pair, .setup { padding-block: 40px; }
   /* 100 by 100: still 10,000. */
   .dots { aspect-ratio: 1; background-size: 1% 1%; }

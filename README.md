@@ -39,7 +39,7 @@ npm run try
 ```
 
 Open <http://localhost:8787> and log in with the password from
-`worker/.dev.vars`. Change it there if other people use this computer.
+`worker/.dev.vars`. It is made for you on the first start.
 
 ## Set it up
 
@@ -107,11 +107,12 @@ npm run go-live
 This also checks that the dashboard asks for a login and that the three public
 paths are open. Continue only when it says that your address is online:
 
-- **No answer, or an error 500?** That is normal for a new address, for up to 30
+- **Did the deploy fail?** Correct the error and run `npm run go-live` again.
+- **Did only the check fail?** That is normal for a new address, for up to 30
   minutes. Run `npm run go-live -- --check` until it passes.
-- **Does it open without a login?** Delete the new Worker in the Cloudflare
-  dashboard. Its name and account are in your `instance.mjs`. Then correct step 2
-  and deploy again.
+- **Does it say DANGER?** Your new dashboard is open to everyone. Delete the new
+  Worker in the Cloudflare dashboard. Its name and account are in your
+  `instance.mjs`. Then correct step 2 and deploy again.
 
 Then open `https://errors.example.com` and log in.
 

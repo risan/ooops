@@ -10,7 +10,8 @@
    - Cursor: `cursor://anysphere.cursor-mcp/oauth/callback`
    - Antigravity: `https://antigravity.google/oauth-callback`
 3. Copy the AUD tag of this application to `mcpAud` in `instance.mjs`. It must
-   differ from `accessAud`. Then run `npm run deploy`.
+   differ from `accessAud`. Then run `npm run go-live`,
+   which also checks the sign-in for agents.
 
 ## Connect an agent
 
