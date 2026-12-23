@@ -45,7 +45,11 @@ async function sendMap(url, headers, body, request, retryDelay, left) {
 
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     if (attempt > 1) {
-      await setTimeout(Math.min(retryDelay, Math.max(0, left())));
+      if (left() <= retryDelay) {
+        return OUT_OF_TIME;
+      }
+
+      await setTimeout(retryDelay);
     }
 
     const time = left();

@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   test:
+    # The rule for main waits for these names. Change both together, or no pull
+    # request can be merged.
     name: Node.js ${{ matrix.node }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

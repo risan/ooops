@@ -445,6 +445,15 @@ test("a retry does not wait past the time limit", async (t) => {
   assert.equal(request.mock.callCount(), 1);
 });
 
+test("a pause that takes exactly the remaining time gets no retry", async (t) => {
+  const { uploadMaps } = await import("../../../scripts/upload-maps.mjs");
+  const root = await buildWith(t, { a: plainMap });
+  const request = t.mock.fn(async () => new Response("x", { status: 503 }));
+  t.mock.method(performance, "now", () => 0);
+  await assert.rejects(uploadMaps(TOKEN, "one", root, "/", request, { retryDelay: 5, timeLimit: 5 }), /\(time limit\)/);
+  assert.equal(request.mock.callCount(), 1);
+});
+
 test("the whole upload has three minutes when no limit is given", async (t) => {
   const { publish, uploadMaps } = await import("../../../scripts/publish-maps.mjs");
   const root = await buildWith(t, { a: plainMap, b: plainMap, c: plainMap });
