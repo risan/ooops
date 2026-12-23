@@ -55,6 +55,9 @@ function smoke() {
   });
 }
 
+// Every deploy may be for a new address, and so is one that a service does not know.
+let maybeNew = !check;
+
 // Asks others and not this computer: a computer that looks up a new address too
 // early can remember for 30 minutes that it does not exist.
 async function exists() {
@@ -75,6 +78,7 @@ async function exists() {
       // 0 is a normal answer, and 3 means that the name does not exist.
       if (response.ok && (Status === 0 || Status === 3)) {
         state = "missing";
+        maybeNew = true;
       }
     } catch {
       // Some networks block these services.
@@ -95,7 +99,6 @@ function pause(time) {
 // here in the first seconds can still get "does not exist", so this waits first.
 async function checkAddress() {
   const end = Date.now() + WAIT;
-  let maybeNew = !check;
   let state;
   let result;
 
@@ -104,11 +107,9 @@ async function checkAddress() {
       state = await exists();
 
       if (state === "found" && maybeNew) {
-        console.log(`Found ${address}. Waiting 30 seconds until all DNS servers have it.`);
+        console.log(`Found ${address}. Waiting 30 seconds before the check, because it may be new.`);
         await pause(SPREAD);
       }
-
-      maybeNew = true;
     }
 
     if (state === "found") {

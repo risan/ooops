@@ -55,13 +55,15 @@ async function start(t, script, { args = [], npm = 0, npx = 0, listing = "[]", v
     let time = 0;
     Date.now = () => time;
     globalThis.setTimeout = (callback, wait) => {
-      time += wait;
+      setImmediate(() => {
+        time += wait;
 
-      if (wait !== 5000) {
-        appendFileSync(process.env.LOG, "wait|" + wait + "\\n");
-      }
+        if (wait !== 5000) {
+          appendFileSync(process.env.LOG, "wait|" + wait + "\\n");
+        }
 
-      setImmediate(callback);
+        callback();
+      });
     };
     globalThis.fetch = async (url) => {
       const answer = list.length > 1 ? list.shift() : list[0];
@@ -212,8 +214,12 @@ test("go-live does not open a new address before it exists", options, async (t) 
 test("go-live --check waits only for an address that did not exist a moment ago", options, async (t) => {
   const old = await start(t, "go-live.mjs", { args: ["--check"] });
   assert.deepEqual(old.ran, [FOUND, SMOKE]);
-  const { ran } = await start(t, "go-live.mjs", { args: ["--check"], dns: "no no yes" });
-  assert.deepEqual(ran, [`${CLOUDFLARE}|no`, `${GOOGLE}|no`, FOUND, SPREAD, SMOKE]);
+  const late = await start(t, "go-live.mjs", { args: ["--check"], dns: "no failed yes" });
+  assert.deepEqual(late.ran, [`${CLOUDFLARE}|no`, `${GOOGLE}|failed`, FOUND, SPREAD, SMOKE]);
+  const disagree = await start(t, "go-live.mjs", { args: ["--check"], dns: "no yes" });
+  assert.deepEqual(disagree.ran, [`${CLOUDFLARE}|no`, `${GOOGLE}|yes`, SPREAD, SMOKE]);
+  const unknown = await start(t, "go-live.mjs", { args: ["--check"], dns: "failed blocked yes" });
+  assert.deepEqual(unknown.ran, [`${CLOUDFLARE}|failed`, `${GOOGLE}|blocked`, FOUND, SMOKE]);
 });
 
 test("go-live believes the second DNS service when the first does not know the address", options, async (t) => {
