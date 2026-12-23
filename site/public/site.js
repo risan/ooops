@@ -18,7 +18,8 @@ const grammars = {
   ],
   js: [
     ["string", /"[^"]*"/],
-    ["word", /\b(?:import|from)\b/],
+    ["note", /\/\/.*/],
+    ["word", /\b(?:import|from|export|const)\b/],
     ["flag", /\b\w+(?=:|\()/],
   ],
   prompt: [["url", /https?:\/\/\S+|docs\/\S+\.md/]],

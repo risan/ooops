@@ -236,7 +236,7 @@
             <li>Say yes to each change before it happens.</li>
           </ol>
         </div>
-        <pre><code tabindex="0" class="prompt">Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
+        <pre><small>Prompt</small><code tabindex="0" class="prompt">Set up Ooops!, a self-hosted error tracker, on my Cloudflare account.
 
 Clone https://github.com/risan/ooops and follow docs/agent-setup.md step by step.
 
@@ -245,35 +245,53 @@ Ask me before you create or change anything on Cloudflare.</code></pre>
 
       <div role="tabpanel" id="p-hand" aria-labelledby="t-hand"><ol class="steps">
         <li>
-          <div><h3>Get the code</h3><p>Clone the repo and install what it needs.</p></div>
-          <pre><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
+          <div><h3>Get the code</h3><p>Download Ooops! and install its packages.</p></div>
+          <pre><small>Terminal</small><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
 cd ooops
 npm ci</code></pre>
         </li>
         <li>
-          <div><h3>Create the database</h3><p>Log in to Cloudflare and choose your account. Keep both IDs. Do you already have a Worker or database called <code>ooops</code>? Choose another name.</p></div>
-          <pre><code tabindex="0" class="sh">npx cf auth login
+          <div><h3>Create the database</h3><p>Log in to Cloudflare and list your accounts. Put your account ID into the third command, then create an empty database.</p><p class="keep"><b>Write down</b> the account ID and the database ID.</p></div>
+          <pre><small>Terminal</small><code tabindex="0" class="sh">npx cf auth login
 npx cf accounts list
 export CLOUDFLARE_ACCOUNT_ID=your-account-id
 npx cf d1 create --name ooops</code></pre>
         </li>
         <li>
-          <div><h3>Lock the dashboard</h3><p>In <a href="https://dash.cloudflare.com/">Cloudflare</a>, open Zero Trust and add an Access application for an unused address. Allow only your email. Then make these three paths public, so that your apps can send errors.</p></div>
-          <pre><code tabindex="0">/api/health
+          <div><h3>Lock the dashboard</h3><p>Only you should see your errors. In the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>, go to <b>Zero Trust</b> &gt; <b>Access controls</b> &gt; <b>Applications</b>:</p>
+          <ol class="todo">
+            <li>Create a <b>Self-hosted</b> application for a new address, such as errors.example.com.</li>
+            <li>Add a policy that allows only your email address.</li>
+            <li>Under <b>Public path overrides</b>, add these three paths. Your apps send their errors there.</li>
+          </ol><p class="keep"><b>Write down</b> the AUD tag and your team domain.</p></div>
+          <pre><small>Public paths</small><code tabindex="0">/api/health
 /api/ingest
 /api/source-maps</code></pre>
         </li>
         <li>
-          <div><h3>Fill in one file and deploy</h3><p>Put your own values in <code>instance.mjs</code>. The file explains each one. Then create the tables. When each migration shows ✅, deploy. The last command checks that the dashboard is locked. If it is open, delete the new Worker in Cloudflare and correct step 3.</p></div>
-          <div class="stack"><pre><code tabindex="0" class="sh">npm run migrate</code></pre>
-          <pre><code tabindex="0" class="sh">npm run deploy
+          <div><h3>Fill in your settings</h3><p>Open <code>instance.mjs</code> and replace every value with yours. It is the only file to change.</p><p>Do you already have a Worker called <code>ooops</code>? Choose another <code>workerName</code>, because a deploy replaces it.</p></div>
+          <pre><small>instance.mjs</small><code tabindex="0" class="js">export const accountId = "from step 2";
+export const hostname = "errors.example.com";
+export const workerName = "ooops";
+export const databaseName = "ooops";
+export const databaseId = "from step 2";
+export const accessTeam = "from step 3, the team domain";
+export const accessAud = "from step 3, the AUD tag";
+export const mcpAud = ""; // off for now
+export const alertFrom = ""; // off for now
+export const timeZone = "Europe/Berlin";</code></pre>
+        </li>
+        <li>
+          <div><h3>Put it online</h3><p>Create the tables, and answer yes. When every migration shows ✅, deploy.</p><p>The last command checks that the dashboard asks for a login. If it does not, delete the new Worker in Cloudflare and correct step 3.</p></div>
+          <div class="stack"><pre><small>Create the tables</small><code tabindex="0" class="sh">npm run migrate</code></pre>
+          <pre><small>Deploy and check</small><code tabindex="0" class="sh">npm run deploy
 SNAG_URL=https://errors.example.com node scripts/smoke.mjs</code></pre></div>
         </li>
         <li>
-          <div><h3>Add it to your app</h3><p>Commit your settings and copy the client into your app. Then create a project in the dashboard. It shows this code with your own key.</p></div>
-          <div class="stack"><pre><code tabindex="0" class="sh">git commit -am "Use my settings"
+          <div><h3>Connect your app</h3><p>Save your settings and copy the client into your app.</p><p>Then open your new address, log in and create a project. It shows the second block with your own key. Run it as early as possible in your app.</p></div>
+          <div class="stack"><pre><small>Terminal</small><code tabindex="0" class="sh">git commit -am "Use my settings"
 npm run export:app -- ../my-app/src/vendor/ooops</code></pre>
-          <pre><code tabindex="0" class="js">import { init } from "./vendor/ooops/index.js";
+          <pre><small>Your app</small><code tabindex="0" class="js">import { init } from "./vendor/ooops/index.js";
 
 init({
   endpoint: "https://errors.example.com/api/ingest",
@@ -286,10 +304,14 @@ init({
       <div role="tabpanel" id="p-try" aria-labelledby="t-try" class="ask">
         <div>
           <h3>Run it on your computer</h3>
-          <p>This needs only Node.js, no Cloudflare account. Answer yes when it asks to create the tables.</p>
-          <p>Then open <code>http://localhost:8787</code> and log in with the password from <code>worker/.dev.vars</code>.</p>
+          <p>This needs only Node.js, no Cloudflare account.</p>
+          <ol>
+            <li>Run these commands. Answer yes when it asks to create the tables.</li>
+            <li>Open <code>http://localhost:8787</code> in your browser.</li>
+            <li>Log in with the password from the file <code>worker/.dev.vars</code>.</li>
+          </ol>
         </div>
-        <pre><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
+        <pre><small>Terminal</small><code tabindex="0" class="sh">git clone https://github.com/risan/ooops.git
 cd ooops
 npm ci
 npm run try</code></pre>
