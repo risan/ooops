@@ -253,7 +253,7 @@ npx cf d1 create --name ooops</code></pre>
 /api/source-maps</code></pre>
         </li>
         <li>
-          <div><h3>Fill in one file and deploy</h3><p>Put your own values in <code>instance.mjs</code>. The file explains each one. Then create the tables. When each migration shows ✅, deploy. The last command checks that the dashboard is locked. If it is open, run <code>npx cf workers delete ooops</code> and correct step 3.</p></div>
+          <div><h3>Fill in one file and deploy</h3><p>Put your own values in <code>instance.mjs</code>. The file explains each one. Then create the tables. When each migration shows ✅, deploy. The last command checks that the dashboard is locked. If it is open, delete the new Worker in Cloudflare and correct step 3.</p></div>
           <div class="stack"><pre><code tabindex="0" class="sh">npm run migrate</code></pre>
           <pre><code tabindex="0" class="sh">npm run deploy
 SNAG_URL=https://errors.example.com node scripts/smoke.mjs</code></pre></div>

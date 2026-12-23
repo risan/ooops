@@ -17,10 +17,12 @@ Continue only when each migration shows ✅, or when there is none left to apply
 A new Worker on old tables does not work:
 
 ```sh
-npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+npm run deploy
+SNAG_URL=https://errors.example.com node scripts/smoke.mjs
 ```
 
-The smoke test checks the login and the public paths, not the database. So log in
+The smoke test checks the login and the public paths, not the database. Run it also
+when the deploy shows an error, because a part of it may be online already. Log in
 and [send a test message](../README.md#5-add-it-to-your-app) too.
 
 A deploy or `npm run migrate` uses the account in `instance.mjs` only. Other `cf`

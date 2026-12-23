@@ -59,8 +59,9 @@ Go on only when all of this is true:
 - The Worker does not exist (error 404), and no database has exactly this name.
 - No Access application covers the address, also not with a wildcard such as
   `*.example.com`. Read the next pages too, until one is empty.
-- The person looked in the Cloudflare dashboard under their domain > **Workers
-  Routes**, and no route covers the address. `cf` cannot list these.
+- The person looked in the Cloudflare dashboard, because `cf` cannot list these:
+  under their domain > **Workers Routes**, no route covers the address, and no
+  Worker has it as a custom domain, also not for previews only.
 
 When a name or the address changes, **run all the checks again** with the new one,
 and use it everywhere below. A command that fails in any other way is not a yes:
@@ -164,14 +165,19 @@ after the deploy finds an open dashboard, you will delete the new Worker at
 once. Ask for a yes to both, then:
 
 ```sh
-npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
+npm run deploy
+SNAG_URL=https://errors.example.com node scripts/smoke.mjs
 ```
+
+Run the smoke test also when the deploy fails: a part of it can be online
+already. In that case, keep the error of the deploy, make sure that the dashboard
+is not open, and then stop.
 
 The smoke test must pass: it checks that the dashboard is locked and that the
 public paths are open.
 
-- The address does not answer yet: wait a few minutes and run only the smoke test
-  again.
+- The address does not answer yet after a good deploy: wait a few minutes and run
+  only the smoke test again.
 - The address answers without asking for a login: take it offline with
   `npx cf workers delete <workerName> --force`. Without `--force` the command
   stops, because it cannot ask you. Check with `npx cf workers get <workerName>`
