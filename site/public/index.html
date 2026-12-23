@@ -184,8 +184,8 @@
       <div class="bar"><svg><use href="#ghost"/></svg><p><b>Ooops!</b><small>alerts@errors.example.com</small></p><small>9:41</small></div>
       <div class="inside">
         <p><b>1 new issue, 1 came back</b> in 2 projects</p>
-        <div><p><mark>New</mark> <em>ChunkLoadError:</em> Failed to fetch dynamically imported module</p><small><b>recipe-box</b> · 58 events · release 9f31c2e</small><small><i>View issue</i></small></div>
-        <div><p><mark class="back">Came back</mark> <em>QuotaExceededError:</em> The quota has been exceeded</p><small><b>trail-notes</b> · 312 events · release v2.8.1</small><small><i>View issue</i></small></div>
+        <div><p><mark>New</mark> <em>ChunkLoadError:</em> Failed to fetch dynamically imported module</p><small><b>recipe-box</b> · 58 events · release 9f31c2e · <i>View issue</i></small></div>
+        <div><p><mark class="back">Came back</mark> <em>QuotaExceededError:</em> The quota has been exceeded</p><small><b>trail-notes</b> · 312 events · release v2.8.1 · <i>View issue</i></small></div>
       </div>
     </div>
   </div>
@@ -200,19 +200,14 @@
         <button type="button" role="tab" id="t-agy" aria-controls="p-agy"><svg aria-hidden="true"><use href="#a-agy"/></svg>Antigravity</button>
         <button type="button" role="tab" id="t-cursor" aria-controls="p-cursor"><svg aria-hidden="true"><use href="#a-cursor"/></svg>Cursor</button>
       </div>
-      <div role="tabpanel" data-name="Claude Code" id="p-claude" aria-labelledby="t-claude"><pre><code tabindex="0" class="sh">claude mcp add --transport http --scope user \
-  ooops https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" data-name="Codex" id="p-codex" aria-labelledby="t-codex"><pre><code tabindex="0" class="sh">codex mcp add ooops \
-  --url https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" data-name="OpenCode" id="p-opencode" aria-labelledby="t-opencode"><pre><code tabindex="0" class="sh">opencode mcp add --global \
-  --url https://errors.example.com/mcp ooops</code></pre></div>
-      <div role="tabpanel" data-name="Antigravity" id="p-agy" aria-labelledby="t-agy"><pre><code tabindex="0" class="sh">agy mcp add \
-  ooops https://errors.example.com/mcp</code></pre></div>
-      <div role="tabpanel" data-name="Cursor" id="p-cursor" aria-labelledby="t-cursor"><pre><small>~/.cursor/mcp.json</small><code tabindex="0" class="js">{ "mcpServers": { "ooops": {
-  "url": "https://errors.example.com/mcp" } } }</code></pre></div>
+      <div role="tabpanel" data-name="Claude Code" id="p-claude" aria-labelledby="t-claude"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">claude mcp add -t http -s user ooops https://errors.example.com/mcp</code></pre></div>
+      <div role="tabpanel" data-name="Codex" id="p-codex" aria-labelledby="t-codex"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">codex mcp add ooops --url https://errors.example.com/mcp</code></pre></div>
+      <div role="tabpanel" data-name="OpenCode" id="p-opencode" aria-labelledby="t-opencode"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">opencode mcp add --global --url https://errors.example.com/mcp ooops</code></pre></div>
+      <div role="tabpanel" data-name="Antigravity" id="p-agy" aria-labelledby="t-agy"><pre><small>Run this in your terminal</small><code tabindex="0" class="sh">agy mcp add ooops https://errors.example.com/mcp</code></pre></div>
+      <div role="tabpanel" data-name="Cursor" id="p-cursor" aria-labelledby="t-cursor"><pre><small>Put this in ~/.cursor/mcp.json</small><code tabindex="0" class="js">{"mcpServers":{"ooops":{"url":"https://errors.example.com/mcp"}}}</code></pre></div>
       <div class="chat">
         <p class="you">Find the most frequent open error in Ooops and suggest a fix.</p>
-        <p><b>TypeError</b> in recipe-box, 1,284 events. It starts at <code>src/shopping/scale.ts:42</code>, right after the ingredients request failed with a 503.</p>
+        <p><b>TypeError</b> in recipe-box, 1,284 events. It starts at <code>src/shopping/scale.ts:42</code>, right after a failed request (503).</p>
         <p><b>Fix:</b> check the response before you call <code>scaleIngredient()</code>.</p>
       </div>
     </div>
