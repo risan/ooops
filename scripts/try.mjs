@@ -31,7 +31,12 @@ const pending = spawnSync("npx", ["cf", "d1", "migrations", "list", databaseId, 
   shell: process.platform === "win32",
 });
 
-if (pending.stdout?.trim() !== "[]") {
+if (pending.status !== 0) {
+  console.error(`\nCould not check the tables.\n${pending.stderr ?? pending.error}`);
+  process.exit(1);
+}
+
+if (pending.stdout.trim() !== "[]") {
   console.error("\nThe tables are not ready. Run this again and answer yes.");
   process.exit(1);
 }

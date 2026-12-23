@@ -105,7 +105,8 @@ nav .icon { width: 20px; height: 20px; }
 .features span { color: var(--muted); line-height: 1.45; }
 .features [aria-pressed=true] span { color: #47474f; }
 .features b { display: block; color: var(--ink); font-weight: 700; }
-.viewer { position: relative; aspect-ratio: 960 / 740; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.viewer.ready { aspect-ratio: 960 / 740; }
+.viewer { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
 .pan { position: relative; transform-origin: 0 0; transition: transform .55s cubic-bezier(.4, 0, .1, 1); }
 .viewer:not(.ready) .spot, .agent:not(.ready) .bar { display: none; }
 .spot { position: absolute; border-radius: 12px; outline: 3px solid var(--coral); box-shadow: 0 0 0 2000px #14141673; transition: all .45s cubic-bezier(.4, 0, .1, 1); }
@@ -163,6 +164,7 @@ figcaption { display: grid; justify-items: center; gap: 12px; padding-top: 14px;
 .agent pre { display: grid; align-content: center; min-height: 102px; border-radius: 0; border-bottom: 1px solid #3a3a42; font-size: 13.5px; }
 .agent pre small { padding: 12px 18px 0; color: #b9b9c2; font-size: 12.5px; }
 .agent small + code { padding-top: 2px; }
+.agent:not(.ready) [role=tabpanel]::before { content: attr(data-name); display: block; padding: 14px 18px 0; font-weight: 600; }
 .chat { display: grid; flex: 1; align-content: center; gap: 11px; padding: 18px 20px; line-height: 1.5; color: #d8d8de; }
 .chat b { color: #fff; }
 .chat code { color: #ffd58a; }
@@ -243,7 +245,8 @@ footer :focus-visible { outline-color: var(--coral); }
   .detail { gap: 18px; }
   .features { display: contents; }
   .features h2 { order: -2; }
-  .viewer { order: -1; position: sticky; top: 10px; z-index: 1; aspect-ratio: auto; height: min(400px, 46svh); }
+  .viewer { order: -1; }
+  .viewer.ready { position: sticky; top: 10px; z-index: 1; aspect-ratio: auto; height: min(400px, 46svh); }
   .features ul { margin-inline: 0; }
   .fit { padding-block: 56px 0; }
   .faq { padding-block: 56px 64px; }
@@ -286,7 +289,7 @@ footer :focus-visible { outline-color: var(--coral); }
   .fit > div { padding: 22px 20px 24px; }
 }
 @media (max-width: 960px) and (max-height: 560px) {
-  .viewer { position: relative; top: 0; height: 380px; }
+  .viewer.ready { position: relative; top: 0; height: 380px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

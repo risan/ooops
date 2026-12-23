@@ -105,7 +105,9 @@ npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
 ```
 
 The second part checks that the dashboard asks for a login and that the three
-public paths are open. Then open `https://errors.example.com` and log in.
+public paths are open. If the dashboard opens without a login, take it offline
+with `npx cf workers delete ooops`, correct step 2 and deploy again. Otherwise
+open `https://errors.example.com` and log in.
 
 ### 5. Add it to your app
 

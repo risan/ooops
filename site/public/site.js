@@ -295,14 +295,25 @@ function breakIt() {
   requestAnimationFrame(tick);
 }
 
-if (!still.matches) {
-  const again = storm.querySelector(".again");
-  again.hidden = false;
-  again.addEventListener("click", breakIt);
-  new IntersectionObserver(([entry], observer) => {
-    if (entry.isIntersecting) {
-      observer.disconnect();
-      breakIt();
-    }
-  }, { threshold: 0.5 }).observe(storm);
+const again = storm.querySelector(".again");
+again.addEventListener("click", breakIt);
+
+function allowStorm() {
+  again.hidden = still.matches;
+
+  if (still.matches) {
+    run++;
+    counter.textContent = "10,000";
+    storm.style.setProperty("--part", "1");
+    storm.classList.remove("running");
+  }
 }
+
+allowStorm();
+still.addEventListener("change", allowStorm);
+new IntersectionObserver(([entry], observer) => {
+  if (entry.isIntersecting) {
+    observer.disconnect();
+    breakIt();
+  }
+}, { threshold: 0.5 }).observe(storm);

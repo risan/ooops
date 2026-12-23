@@ -43,22 +43,28 @@ These commands only read. Use the person's own domain and address:
 ```sh
 npx cf zones list --account-id "$CLOUDFLARE_ACCOUNT_ID" --name example.com
 npx cf dns records list --zone example.com --name errors.example.com
+npx cf dns records list --zone example.com --name '*.example.com'
 npx cf workers get ooops
 npx cf d1 list --name ooops
-npx cf zero-trust access applications list
+npx cf zero-trust access applications list --per-page 100 --page 1
 ```
 
 Go on only when all of this is true:
 
 - The domain is in the first list, with status `active`.
-- The address has no DNS record. If it has one, ask for another address.
+- Both DNS lists are empty. A longer address such as `errors.shop.example.com`
+  also needs the check for `*.shop.example.com`. If there is a record for the
+  address, ask for another address. If there is a wildcard record, the address
+  may already work for another app: ask the person before you use it.
 - The Worker does not exist (error 404), and no database has exactly this name.
-  If one of them exists, choose another name, such as `ooops-errors`, and use it
-  everywhere below.
 - No Access application covers the address, also not with a wildcard such as
-  `*.example.com`. If one does, stop and ask.
+  `*.example.com`. Read the next pages too, until one is empty.
+- The person looked in the Cloudflare dashboard under their domain > **Workers
+  Routes**, and no route covers the address. `cf` cannot list these.
 
-A command that fails in any other way is not a yes. Stop and show the error.
+When a name or the address changes, **run all the checks again** with the new one,
+and use it everywhere below. A command that fails in any other way is not a yes:
+stop and show the error.
 
 ## 4. Create the database
 
@@ -85,7 +91,13 @@ npx cf zero-trust identity-providers list
 ```
 
 Keep the `id` of the provider with type `onetimepin`: it sends a code to any
-email address. When there is none, add it, even if there are other providers:
+email address.
+
+When there is none, adding it can affect other apps. Every Access application
+without its own `allowed_idps` accepts all providers, so it would also accept
+email codes, for example next to a company login with a second factor. Look for
+such applications in the list from step 3. If there are any, name them, explain
+this and let the person decide. Do not change those applications yourself. Then:
 
 ```sh
 npx cf zero-trust identity-providers create --body '{"type":"onetimepin","name":"Email code","config":{}}'
@@ -153,7 +165,6 @@ once. Ask for a yes to both, then:
 
 ```sh
 npm run deploy && SNAG_URL=https://errors.example.com node scripts/smoke.mjs
-git commit -am "Use my settings"
 ```
 
 The smoke test must pass: it checks that the dashboard is locked and that the
@@ -162,10 +173,14 @@ public paths are open.
 - The address does not answer yet: wait a few minutes and run only the smoke test
   again.
 - The address answers without asking for a login: take it offline with
-  `npx cf workers delete <workerName>`, find the difference in the Access
+  `npx cf workers delete <workerName> --force`. Without `--force` the command
+  stops, because it cannot ask you. Check with `npx cf workers get <workerName>`
+  that the Worker is gone (error 404). Then find the difference in the Access
   application, and only then deploy again.
 
-Then ask the person to log in. A code must arrive by email.
+After the smoke test passes, save the settings with
+`git commit -am "Use my settings"`. Then ask the person to log in. A code must
+arrive by email.
 
 ## 8. Connect the app
 
