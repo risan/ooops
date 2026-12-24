@@ -59,7 +59,10 @@ GET    /api/admin/analytics?days=7|30&project_id=<optional id>
 
 The issue list returns `issues` with project names and IDs, the matching
 `total`, and per-status `counts` before the status filter and pagination.
-`environments` holds up to 20 names for the filter, the most common first.
+For the filters, `environments` holds up to 20 names, the most common first, and
+`releases` up to 20, the newest first. `release` matches the first or the latest
+release of an issue. `regressions=1` keeps issues that came back after they were
+resolved.
 
 Analytics defaults to 30 days. Its response contains `today` (UTC day
 number), `days`, `project_id`, `totals`, zero-filled `daily` counts, `levels`,

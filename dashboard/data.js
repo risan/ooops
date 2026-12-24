@@ -60,13 +60,26 @@ export function useProjectFilter() {
   return { projects, project, error, refresh };
 }
 
-export const filters = ref({
+const noFilters = {
   status: "open",
   level: "",
   bots: "all",
   environment: "",
+  release: "",
+  regressed: false,
   q: "",
-  sort: "last_seen",
   offset: 0,
-});
+};
+export const filters = ref({ ...noFilters, sort: "last_seen" });
+
+export function clearFilters() {
+  Object.assign(filters.value, noFilters);
+}
+
+// Releases belong to one project, so the list switches to it.
+export function showRelease(projectId, release) {
+  const project = String(projectId);
+  localStorage.setItem("snag.project", project);
+  Object.assign(filters.value, noFilters, { project, release, status: "" });
+}
 export const days = ref(30);

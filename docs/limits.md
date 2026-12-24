@@ -116,8 +116,8 @@ write batch reads up to 8 daily rows of each issue to see
 new-issue caps need no scan: the day's new issues are counted in the usage
 row (by server time, so a client's timestamps cannot dodge the cap) and the
 project row keeps its issue count. The issue list reads the selected
-project's issues three times: for the page, for counts by status and for the names
-of the environments. **All projects** covers all live projects in those queries. For a
+project's issues four times: for the page, for counts by status and for the names
+of the environments and of the releases. **All projects** covers all live projects in those queries. For a
 large workspace, select one project to reduce D1 reads.
 
 The cleanup is the biggest reader. With N issues in the database, the 03:00

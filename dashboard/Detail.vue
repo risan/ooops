@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Trash2 } from "@lucide/vue";
 import { api, session } from "./api";
-import { useResource } from "./data";
+import { showRelease, useResource } from "./data";
 import { ago, when } from "./time";
 import CopyButton from "./CopyButton.vue";
 import { issuePrompt, mcpEnabled } from "./mcp.js";
@@ -186,14 +186,34 @@ async function change(status) {
             </div>
             <div class="flex justify-between gap-4">
               <dt class="text-muted shrink-0">Latest release</dt>
-              <dd class="font-mono">{{ issue.last_release || "Unversioned" }}</dd>
+              <dd class="font-mono text-right wrap-anywhere">
+                <a
+                  v-if="issue.last_release"
+                  href="#/issues"
+                  title="Show all issues of this release"
+                  class="underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
+                  @click="showRelease(issue.project_id, issue.last_release)"
+                >
+                  {{ issue.last_release }}
+                </a>
+                <template v-else>Unversioned</template>
+              </dd>
             </div>
             <div
               v-if="issue.first_release && issue.first_release !== issue.last_release"
               class="flex justify-between gap-4"
             >
               <dt class="text-muted shrink-0">First release</dt>
-              <dd class="font-mono">{{ issue.first_release }}</dd>
+              <dd class="font-mono text-right wrap-anywhere">
+                <a
+                  href="#/issues"
+                  title="Show all issues of this release"
+                  class="underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
+                  @click="showRelease(issue.project_id, issue.first_release)"
+                >
+                  {{ issue.first_release }}
+                </a>
+              </dd>
             </div>
             <div v-if="issue.regressed_at" class="flex justify-between gap-4">
               <dt class="text-muted">Last regression</dt>

@@ -9,10 +9,12 @@ import {
   Globe,
   ListFilter,
   RefreshCw,
+  RotateCcw,
+  Tag,
   Search,
   CornerDownLeft,
 } from "@lucide/vue";
-import { filters, useResource, useProjectFilter } from "./data";
+import { clearFilters, filters, useResource, useProjectFilter } from "./data";
 import { ago, when } from "./time";
 import Level from "./Level.vue";
 import Picker from "./Picker.vue";
@@ -29,6 +31,8 @@ const filtered = computed(
   () =>
     filters.value.bots !== "all" ||
     filters.value.environment ||
+    filters.value.release ||
+    filters.value.regressed ||
     filters.value.level ||
     filters.value.q ||
     filters.value.status !== "open",
@@ -39,6 +43,7 @@ watch(
   () => {
     if (projects.value && filters.value.project !== project.value) {
       filters.value.project = project.value;
+      filters.value.release = "";
       filters.value.offset = 0;
     }
   },
@@ -49,6 +54,8 @@ watch(
     filters.value.level,
     filters.value.bots,
     filters.value.environment,
+    filters.value.release,
+    filters.value.regressed,
     filters.value.sort,
     filters.value.q,
     filters.value.status,
@@ -63,13 +70,15 @@ const { data, loading, error, refresh } = useResource(() => {
     return null;
   }
 
-  const { status, level, bots, environment, q, sort, offset } = filters.value;
+  const { status, level, bots, environment, release, regressed, q, sort, offset } = filters.value;
   const params = new URLSearchParams({
     project_id: project.value,
     status,
     level,
     bots,
     environment,
+    release,
+    regressions: regressed ? "1" : "",
     q,
     sort,
     limit,
@@ -77,19 +86,28 @@ const { data, loading, error, refresh } = useResource(() => {
   });
   return "/api/admin/issues?" + params;
 });
-// Kept while the next list loads, so that the filter does not disappear.
+// Kept while the next list loads, so that the filters do not disappear.
 const environments = ref([]);
-const environmentOptions = computed(() => {
-  const names = new Set(environments.value);
-  if (filters.value.environment) {
-    names.add(filters.value.environment);
+const releases = ref([]);
+function options(all, names, selected) {
+  const values = new Set(names);
+  if (selected) {
+    values.add(selected);
   }
 
-  return [["", "All environments"], ...[...names].map((name) => [name, name])];
-});
+  return [["", all], ...[...values].map((name) => [name, name])];
+}
+
+const environmentOptions = computed(() =>
+  options("All environments", environments.value, filters.value.environment),
+);
+const releaseOptions = computed(() =>
+  options("All releases", releases.value, filters.value.release),
+);
 watch(data, (result) => {
   if (result) {
     environments.value = result.environments;
+    releases.value = result.releases;
   }
 
   if (result && filters.value.offset && filters.value.offset >= result.total) {
@@ -106,14 +124,7 @@ const counts = computed(() => {
 });
 function clear() {
   query.value = "";
-  Object.assign(filters.value, {
-    q: "",
-    level: "",
-    bots: "all",
-    environment: "",
-    status: "open",
-    offset: 0,
-  });
+  clearFilters();
 }
 
 function search() {
@@ -206,6 +217,24 @@ function search() {
         :options="environmentOptions"
         :icon="Globe"
       />
+      <Picker
+        v-if="releaseOptions.length > 1"
+        v-model="filters.release"
+        class="max-w-44"
+        label="Filter by release"
+        :options="releaseOptions"
+        :icon="Tag"
+      />
+      <button
+        type="button"
+        class="btn aria-pressed:bg-zinc-200 aria-pressed:border-ink"
+        title="Only issues that came back after they were resolved"
+        :aria-pressed="filters.regressed"
+        @click="filters.regressed = !filters.regressed"
+      >
+        <RotateCcw class="text-muted" />
+        Regressed
+      </button>
       <button
         v-if="filtered"
         class="issues-clear text-muted hover:text-ink max-sm:order-last"
