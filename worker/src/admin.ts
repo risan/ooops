@@ -214,6 +214,7 @@ async function createProject(env: Env, body: Body | null): Promise<Response> {
   }
 }
 
+// Without commas, because the dashboard shows the names as one text.
 function environmentNames(value: unknown): string[] | null {
   if (!Array.isArray(value) || !value.every((name) => typeof name === "string")) {
     return null;
@@ -221,7 +222,7 @@ function environmentNames(value: unknown): string[] | null {
 
   const names = [...new Set(value.map((name) => name.trim()))];
 
-  return names.length <= MAX_ALERT_ENVIRONMENTS && names.every((name) => name !== "" && name.length <= MAX_ENVIRONMENT) ? names : null;
+  return names.length <= MAX_ALERT_ENVIRONMENTS && names.every((name) => name !== "" && name.length <= MAX_ENVIRONMENT && !/[,\r\n]/.test(name)) ? names : null;
 }
 
 async function updateProject(env: Env, id: number, body: Body | null): Promise<Response> {
@@ -249,7 +250,7 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
     const names = environmentNames(body.alert_environments);
 
     if (!names) {
-      return json({ error: `alert_environments must be up to ${MAX_ALERT_ENVIRONMENTS} names of 1 to ${MAX_ENVIRONMENT} characters` }, 400);
+      return json({ error: `alert_environments must be up to ${MAX_ALERT_ENVIRONMENTS} names of 1 to ${MAX_ENVIRONMENT} characters without a comma` }, 400);
     }
 
     sets.push("alert_environments = ?");

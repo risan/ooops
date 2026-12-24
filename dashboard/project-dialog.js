@@ -13,6 +13,10 @@ export function environmentNames(text) {
   ];
 }
 
+function alertText(names) {
+  return names?.join(", ") ?? "";
+}
+
 // The request of each action, and the view that shows its result. The dialog
 // closes after an action without a view.
 const actions = {
@@ -22,11 +26,19 @@ const actions = {
     view: "setup",
   },
   limits: {
-    body: ({ daily_item_cap, daily_new_issue_cap, max_issues, alert_text }) => ({
+    body: ({
       daily_item_cap,
       daily_new_issue_cap,
       max_issues,
-      alert_environments: environmentNames(alert_text),
+      alert_environments,
+      alert_text,
+    }) => ({
+      daily_item_cap,
+      daily_new_issue_cap,
+      max_issues,
+      // Only when it was edited: another tab may have changed it.
+      alert_environments:
+        alert_text === alertText(alert_environments) ? undefined : environmentNames(alert_text),
     }),
   },
   rotate: { body: () => ({ rotate_key: true }), view: "setup" },
@@ -55,7 +67,7 @@ export function useProjectDialog(data, refresh) {
   }
 
   function show(mode, item) {
-    project.value = { ...item, alert_text: item.alert_environments?.join(", ") ?? "" };
+    project.value = { ...item, alert_text: alertText(item.alert_environments) };
     message.value = "";
     view.value = mode;
   }

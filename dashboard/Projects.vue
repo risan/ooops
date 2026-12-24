@@ -446,7 +446,7 @@ async function save(action) {
                 <input
                   v-model="project.alert_text"
                   class="field"
-                  maxlength="2000"
+                  maxlength="2100"
                   placeholder="All environments"
                 />
               </label>
@@ -455,7 +455,7 @@ async function save(action) {
                 <template v-if="known?.length">Seen so far: {{ known.join(", ") }}.</template>
               </p>
               <p v-if="unseen.length" role="status" class="sub text-amber-800">
-                Not seen yet: {{ unseen.join(", ") }}. Check the spelling.
+                Not among the names seen most: {{ unseen.join(", ") }}. Check the spelling.
               </p>
             </div>
             <div class="flex gap-2 flex-wrap">

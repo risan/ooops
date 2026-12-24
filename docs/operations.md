@@ -42,8 +42,10 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 `0008_alert_settings.sql` adds the [environments that send emails](alerts.md#which-environments-send-emails)
 to `projects`, a mark on `issues` that had no email yet, and the state of the emails
-about [Ooops! itself](alerts.md#when-ooops-itself-is-in-trouble). Older Workers ignore them, so
-a rollback needs no change: every environment then sends emails again.
+about [Ooops! itself](alerts.md#when-ooops-itself-is-in-trouble). With an older Worker every
+environment sends emails for new and returned issues again. An open issue that was only seen in
+other environments gets no email from it. Before the new Worker returns, clear the
+mark, which the old one does not maintain: `UPDATE issues SET quiet = 0 WHERE quiet = 1`.
 
 `0007_ignore_limits.sql` adds three columns to `issues` for the
 [limits of ignored issues](alerts.md#ignored-issues). Older Workers know no limits.

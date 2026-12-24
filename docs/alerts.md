@@ -40,8 +40,9 @@ Its layout is in `worker/src/alert-mail.ts` and its time zone in
 
 By default all of them do. To get no emails from staging, open the project in the
 dashboard and enter for example `production` under **Environments that send
-emails**. The names must be the same as the `environment` of the client. A change
-can take a minute.
+emails**. The names must be the same as the `environment` of the client, and cannot
+contain a comma. A change can take a minute, and holds for events after it: an email
+that already waits is still sent.
 
 - An issue that was only seen elsewhere sends no email, and is in the list as usual.
   Its first event in a chosen environment sends one. The same goes for an issue
@@ -61,12 +62,13 @@ an email when:
   Ooops! stops storing details, at 100% it stops recording.
 - the storage is full, which stops new issues.
 - a project has used 90% of its daily items.
-- new errors of a project were dropped, because it reached its limit of new or of
-  stored issues.
+- a project lost new errors, for example because it reached its limit of new or of
+  stored issues. The email names the limit that is reached when it is written.
 
 Each of these comes once per UTC day, for each project. The Worker checks every 5
 minutes, also when the budget is used up, and tries a failed send again after 30
-minutes. An email writes 4 rows, and a check without news writes none.
+minutes. After 00:00 UTC it also reports what was lost in the last minutes of the day
+before. An email writes 3 rows, and a check without news writes none.
 
 When Cloudflare itself refuses the database, because the daily D1 limit of the
 account is used up, Ooops! cannot remember what it sent. It then sends an email at

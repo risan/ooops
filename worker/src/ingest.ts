@@ -319,12 +319,14 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 
 // A resolved issue returns, unless the event comes from a client that started
 // before the issue was resolved: a tab still running the old code.
-const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
+const NEW_CODE = "(resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at)";
+const RETURNS = `(status = 'resolved' AND ${NEW_CODE})`;
 // An ignored issue comes back when its time is over or its number of events is reached.
 const IGNORE_ENDS = "(status = 'ignored' AND (ignore_until <= ?11 OR count + excluded.count >= ignore_count))";
 const OPENS = `(${RETURNS} OR ${IGNORE_ENDS})`;
 // The first event from an environment that sends emails, for an issue without one so far.
-const SPEAKS = "(?15 = 1 AND status = 'open' AND quiet = 1)";
+// An issue that returned quietly keeps resolved_at, so that an old tab does not count here.
+const SPEAKS = `(?15 = 1 AND status = 'open' AND quiet = 1 AND ${NEW_CODE})`;
 const NEW_MARK = "hex(randomblob(16))";
 
 // An issue that opens or speaks without a sample, because batches arrived together or only
@@ -344,7 +346,7 @@ ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   ignore_ended_at = CASE WHEN ${IGNORE_ENDS} THEN ?11 ELSE ignore_ended_at END,
   alert = CASE WHEN level != 'info' AND ((${OPENS} AND ?15 = 1) OR ${SPEAKS}) THEN ${NEW_MARK} ELSE alert END,
   quiet = CASE WHEN ${OPENS} THEN 1 - ?15 WHEN ${SPEAKS} THEN 0 ELSE quiet END,
-  resolved_at = CASE WHEN ${RETURNS} THEN NULL ELSE resolved_at END,
+  resolved_at = CASE WHEN (${RETURNS} AND ?15 = 1) OR ${SPEAKS} THEN NULL ELSE resolved_at END,
   ignore_until = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_until END,
   ignore_count = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_count END,
   status = CASE WHEN ${OPENS} THEN 'open' ELSE status END,
@@ -464,7 +466,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
 
     // Each reason for an email also stores a sample of the event that caused it.
     const opens = issue !== undefined && (
-      isReturn(issue, batch.startedAt) || ignoreEnds(issue, item.count, now) || (sendsMail && issue.quiet === 1 && issue.status === "open")
+      isReturn(issue, batch.startedAt) || ignoreEnds(issue, item.count, now) || (sendsMail && speaks(issue, batch.startedAt))
     );
     const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, opens, now);
 
@@ -556,7 +558,16 @@ function noteStorageSize(env: Env, results: D1Result[], now: number): void {
 // The same rule as RETURNS, on the row as it was read. The upsert decides;
 // this only chooses the sample and the write estimate.
 function isReturn(issue: ExistingIssue, startedAt: number | null): boolean {
-  return issue.status === "resolved" && (issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at);
+  return issue.status === "resolved" && runsNewCode(issue, startedAt);
+}
+
+// The same as SPEAKS, for an event from an environment that sends emails.
+function speaks(issue: ExistingIssue, startedAt: number | null): boolean {
+  return issue.status === "open" && issue.quiet === 1 && runsNewCode(issue, startedAt);
+}
+
+function runsNewCode(issue: ExistingIssue, startedAt: number | null): boolean {
+  return issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at;
 }
 
 // The same as IGNORE_ENDS, on the row as it was read.

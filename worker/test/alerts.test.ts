@@ -749,6 +749,19 @@ describe("mail text", () => {
     expect(compose(later).subject).toBe("1 issue came back, 1 no longer ignored, 1 growing in web");
   });
 
+  it("names every environment, also after a long or hostile one", () => {
+    const issue = {
+      id: 7, alert: "x", project_name: "web", level: "error", type: null, message: "x", count: 1, first_seen: NOON, last_release: null,
+      regressed_at: null, traffic: 2, ...steady, environments: JSON.stringify(["a".repeat(200), "<b>evil.test", "production"]),
+    };
+    const { text, html } = compose([issue]);
+
+    expect(text).toContain(`| in ${"a".repeat(30)}, <b>evil[.]test, production\n`);
+    expect(html).toContain("&lt;b&gt;evil");
+    expect(html).not.toContain("evil.test");
+    expect(html).toContain(", production &middot;");
+  });
+
   it("keeps ordinary messages readable and cuts long ones", () => {
     expect(plain("Cannot read properties of undefined (reading 'x')", 200)).toBe("Cannot read properties of undefined (reading 'x')");
     expect(plain("a.b failed: no.", 200)).toBe("a[.]b failed: no.");

@@ -28,15 +28,16 @@ const clearAlerts = () => env.DB.prepare("UPDATE issues SET alert = NULL").run()
 
 describe("the setting", () => {
   it("is trimmed, without repeats, and shown with the project", async () => {
-    expect(await choose([" production ", "production", "qa, eu"])).toMatchObject({ status: 200, body: { alert_environments: ["production", "qa, eu"] } });
+    expect(await choose([" production ", "production", "qa eu"])).toMatchObject({ status: 200, body: { alert_environments: ["production", "qa eu"] } });
     const list = await (await call(adminRequest("GET", "/api/admin/projects", { cookie }))).json<{ projects: object[] }>();
-    expect(list.projects).toMatchObject([{ alert_environments: ["production", "qa, eu"] }]);
+    expect(list.projects).toMatchObject([{ alert_environments: ["production", "qa eu"] }]);
   });
 
   it.each([
     ["text", "production"],
     ["numbers", [1]],
     ["an empty name", [" "]],
+    ["a comma", ["qa, eu"]],
     ["a long name", ["a".repeat(201)]],
     ["over 10 names", Array.from({ length: 11 }, (_, index) => `e${index}`)],
   ])("refuses %s", async (_name, value) => {
@@ -96,6 +97,22 @@ describe("an issue", () => {
     await setStatus({ status });
     await ingest(project.key, [item()], env, { environment: "production", age: 120_000 });
     expect(await row()).toMatchObject({ status, alert: null });
+  });
+
+  it("that returned elsewhere still takes no old tab for a return", async () => {
+    await send("production", { sample: { n: 1 } });
+    await clearAlerts();
+    setNow(NOON + 60_000);
+    await setStatus({ status: "resolved" });
+    setNow(NOON + 120_000);
+    await send("staging", { sample: { n: 2 } });
+    expect(await row()).toMatchObject({ status: "open", alert: null, quiet: 1, sample_seq: 2 });
+
+    await ingest(project.key, [item({ sample: { n: 3 } })], env, { environment: "production", age: 100_000 });
+    expect(await row()).toMatchObject({ status: "open", alert: null, quiet: 1, sample_seq: 2 });
+
+    await ingest(project.key, [item({ sample: { n: 4 } })], env, { environment: "production", age: 10_000 });
+    expect(await row()).toMatchObject({ status: "open", alert: MARK, quiet: 0, sample_seq: 3, resolved_at: null });
   });
 
   it("without an email for its level stays without one", async () => {

@@ -56,10 +56,10 @@ describe("the write budget", () => {
 
   it("sends one mail at 80% and one at 100%, each once a day", async () => {
     await usage(800);
-    expect(await run()).toEqual(["budget-80"]);
+    expect(await run()).toEqual([`${TODAY}:budget-80`]);
     expect(await run(NOON + 5 * MINUTE)).toEqual([]);
     await usage(1000);
-    expect(await run(NOON + 10 * MINUTE)).toEqual(["budget-100"]);
+    expect(await run(NOON + 10 * MINUTE)).toEqual([`${TODAY}:budget-100`]);
     expect(await run(NOON + 15 * MINUTE)).toEqual([]);
     expect(subjects()).toEqual(["Ooops! has used 80% of today's write budget", "Ooops! records no errors: today's write budget is used up"]);
     expect(mails[1]).toMatchObject({ from: { name: "Ooops!", email: "alerts@example.test" }, to: "owner@example.test" });
@@ -68,12 +68,12 @@ describe("the write budget", () => {
     );
 
     await usage(900, 0, {}, TODAY + 1);
-    expect(await run(NOON + DAY_MS)).toEqual(["budget-80"]);
+    expect(await run(NOON + DAY_MS)).toEqual([`${TODAY + 1}:budget-80`]);
   });
 
   it("does not send 80% after 100%", async () => {
     await usage(1000);
-    expect(await run()).toEqual(["budget-100"]);
+    expect(await run()).toEqual([`${TODAY}:budget-100`]);
     await usage(900);
     expect(await run(NOON + 5 * MINUTE)).toEqual([]);
   });
@@ -82,23 +82,24 @@ describe("the write budget", () => {
     await usage(800);
     const counted = countingEnv();
     await run(NOON, { DB: counted.DB });
+    expect(counted.rowsWritten()).toBe(3);
     expect((await env.DB.prepare("SELECT rows_written FROM usage_daily WHERE project_id = 0").first<number>("rows_written"))! - 800).toBe(counted.rowsWritten());
   });
 });
 
 describe("storage and projects", () => {
   it("names a full storage", async () => {
-    expect(await run(NOON, { STORAGE_SOFT_BYTES: "1" })).toEqual(["storage"]);
+    expect(await run(NOON, { STORAGE_SOFT_BYTES: "1" })).toEqual([`${TODAY}:storage`]);
     expect(mails[0]!.text).toContain("Known issues are still counted, without details.");
   });
 
   it("names a project near its daily items, counting dropped ones", async () => {
     const web = await createProject("web", { daily_item_cap: 100 });
-    await usage(1, web.id, { items: 80, dropped: 9 });
+    await usage(1, web.id, { items: 89 });
     expect(await run()).toEqual([]);
     await usage(1, web.id, { items: 80, dropped: 10 });
-    expect(await run(NOON + 5 * MINUTE)).toEqual([`items-${web.id}`]);
-    expect(subjects()).toEqual(["web has used 90% of its daily items"]);
+    expect(await run(NOON + 5 * MINUTE)).toEqual([`${TODAY}:items-${web.id}`, `${TODAY}:dropped-${web.id}`]);
+    expect(subjects()).toEqual(["web has used 90% of its daily items (and 1 more problem)"]);
   });
 
   it("names the limit that dropped new errors", async () => {
@@ -108,9 +109,20 @@ describe("storage and projects", () => {
     await ingest(web.key, batch);
     await ingest(api.key, batch);
 
-    expect(await run()).toEqual([`stored-${api.id}`, `new-${web.id}`]);
-    expect(mails[0]!.subject).toBe("api is full: 2 new errors dropped today (and 1 more problem)");
-    expect(mails[0]!.text).toContain("web has too many new errors: 2 dropped today\n  It reached its limit of 1 new issue for one day.");
+    expect(await run()).toEqual([`${TODAY}:dropped-${api.id}`, `${TODAY}:dropped-${web.id}`]);
+    expect(mails[0]!.subject).toBe("api lost 2 new errors (and 1 more problem)");
+    expect(mails[0]!.text).toContain("api lost 2 new errors\n  It holds its limit of 1 stored issue.");
+    expect(mails[0]!.text).toContain("web lost 2 new errors\n  It reached its limit of 1 new issue for one day.");
+  });
+
+  it("names lost errors once, also when the limit has room again", async () => {
+    const web = await createProject("web", { max_issues: 1 });
+    await ingest(web.key, [item({ fp: "aaaaaaaa" }), item({ fp: "bbbbbbbb" })]);
+    await env.DB.prepare("UPDATE projects SET max_issues = 100").run();
+    expect(await run()).toEqual([`${TODAY}:dropped-${web.id}`]);
+    expect(mails[0]!.text).toContain("a limit was reached that has room again");
+    await env.DB.prepare("UPDATE projects SET daily_new_issue_cap = 1").run();
+    expect(await run(NOON + 5 * MINUTE)).toEqual([]);
   });
 
   it("says nothing when a limit is reached and nothing was dropped", async () => {
@@ -130,6 +142,45 @@ describe("storage and projects", () => {
   });
 });
 
+describe("around midnight", () => {
+  const MIDNIGHT = (TODAY + 1) * DAY_MS;
+
+  it("reports what was lost after the last run of the day, but no early warnings", async () => {
+    const web = await createProject("web", { daily_item_cap: 100 });
+    const api = await createProject("api", { daily_item_cap: 100 });
+    await usage(1000, web.id, { items: 95, dropped: 2 });
+    await usage(1, api.id, { items: 95 });
+    expect(await run(MIDNIGHT)).toEqual([`${TODAY}:budget-100`, `${TODAY}:dropped-${web.id}`]);
+    expect(mails[0]!.text).toContain("Ooops! recorded no errors for a while: its write budget was used up\n  It wrote all 1,000 rows of its budget for one day. It started again 21 Dec, 07:00.");
+    expect(await run(MIDNIGHT + 5 * MINUTE)).toEqual([]);
+  });
+
+  it("does not repeat a problem of the day before, and starts the new day", async () => {
+    await usage(1000);
+    expect(await run(MIDNIGHT - 5 * MINUTE)).toEqual([`${TODAY}:budget-100`]);
+    await usage(1000, 0, {}, TODAY + 1);
+    expect(await run(MIDNIGHT)).toEqual([`${TODAY + 1}:budget-100`]);
+    expect(await run(MIDNIGHT + 5 * MINUTE)).toEqual([]);
+  });
+
+  it("tries a mail again that failed before midnight", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await usage(1000);
+    send = async () => {
+      throw new Error("no mail");
+    };
+    expect(await run(MIDNIGHT - 5 * MINUTE)).toEqual([]);
+    send = async () => {};
+    expect(await run(MIDNIGHT + 25 * MINUTE)).toEqual([`${TODAY}:budget-100`]);
+    log.mockRestore();
+  });
+
+  it("leaves the day before alone after an hour", async () => {
+    await usage(1000);
+    expect(await run(MIDNIGHT + 60 * MINUTE)).toEqual([]);
+  });
+});
+
 describe("sending", () => {
   it("does nothing without a recipient", async () => {
     await usage(1000);
@@ -141,7 +192,7 @@ describe("sending", () => {
   it("sends one mail when runs overlap", async () => {
     await usage(1000);
     const sent = await Promise.all([run(), run(), run()]);
-    expect(sent.flat()).toEqual(["budget-100"]);
+    expect(sent.flat()).toEqual([`${TODAY}:budget-100`]);
     expect(mails).toHaveLength(1);
   });
 
@@ -155,7 +206,7 @@ describe("sending", () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain("owner@");
     send = async () => {};
     expect(await run(NOON + 25 * MINUTE)).toEqual([]);
-    expect(await run(NOON + 30 * MINUTE)).toEqual(["budget-100"]);
+    expect(await run(NOON + 30 * MINUTE)).toEqual([`${TODAY}:budget-100`]);
     log.mockRestore();
   });
 

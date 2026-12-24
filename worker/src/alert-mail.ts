@@ -107,8 +107,9 @@ function events(issue: Waiting): string {
   return `${quantity(issue.grown_to, "event")} in one day, up from ${(issue.grown_from ?? 0).toLocaleString("en")}`;
 }
 
-function environments(issue: Waiting): string {
-  return (JSON.parse(issue.environments) as string[]).join(", ");
+// Each name is cut by itself, so that a long one does not push the others out.
+function environments(issue: Waiting, clean: (text: string, max: number) => string): string {
+  return (JSON.parse(issue.environments) as string[]).map((name) => clean(name, 30)).filter(Boolean).join(", ");
 }
 
 // No captured text in here: it also goes into the subject.
@@ -136,7 +137,7 @@ function summary(issues: Waiting[]): { counts: string; place: string; manyProjec
 function textIssue(issue: Waiting): string {
   const title = [plain(issue.type ?? "", 100), plain(issue.message, 200) || NO_MESSAGE].filter(Boolean).join(": ");
   const release = plain(issue.last_release ?? "", 60);
-  const seenIn = plain(environments(issue), 80);
+  const seenIn = environments(issue, plain);
   const facts = [
     issue.project_name,
     issue.level,
@@ -165,7 +166,7 @@ function row(issue: Waiting, manyProjects: boolean): string {
   const { name, color, background } = LABELS[stateOf(issue)];
   const type = safe(issue.type ?? "", 100);
   const release = safe(issue.last_release ?? "", 60);
-  const seenIn = safe(environments(issue), 80);
+  const seenIn = environments(issue, safe);
   const title = `${type && `<span style="color:#c43630">${type}:</span> `}${safe(issue.message, 200) || NO_MESSAGE}`;
   const facts = [
     manyProjects && `<strong style="color:#19191c">${safe(issue.project_name, 100)}</strong>`,
