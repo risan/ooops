@@ -96,19 +96,19 @@ dot-separated build hashes from JavaScript file names. For example,
 `dividend-setting.zgMZs48Q.js` groups by `dividend-setting.js`; ordinary
 lowercase names such as `vendor.cafebabe.js` stay intact.
 
-A minifier gives functions and classes new short names in each build, so grouping
-ignores names of 1 or 2 characters, and names of 3 characters far into a
-line. Property names such as `render` in `Xe.render` stay, because minifiers keep
-them. When a stack has ignored names, the error message also decides the group,
-because without names many errors in one bundle look the same. Variable names,
-quoted values, links, email addresses, numbers and IDs in the message do not count.
-When your own messages hold other changing text, such as a name without quotes,
-each text becomes its own issue: pass a `fingerprint` for that error.
+A minifier gives functions and classes new short names in each build. So when a
+stack is minified (a frame is after column 120, or after column 40 on line 1),
+grouping ignores function, class and error type names of up to 3 characters. The error message then also
+decides the group, because without names many errors in one bundle look the same.
+Minified variables, quoted values, links, email addresses, numbers and IDs in the
+message do not count. When your own messages hold other changing text, such as a
+name without quotes, each text becomes its own issue: pass a `fingerprint` for
+that error.
 
 The new rule works for events from an updated client. Stored issues are not
 regrouped, so after an update to client 0.2.0 an error with a minified stack
-appears once more as a new issue, with an alert email. Stacks with readable names
-usually keep their issue.
+appears once more as a new issue, with an alert email. Errors with a readable
+stack keep their issue, except in rare cases, such as a very long line.
 
 ## Causes
 
@@ -116,8 +116,9 @@ When an error has a [`cause`](https://developer.mozilla.org/en-US/docs/Web/JavaS
 the sample shows it below the stack trace as `Caused by:`, with its own frames.
 Source maps work on these frames too. The errors in an `AggregateError` are shown
 the same way. A sample holds at most 5 causes, with 8 frames and 300 characters of
-message each. A cause that is a plain object is sent as JSON, so keep
-personal data out of it. The cause does not change the grouping.
+message each. A cause that is a plain object is sent as its first 10 fields, only
+those with text, a number or true/false, so keep personal data out of them. The
+cause of an `Error` does not change the grouping.
 
 ```js
 try {

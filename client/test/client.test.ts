@@ -955,7 +955,7 @@ describe("error causes", () => {
 
   it("adds the errors of an AggregateError, and stops at 5", async () => {
     const errors = Array.from({ length: 9 }, (_, index) => errorAt(`try${index}`, `attempt ${index}`));
-    const stack = await stackOf(withCause(errorAt("request", "fetch failed"), Object.assign(errorAt("dial", ""), { errors })));
+    const stack = await stackOf(withCause(errorAt("request", "fetch failed"), Object.assign(errorAt("dial", "", "AggregateError"), { errors })));
 
     expect(stack).toContain("Caused by: Error: attempt 0");
     expect(stack.match(/Caused by: /g)).toHaveLength(5);
@@ -964,7 +964,7 @@ describe("error causes", () => {
   it("reads causes that are not errors, circular or without a stack", async () => {
     expect(await stackOf(withCause(errorAt("a"), "timeout"))).toMatch(/\nCaused by: Error: timeout$/);
     sent = [];
-    expect(await stackOf(withCause(errorAt("b"), { code: "E42" }))).toMatch(/\nCaused by: Error: {"code":"E42"}$/);
+    expect(await stackOf(withCause(errorAt("b"), { code: "E42" }))).toMatch(/\nCaused by: Error: code: E42$/);
     sent = [];
     const loop = errorAt("c");
     expect(await stackOf(withCause(loop, loop))).not.toContain("Caused by");
@@ -972,30 +972,68 @@ describe("error causes", () => {
     expect(await stackOf(withCause(Object.assign(errorAt("d", "no trace"), { stack: undefined }), "timeout"))).toBe("Error: no trace\nCaused by: Error: timeout");
   });
 
-  it("still sends the error when a cause cannot be read", async () => {
-    const errors = new Proxy([], {
-      get() {
-        throw new Error("no");
-      },
-    });
+  it("does not read a field `errors` of other errors", async () => {
+    const invalid = Object.assign(errorAt("save", "Invalid form", "ValidationError"), { errors: [{ input: "private" }, new Error("private")] });
 
-    expect(await stackOf(Object.assign(errorAt("render"), { errors }))).toContain("at render");
+    expect(await stackOf(withCause(errorAt("submit"), invalid))).not.toContain("private");
   });
 
-  it("keeps the cause of a long stack within the sample limit", async () => {
-    const error = errorAt("render");
-    error.stack += "\n    at deep (https://app.test/assets/main.js:1:1)".repeat(400);
-    const stack = await stackOf(withCause(error, errorAt("connect", "refused")), { extra: { text: "\u0001".repeat(600) } });
+  it("reads only the simple fields of an object, so that a big one costs little", async () => {
+    let visits = 0;
+    let node: object = { get leaf() { visits += 1; return "x"; } };
 
-    expect(new TextEncoder().encode(JSON.stringify(items()[0]!.sample)).byteLength).toBeLessThanOrEqual(8192);
+    for (let level = 0; level < 25; level += 1) {
+      node = { a: node, b: node };
+    }
+
+    expect(await stackOf(withCause(errorAt("render"), { code: 42, node }))).toMatch(/Caused by: Error: code: 42$/);
+    expect(visits).toBe(0);
+  });
+
+  it("keeps the readable causes next to one that cannot be read", async () => {
+    const errors: unknown[] = [errorAt("one", "first"), null, "timeout", "timeout"];
+    Object.defineProperty(errors, 1, { get() { throw new Error("no"); } });
+    const stack = await stackOf(Object.assign(errorAt("render", "all failed", "AggregateError"), { errors, cause: errorAt("two", "direct") }));
+
+    expect(stack.match(/Caused by: .*/g)).toEqual(["direct", "first", "timeout", "timeout"].map((message) => `Caused by: Error: ${message}`));
+
+    sent = [];
+    const { proxy, revoke } = Proxy.revocable([], {});
+    revoke();
+    expect(await stackOf(Object.assign(errorAt("paint", "all failed", "AggregateError"), { errors: proxy }))).toContain("at paint");
+  });
+
+  const sampleBytes = () => new TextEncoder().encode(JSON.stringify(items()[0]!.sample)).byteLength;
+  const long = (error: Error, frames: number) => {
+    error.stack += `\n    at deep (https://app.test/assets/${"x".repeat(60)}.js:1:1)`.repeat(frames);
+
+    return error;
+  };
+
+  it("shares the sample between a long stack and all its causes, in whole lines", async () => {
+    const errors = Array.from({ length: 5 }, (_, index) => long(errorAt(`try${index}`, `attempt ${index}`), 50));
+    const stack = await stackOf(Object.assign(long(errorAt("render", "failed", "AggregateError"), 400), { errors }), { extra: { text: "y".repeat(3500) } });
+
+    expect(sampleBytes()).toBeLessThanOrEqual(8192);
+    expect(sampleBytes()).toBeGreaterThan(7900);
     expect(stack).toContain("at render");
-    expect(stack).toContain("Caused by: Error: refused\n    at connect");
+
+    for (let index = 0; index < 5; index += 1) {
+      expect(stack).toContain(`Caused by: Error: attempt ${index}\n    at try${index} (`);
+    }
+
+    for (const line of stack.split("\n")) {
+      expect(line).toMatch(/^Caused by: |^AggregateError: |:\d+:\d+\)$/);
+    }
   });
 
-  it("stays within the limit when every character is escaped", async () => {
-    const error = errorAt("render", "\u0001".repeat(3000));
-    await stackOf(withCause(error, errorAt("connect", "\u0001".repeat(3000))), { extra: { text: "\u0001".repeat(600) } });
+  it.each(["\u0001", "\u4f60", "x\n"])("keeps the frames and the cause next to a long message of %j", async (character) => {
+    const error = withCause(errorAt("render", character.repeat(3000)), errorAt("connect", character.repeat(3000)));
+    const stack = await stackOf(error, { extra: { text: "\u4f60".repeat(1300) } });
 
-    expect(new TextEncoder().encode(JSON.stringify(items()[0]!.sample)).byteLength).toBeLessThanOrEqual(8192);
+    expect(sampleBytes()).toBeLessThanOrEqual(8192);
+    expect(stack).toContain("\n    at render");
+    expect(stack).toContain("\n    at connect");
+    expect(Math.max(...stack.split("\n").map((line) => line.length))).toBeLessThanOrEqual(1000);
   });
 });

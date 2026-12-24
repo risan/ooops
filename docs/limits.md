@@ -9,8 +9,8 @@ Ooops! is built around writing few rows:
 
 - **Grouping on the device.** The client computes a fingerprint (level, error
   type and the top 5 stack frames: function and file name, without line,
-  column, build hash or minified name; with minified names also
-  [the message](client.md#client-behavior); with no frames, the level and the message with
+  column or build hash; for a minified stack without minified names but
+  [with the message](client.md#client-behavior); with no frames, the level and the message with
   numbers, UUIDs and hex ids replaced). Repeats between flushes are sent once
   with a count.
 - **One row per issue.** Repeats add to `count`; there is no row per event.

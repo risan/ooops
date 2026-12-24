@@ -2,12 +2,14 @@ const FNV_OFFSET = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x100000001b3n;
 const MASK_64 = 0xffffffffffffffffn;
 const TOP_FRAMES = 5;
-// Unminified lines rarely get this long.
-const MINIFIED_COLUMN = 200;
+// Readable code rarely has lines this long, and even less so on its first line,
+// which is where a small minified file has all its code.
+const MINIFIED_COLUMN = 120;
+const MINIFIED_FIRST_LINE_COLUMN = 40;
 const MAX_MESSAGE = 1000;
 const encoder = new TextEncoder();
 
-export type Frame = { fn: string; file: string; column: number };
+export type Frame = { fn: string; file: string; minified: boolean };
 
 export function fnv1a64(text: string): string {
   let hash = FNV_OFFSET;
@@ -41,7 +43,13 @@ export function cleanFileName(location: string): string {
 }
 
 function frame(fn: string, location: string): Frame {
-  return { fn, file: cleanFileName(location), column: Number(/:\d+:(\d+)$/.exec(location)?.[1] ?? 0) };
+  const [, line, column] = /:(\d+):(\d+)$/.exec(location) ?? [];
+
+  return {
+    fn,
+    file: cleanFileName(location),
+    minified: Number(column) > (line === "1" ? MINIFIED_FIRST_LINE_COLUMN : MINIFIED_COLUMN),
+  };
 }
 
 function v8Frame(rest: string): Frame {
@@ -84,36 +92,37 @@ export function normalizeMessage(message: string): string {
     .replace(/\d+(?:\.\d+)?/g, "<n>");
 }
 
-// A minifier gives functions, classes and private methods new names of 1 to 3
-// characters in each build, but keeps property names. So `Xe.render` becomes
-// `_.render`. Three characters count only far into a line, because names such as
-// `run` are common in code that is not minified.
-export function stableName({ fn, file, column }: Frame): string {
+// A minifier gives functions and classes new names of 1 to 3 characters in each
+// build. A name after a dot can be such a function too: `HTMLButtonElement.r`.
+// Only the name in `[as run]` is always a property, which keeps its name.
+function stableName({ fn, file }: Frame): string {
   // Built-in code: <anonymous>, [native code].
   if (/^[<[]/.test(file)) {
     return fn;
   }
 
-  // No lookbehind here: older Safari versions cannot parse it.
-  return fn.replace(/(\.|\[as )?(#?)([A-Za-z_$][\w$]*)/g, (match, prefix = "", hash: string, name: string) => {
-    const keepsName = prefix !== "" && hash === "";
-    const longest = !keepsName && column > MINIFIED_COLUMN ? 3 : 2;
-
-    return name.length <= longest ? `${prefix}_` : match;
-  });
+  return fn.replace(/(\[as )?[A-Za-z_$][\w$]*/g, (name, property) => (property || name.length > 3 ? name : "_"));
 }
 
 // The message without the parts that differ between builds (minified variable
 // names) or between users (quoted values, addresses, numbers). Property names
-// stay: they are not minified and they tell errors apart.
+// stay: they are not minified and they tell errors apart. Variables are only
+// replaced where JavaScript engines put them, so that `GET failed` stays.
 export function messageShape(message: string): string {
   const text = message
     .slice(0, MAX_MESSAGE)
     .replace(/\bhttps?:\/\/[^\s"'`)]+/gi, "<url>")
     .replace(/[^\s"'`<>@]+@[^\s"'`<>@]+/g, "<email>")
-    .replace(/(reading |property |evaluating |^|\W)(["'`])[^"'`]*\2/g, (match, before: string) => (before.length > 1 ? match : `${before}<text>`))
-    .replace(/(\.|reading '|property ["'])?([\w$]+)/g, (match, property, name: string) =>
-      property || name.length > 3 || /^\d/.test(name) ? match : "_");
+    .replace(/(reading |setting |property |evaluating |^|\W)((["'`])(?:\\.|(?!\3)[^\\])*\3)/g, (match, before: string, quoted: string) => {
+      if (before === "evaluating ") {
+        return before + quoted.slice(1, -1);
+      }
+
+      return before.length > 1 ? match : `${before}<text>`;
+    })
+    // No lookbehind here: older Safari versions cannot parse it.
+    .replace(/(^|[^\w$.])[A-Za-z_$][\w$]{0,2}(?=[.([]| is (?:not|undefined|null)\b| cannot be )/g, "$1_")
+    .replace(/(find variable: )[\w$]{1,3}$/, "$1_");
 
   return normalizeMessage(text);
 }
@@ -135,19 +144,17 @@ export function fingerprintOf(input: FingerprintInput): string {
 
   const frames = parseStack(input.stack ?? "").slice(0, TOP_FRAMES);
 
+  if (frames.length > 0 && frames.some((frame) => frame.minified)) {
+    // Without real names, unrelated errors in one bundle look the same, so the
+    // message has to tell them apart. A class name as the type is minified too.
+    const type = input.type.length > 3 ? input.type : "_";
+    const lines = frames.map((frame) => `${stableName(frame)} ${frame.file}`);
+
+    return fnv1a64(`${input.level}\n${type}\n${lines.join("\n")}\n${messageShape(input.message)}`);
+  }
+
   if (frames.length > 0) {
-    // A class name used as the error type is minified too.
-    const type = input.type.length <= 3 ? "_" : input.type;
-    const names = frames.map(stableName);
-    const lines = frames.map((frame, index) => `${names[index]} ${frame.file}`);
-
-    // Without these names, unrelated errors in one bundle look the same, so
-    // the message has to tell them apart.
-    if (type !== input.type || names.some((name, index) => name !== frames[index]!.fn)) {
-      lines.push(messageShape(input.message));
-    }
-
-    return fnv1a64(`${input.level}\n${type}\n${lines.join("\n")}`);
+    return fnv1a64(`${input.level}\n${input.type}\n${frames.map((frame) => `${frame.fn} ${frame.file}`).join("\n")}`);
   }
 
   return fnv1a64(`${input.level}\n${normalizeMessage(input.message)}`);

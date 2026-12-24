@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { cleanFileName, fingerprintOf, fnv1a64, messageShape, normalizeMessage, parseStack, stableName } from "../src/fingerprint";
+import { cleanFileName, fingerprintOf, fnv1a64, messageShape, normalizeMessage, parseStack } from "../src/fingerprint";
 
 const V8_STACK = `TypeError: x is undefined
     at render (https://app.test/assets/app.3f2a91c.js:10:5)
     at async loadUser (https://app.test/assets/user-BxQ3k9aZ.js?v=2#top:200:17)
     at new Widget (/srv/app/dist/widget.js:3:1)
-    at https://app.test/assets/vendor.0a1b2c3d4e.js:1:999
+    at https://app.test/assets/vendor.0a1b2c3d4e.js:2:99
     at Array.map (<anonymous>)
     at main (file:///C:/apps/site/main.mjs:44:2)`;
 
@@ -24,11 +24,11 @@ describe("fnv1a64", () => {
 describe("stack parsing", () => {
   it("reads V8 frames with function and file name only", () => {
     expect(parseStack(V8_STACK).slice(0, 5)).toEqual([
-      { fn: "render", file: "app.js", column: 5 },
-      { fn: "loadUser", file: "user.js", column: 17 },
-      { fn: "Widget", file: "widget.js", column: 1 },
-      { fn: "", file: "vendor.js", column: 999 },
-      { fn: "Array.map", file: "<anonymous>", column: 0 },
+      { fn: "render", file: "app.js", minified: false },
+      { fn: "loadUser", file: "user.js", minified: false },
+      { fn: "Widget", file: "widget.js", minified: false },
+      { fn: "", file: "vendor.js", minified: false },
+      { fn: "Array.map", file: "<anonymous>", minified: false },
     ]);
   });
 
@@ -39,9 +39,9 @@ loadUser/<@https://app.test/assets/user.js:20:1
 [native code]`;
 
     expect(parseStack(stack)).toEqual([
-      { fn: "render", file: "app.js", column: 5 },
-      { fn: "loadUser/<", file: "user.js", column: 1 },
-      { fn: "", file: "main.js", column: 1 },
+      { fn: "render", file: "app.js", minified: false },
+      { fn: "loadUser/<", file: "user.js", minified: false },
+      { fn: "", file: "main.js", minified: false },
     ]);
   });
 
@@ -197,25 +197,34 @@ describe("minified builds", () => {
     expect(fingerprintOf({ ...base, type: "Ab" })).not.toBe(fingerprintOf(base));
   });
 
-  // The value of the client before this change: an update must not create the
-  // issues of a readable stack again.
+  // The values of client 0.1.0: an update must not create the issues of a
+  // readable stack again, also with short names.
   it("does not change the fingerprint of a readable stack", () => {
+    const at = (fn: string, location: string) => `Error: m\n    at ${fn} (${location})`;
+
     expect(fingerprintOf({ level: "error", type: "TypeError", message: "x is undefined", stack: V8_STACK })).toBe("8046867d74a176ce");
+    expect(fingerprintOf({ level: "error", type: "IO", message: "m", stack: at("User.on", "https://app.test/user.js:3:9") })).toBe("63df6276e6ed12f5");
+    expect(fingerprintOf({ level: "error", type: "API", message: "m", stack: at("go", "/srv/app/db.js:3:10") })).toBe("22abc9c69d89767e");
   });
 
-  it("keeps readable names, property names and built-in functions", () => {
-    const name = (fn: string, file = "app.js", column = 5000) => stableName({ fn, file, column });
+  const bundled = (fn: string, message = "failed", type = "TypeError") =>
+    fingerprintOf({ level: "error", type, message, stack: `${type}: ${message}\n    at ${fn}https://app.test/index.js:1:5000${fn && ")"}` });
 
-    expect(name("render")).toBe("render");
-    expect(name("Xe.render")).toBe("_.render");
-    expect(name("Qre")).toBe("_");
-    expect(name("e.map")).toBe("_.map");
-    expect(name("e.#t")).toBe("_._");
-    expect(name("Object.save [as run]")).toBe("Object.save [as run]");
-    expect(name("bt/s.onclick")).toBe("_/_.onclick");
-    expect(name("Array.at", "<anonymous>")).toBe("Array.at");
-    expect(name("at", "[native code]")).toBe("at");
-    expect(name("run", "pool.js", 9)).toBe("run");
+  it("ignores every name that a minifier can give", () => {
+    for (const name of ["s", "_", "$", "Xe", "Qre"]) {
+      expect(bundled(`${name} (`)).toBe(bundled("t ("));
+      expect(bundled(`HTMLButtonElement.${name} (`)).toBe(bundled("HTMLButtonElement.t ("));
+      expect(bundled(`${name}.render (`)).toBe(bundled("t.render ("));
+      expect(bundled("render (", "failed", name)).toBe(bundled("render (", "failed", "t"));
+    }
+
+    expect(bundled("t.render (")).not.toBe(bundled("t.paint ("));
+    expect(bundled("Object.t [as run] (")).not.toBe(bundled("Object.t [as get] ("));
+  });
+
+  it("keeps errors of unnamed functions apart by the message", () => {
+    expect(bundled("", "a.id is not a function")).toBe(bundled("", "b.id is not a function"));
+    expect(bundled("", "a.id is not a function")).not.toBe(bundled("", "a.to is not a function"));
   });
 
   it("removes variable names and personal values from the message, and keeps property names", () => {
@@ -223,9 +232,28 @@ describe("minified builds", () => {
     expect(messageShape("Cannot access 'n' before initialization")).toBe(messageShape("Cannot access 'xe' before initialization"));
     expect(messageShape("undefined is not an object (evaluating 'e.id')")).toBe(messageShape("undefined is not an object (evaluating 't.id')"));
     expect(messageShape('can\'t access property "id", e is undefined')).toBe(messageShape('can\'t access property "id", t is undefined'));
-    expect(messageShape("Cannot read properties of null (reading 'id')")).not.toBe(messageShape("Cannot read properties of null (reading 'to')"));
+    expect(messageShape("Class constructor t cannot be invoked without 'new'")).toBe(messageShape("Class constructor Xe cannot be invoked without 'new'"));
+    expect(messageShape("Can't find variable: t")).toBe(messageShape("Can't find variable: xe"));
+    expect(messageShape("t(...).then is not a function")).toBe(messageShape("Xe(...).then is not a function"));
+    expect(messageShape("(0 , t.at) is not a function")).toBe(messageShape("(0 , r.at) is not a function"));
     expect(messageShape('User "bob" (bob@a.test) has order 42 at https://a.test/x?y=1')).toBe(
-      messageShape('User "eve" (eve@b.test) has order 1001 at https://b.test/z'),
+      messageShape('User "O\'Neil" (eve@b.test) has order 1001 at https://b.test/z'),
     );
+    expect(messageShape('User "a \\" b" left')).toBe(messageShape('User "eve" left'));
+  });
+
+  it("keeps words and property names that tell errors apart", () => {
+    const pairs = [
+      ["Cannot read properties of null (reading 'id')", "Cannot read properties of null (reading 'to')"],
+      ["Cannot set properties of null (setting 'id')", "Cannot set properties of null (setting 'value')"],
+      ["Cannot read properties of null (reading 'foo-bar')", "Cannot read properties of null (reading 'foo-baz')"],
+      ["GET failed", "PUT failed"],
+      ["Bad URL", "Bad JWT"],
+      ["e.id is not a function", "e.to is not a function"],
+    ];
+
+    for (const [a, b] of pairs) {
+      expect(messageShape(a!)).not.toBe(messageShape(b!));
+    }
   });
 });
