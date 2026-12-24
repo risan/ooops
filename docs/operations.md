@@ -40,6 +40,13 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
+`0007_ignore_limits.sql` adds three columns to `issues` for the
+[limits of ignored issues](alerts.md#ignored-issues). Older Workers know no limits.
+With one of them these issues stay ignored, "Ignore for 1 week" in a dashboard that is
+still open means forever, and a changed issue keeps its old limit. So before
+the new Worker returns, clear the limits, which makes these issues ignored forever:
+`UPDATE issues SET ignore_until = NULL, ignore_count = NULL WHERE ignore_until IS NOT NULL OR ignore_count IS NOT NULL`.
+
 `0006_environments.sql` adds one column to `issues` for the
 [environments](client.md#environments) it was seen in, and fills it from the
 stored samples: one row written per issue. Older Workers ignore it, so a rollback

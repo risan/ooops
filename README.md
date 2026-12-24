@@ -19,6 +19,8 @@ something new breaks.
   choose, such as development, and the issue list can show one environment.
 - **Email alerts** for new errors, for resolved ones that come back, and for known
   ones that suddenly happen much more often.
+- **Quick to tidy up.** Resolve or ignore many issues at once, or ignore one for a
+  week or for its next 100 events.
 - **MCP server**, so that Claude Code, Codex or Cursor can look into an issue.
 
 It is made for one person's web apps. It has no team roles, performance tracing

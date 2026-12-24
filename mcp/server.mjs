@@ -140,18 +140,26 @@ export async function serve(request, parsedBody, store) {
 
   const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
   server.registerTool("link_fix", {
-    description: "Associate a commit SHA or owner/repo#123 with an issue without changing its status. Verify with get_issue and obtain approval first.",
+    description: "Associate a commit SHA, owner/repo#123 or owner/repo@sha with an issue without changing its status. Verify with get_issue and obtain approval first.",
     annotations: write,
-    inputSchema: { issue_id: id, fix_ref: z.string().max(160).regex(/^(?:[a-f0-9]{7,40}|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9]\d{0,9})$/) },
+    inputSchema: { issue_id: id, fix_ref: z.string().max(200).regex(/^(?:[a-f0-9]{7,40}|[A-Za-z0-9_-]+\/(?!\.{1,2}[#@])[A-Za-z0-9_.-]+(?:#[1-9]\d{0,9}|@[a-f0-9]{7,40}))$/) },
   }, ({ issue_id, fix_ref }) => run(() => store.update(issue_id, { fix_ref }), ({ ok }) => ({ issue_id, ok })));
 
-  for (const [tool, status] of [["resolve_issue", "resolved"], ["ignore_issue", "ignored"]]) {
-    server.registerTool(tool, {
-      description: `Mark one issue as ${status}. Only use after user approval. Verify the issue ID with get_issue first.`,
-      annotations: write,
-      inputSchema: { issue_id: id },
-    }, ({ issue_id }) => run(() => store.update(issue_id, { status }), ({ ok }) => ({ issue_id, ok })));
-  }
+  server.registerTool("resolve_issue", {
+    description: "Mark one issue as resolved. Only use after user approval. Verify the issue ID with get_issue first.",
+    annotations: write,
+    inputSchema: { issue_id: id },
+  }, ({ issue_id }) => run(() => store.update(issue_id, { status: "resolved" }), ({ ok }) => ({ issue_id, ok })));
+
+  server.registerTool("ignore_issue", {
+    description: "Mark one issue as ignored: for good, or until its next event after ignore_days, or until ignore_events more events. Only use after user approval. Verify the issue ID with get_issue first.",
+    annotations: write,
+    inputSchema: {
+      issue_id: id,
+      ignore_days: z.int().min(1).max(365).optional(),
+      ignore_events: z.int().min(1).max(1_000_000).optional(),
+    },
+  }, ({ issue_id, ...limits }) => run(() => store.update(issue_id, { status: "ignored", ...limits }), ({ ok }) => ({ issue_id, ok })));
 
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

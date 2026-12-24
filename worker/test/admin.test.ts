@@ -357,7 +357,7 @@ describe("issues", () => {
 
     const patched = await admin("PATCH", `/api/admin/issues/${one!.id}`, { status: "ignored" });
 
-    expect(patched).toEqual({ status: 200, body: { ok: true } });
+    expect(patched).toEqual({ status: 200, body: { ok: true, id: one!.id, status: "ignored", count: 5, ignore_until: null, ignore_count: null } });
     const row = await env.DB.prepare("SELECT status FROM issues WHERE id = ?").bind(one!.id).first();
     expect(row).toEqual({ status: "ignored" });
     expect(await systemRowsWritten()).toBeGreaterThan(before);

@@ -14,6 +14,7 @@ export type Waiting = {
   first_seen: number;
   last_release: string | null;
   regressed_at: number | null;
+  ignore_ended_at: number | null;
   traffic: number;
   grown_at: number | null;
   // Events on the day it grew, and on the busiest day of the week before.
@@ -21,15 +22,21 @@ export type Waiting = {
   grown_from: number | null;
 };
 
-type State = "new" | "returned" | "growing";
+type State = "new" | "returned" | "unignored" | "growing";
 
 // The latest reason for an alert is the one that the issue waits for.
 function stateOf(issue: Waiting): State {
-  if (issue.grown_at !== null && issue.grown_at > Math.max(issue.first_seen, issue.regressed_at ?? 0)) {
+  const { first_seen, regressed_at: returned, ignore_ended_at: unignored, grown_at: grown } = issue;
+
+  if (grown !== null && grown > Math.max(first_seen, returned ?? 0, unignored ?? 0)) {
     return "growing";
   }
 
-  return issue.regressed_at === null ? "new" : "returned";
+  if (unignored !== null && unignored > (returned ?? 0)) {
+    return "unignored";
+  }
+
+  return returned === null ? "new" : "returned";
 }
 
 function oneLine(text: string): string {
@@ -67,6 +74,7 @@ function time(at: number): string {
 const LABELS: Record<State, { name: string; color: string; background: string }> = {
   new: { name: "New", color: "#c43630", background: "#fdeceb" },
   returned: { name: "Came back", color: "#92400e", background: "#fef3c7" },
+  unignored: { name: "Ignore ended", color: "#1e40af", background: "#dbeafe" },
   growing: { name: "Growing", color: "#5b21b6", background: "#ede9fe" },
 };
 const NO_MESSAGE = "(no message)";
@@ -82,6 +90,8 @@ function since(issue: Waiting): string {
       return `growing since ${time(issue.grown_at!)}`;
     case "returned":
       return `came back ${time(issue.regressed_at!)}`;
+    case "unignored":
+      return `ignored until ${time(issue.ignore_ended_at!)}`;
     case "new":
       return `first seen ${time(issue.first_seen)}`;
   }
@@ -100,11 +110,13 @@ function summary(issues: Waiting[]): { counts: string; place: string; manyProjec
   const number = (state: State) => issues.filter((issue) => stateOf(issue) === state).length;
   const created = number("new");
   const returned = number("returned");
+  const unignored = number("unignored");
   const growing = number("growing");
   const projects = [...new Set(issues.map((issue) => issue.project_name))];
   const counts = [
     created > 0 && quantity(created, "new issue"),
     returned > 0 && (created > 0 ? `${returned} came back` : `${quantity(returned, "issue")} came back`),
+    unignored > 0 && (unignored < issues.length ? `${unignored} no longer ignored` : `${quantity(unignored, "issue")} no longer ignored`),
     growing > 0 && (growing < issues.length ? `${growing} growing` : quantity(growing, "growing issue")),
   ];
 

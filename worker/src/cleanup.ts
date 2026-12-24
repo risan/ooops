@@ -242,7 +242,9 @@ async function cleanup(env: Env, now: number, dailyPass: boolean): Promise<Clean
   }
 
   if (dailyPass) {
-    const old = await deleteIssues(db, "i.last_seen < ?1", issueCutoff, room - written);
+    // An issue ignored until a later day stays, or its next event would be a new issue.
+    const expired = `i.last_seen < ?1 AND COALESCE(i.ignore_until, 0) <= ${now}`;
+    const old = await deleteIssues(db, expired, issueCutoff, room - written);
     written += old.written;
     complete = complete && old.finished;
   }

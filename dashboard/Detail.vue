@@ -1,12 +1,14 @@
 <script setup>
-import { computed, ref } from "vue";
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Trash2 } from "@lucide/vue";
+import { computed, nextTick, ref } from "vue";
+import { ArrowLeft, BellOff, Check, ChevronLeft, ChevronRight, Trash2 } from "@lucide/vue";
 import { api, session } from "./api";
 import { showRelease, useResource } from "./data";
 import { ago, when } from "./time";
+import { fixLabel, fixRef, fixUrl, ignoreBody, ignoredUntil, ignoreOptions } from "./triage";
 import CopyButton from "./CopyButton.vue";
 import { issuePrompt, mcpEnabled } from "./mcp.js";
 import Level from "./Level.vue";
+import Picker from "./Picker.vue";
 import Sample from "./Sample.vue";
 import ActivityChart from "./ActivityChart.vue";
 const props = defineProps({ id: String });
@@ -17,17 +19,47 @@ const index = ref(0);
 const sample = computed(() => data.value.samples[index.value]);
 const busy = ref(false);
 const message = ref("");
-async function change(status) {
-  if (!status && !confirm("Delete this issue and its samples? New events will create it again.")) {
+const editingFix = ref(false);
+const fix = ref("");
+const fixMessage = ref("");
+const fixInput = ref(null);
+function editFix() {
+  fix.value = issue.value.fix_ref ?? "";
+  fixMessage.value = "";
+  editingFix.value = true;
+  nextTick(() => fixInput.value.focus());
+}
+
+async function saveFix() {
+  busy.value = true;
+  fixMessage.value = "";
+  try {
+    const reference = fixRef(fix.value);
+    await api("PATCH", path, { fix_ref: reference });
+    issue.value.fix_ref = reference;
+    editingFix.value = false;
+  } catch (e) {
+    fixMessage.value = e.message;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function change(changes) {
+  if (busy.value) {
+    return;
+  }
+
+  if (!changes && !confirm("Delete this issue and its samples? New events will create it again.")) {
     return;
   }
 
   busy.value = true;
   message.value = "";
   try {
-    if (status) {
-      await api("PATCH", path, { status });
-      issue.value.status = status;
+    if (changes) {
+      const { ok: _ok, ...updated } = await api("PATCH", path, changes);
+      Object.assign(issue.value, updated);
     } else {
       await api("DELETE", path);
       if (location.hash === "#/issue/" + props.id) {
@@ -76,20 +108,22 @@ async function change(status) {
         <div class="flex gap-3 items-center flex-wrap">
           <h1>{{ issue.type || "Application error" }}</h1>
           <Level :level="issue.level" />
-          <span class="flex items-center gap-1.5 capitalize font-medium text-xs">
+          <span class="flex items-center gap-1.5 font-medium text-xs">
             <span
               class="size-2 rounded-full"
               :class="issue.status === 'open' ? 'bg-amber-500' : 'bg-zinc-400'"
             />
-            {{ issue.status }}
+            <span class="first-letter:capitalize">
+              {{ issue.status }} {{ ignoredUntil(issue) }}
+            </span>
           </span>
         </div>
-        <div class="flex items-center gap-2 max-sm:order-last">
+        <div class="flex items-center gap-2 max-sm:order-last" :inert="busy">
           <button
             v-if="issue.status !== 'resolved'"
             class="btn primary"
             :disabled="busy"
-            @click="change('resolved')"
+            @click="change({ status: 'resolved' })"
           >
             <Check />
             Resolve issue
@@ -99,18 +133,19 @@ async function change(status) {
             class="btn"
             :class="{ primary: issue.status === 'resolved' }"
             :disabled="busy"
-            @click="change('open')"
+            @click="change({ status: 'open' })"
           >
             Reopen
           </button>
-          <button
+          <Picker
             v-if="issue.status !== 'ignored'"
-            class="btn"
-            :disabled="busy"
-            @click="change('ignored')"
-          >
-            Ignore
-          </button>
+            model-value=""
+            label="Ignore"
+            class="max-sm:min-w-40"
+            :options="ignoreOptions"
+            :icon="BellOff"
+            @update:model-value="change(ignoreBody($event))"
+          />
           <button
             class="btn icon-btn text-muted hover:text-accent"
             title="Delete issue"
@@ -219,14 +254,59 @@ async function change(status) {
               <dt class="text-muted">Last regression</dt>
               <dd :title="when(issue.regressed_at)">{{ ago(issue.regressed_at) }}</dd>
             </div>
+            <div v-if="issue.ignore_ended_at" class="flex justify-between gap-4">
+              <dt class="text-muted">Ignore ended</dt>
+              <dd :title="when(issue.ignore_ended_at)">{{ ago(issue.ignore_ended_at) }}</dd>
+            </div>
             <div v-if="issue.grown_at" class="flex justify-between gap-4">
               <dt class="text-muted">Last sudden growth</dt>
               <dd :title="when(issue.grown_at)">{{ ago(issue.grown_at) }}</dd>
             </div>
-            <div v-if="issue.fix_ref" class="flex justify-between gap-4">
+            <div v-if="!editingFix" class="flex justify-between gap-4">
               <dt class="text-muted shrink-0">Linked fix</dt>
-              <dd class="font-mono">{{ issue.fix_ref }}</dd>
+              <dd class="text-right wrap-anywhere">
+                <template v-if="issue.fix_ref">
+                  <a
+                    v-if="fixUrl(issue.fix_ref)"
+                    :href="fixUrl(issue.fix_ref)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="font-mono underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
+                  >
+                    {{ fixLabel(issue.fix_ref) }}
+                  </a>
+                  <span v-else class="font-mono">{{ fixLabel(issue.fix_ref) }}</span>
+                </template>
+                <button
+                  type="button"
+                  class="ml-2 text-muted hover:text-ink"
+                  :aria-label="issue.fix_ref ? 'Edit linked fix' : 'Add linked fix'"
+                  @click="editFix"
+                >
+                  {{ issue.fix_ref ? "Edit" : "Add" }}
+                </button>
+              </dd>
             </div>
+            <form v-else @submit.prevent="saveFix" @keydown.esc="busy || (editingFix = false)">
+              <label>
+                <span class="text-muted">Linked fix</span>
+                <input
+                  ref="fixInput"
+                  v-model="fix"
+                  class="field mt-1.5"
+                  maxlength="300"
+                  :readonly="busy"
+                  placeholder="GitHub address or owner/repo#123"
+                />
+              </label>
+              <p v-if="fixMessage" role="alert" class="error mt-1.5">{{ fixMessage }}</p>
+              <div class="mt-2 flex justify-end gap-2">
+                <button type="button" class="btn" :disabled="busy" @click="editingFix = false">
+                  Cancel
+                </button>
+                <button class="btn primary" :disabled="busy">Save</button>
+              </div>
+            </form>
           </dl>
           <details class="mt-4 border-t border-line pt-3 text-[13px]">
             <summary class="font-medium">Issue fingerprint</summary>

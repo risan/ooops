@@ -70,6 +70,9 @@ type ExistingIssue = {
   sample_seq: number;
   last_sample_at: number;
   resolved_at: number | null;
+  count: number;
+  ignore_until: number | null;
+  ignore_count: number | null;
 };
 
 function reply(body: unknown, status: number): Response {
@@ -315,8 +318,13 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 // A resolved issue returns, unless the event comes from a client that started
 // before the issue was resolved: a tab still running the old code.
 const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
+// An ignored issue comes back when its time is over or its number of events is reached.
+const IGNORE_ENDS = "(status = 'ignored' AND (ignore_until <= ?11 OR count + excluded.count >= ignore_count))";
+const OPENS = `(${RETURNS} OR ${IGNORE_ENDS})`;
 const NEW_MARK = "hex(randomblob(16))";
 
+// An issue that opens without a sample, because batches arrived together or only
+// counts are stored, gets the next one at once: its last sample time becomes 0.
 const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
@@ -329,11 +337,14 @@ ON CONFLICT (project_id, fingerprint) DO UPDATE SET
     THEN environments ELSE json_insert(environments, '$[#]', ?14) END,
   first_release = COALESCE(first_release, last_release, excluded.first_release),
   regressed_at = CASE WHEN ${RETURNS} THEN ?11 ELSE regressed_at END,
-  alert = CASE WHEN ${RETURNS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
+  ignore_ended_at = CASE WHEN ${IGNORE_ENDS} THEN ?11 ELSE ignore_ended_at END,
+  alert = CASE WHEN ${OPENS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
   resolved_at = CASE WHEN ${RETURNS} THEN NULL ELSE resolved_at END,
-  status = CASE WHEN ${RETURNS} THEN 'open' ELSE status END,
+  ignore_until = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_until END,
+  ignore_count = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_count END,
+  status = CASE WHEN ${OPENS} THEN 'open' ELSE status END,
   sample_seq = sample_seq + ?10,
-  last_sample_at = CASE WHEN ?10 = 1 THEN ?11 ELSE last_sample_at END`;
+  last_sample_at = CASE WHEN ?10 = 1 THEN ?11 WHEN ${OPENS} THEN 0 ELSE last_sample_at END`;
 
 // INSERT ... SELECT needs the WHERE clause for SQLite to parse the upsert.
 const SAMPLE_UPSERT = `INSERT INTO samples (issue_id, slot, ts, release, environment, data)
@@ -357,7 +368,7 @@ FROM (
   FROM issues i
   WHERE i.project_id = ?1 AND i.fingerprint IN (SELECT value FROM json_each(?2))
     AND i.status = 'open' AND i.level != 'info' AND COALESCE(i.grown_at, 0) < ?4 * ${DAY_MS}
-    AND MAX(i.first_seen, COALESCE(i.regressed_at, 0)) <= ?3 - ${DAY_MS}
+    AND MAX(i.first_seen, COALESCE(i.regressed_at, 0), COALESCE(i.ignore_ended_at, 0)) <= ?3 - ${DAY_MS}
 ) c
 WHERE issues.id = c.id AND c.today >= MAX(${GROWTH_MIN_EVENTS}, ${GROWTH_FACTOR} * c.busiest)`;
 
@@ -395,7 +406,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       )
       .bind(project.id, today),
     db
-      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
+      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at, count, ignore_until, ignore_count FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
       .bind(project.id, ...fingerprints),
     // Not from the 60 s project cache: the count moves with every new issue.
     db.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id),
@@ -443,7 +454,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       continue;
     }
 
-    const returns = issue !== undefined && isReturn(issue, batch.startedAt);
+    const returns = issue !== undefined && (isReturn(issue, batch.startedAt) || ignoreEnds(issue, item.count, now));
     const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, returns, now);
 
     statements.push(
@@ -536,17 +547,25 @@ function isReturn(issue: ExistingIssue, startedAt: number | null): boolean {
   return issue.status === "resolved" && (issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at);
 }
 
+// The same as IGNORE_ENDS, on the row as it was read.
+function ignoreEnds(issue: ExistingIssue, count: number, now: number): boolean {
+  return issue.status === "ignored" && (
+    (issue.ignore_until !== null && issue.ignore_until <= now) ||
+    (issue.ignore_count !== null && issue.count + count >= issue.ignore_count)
+  );
+}
+
 function shouldSample(issue: ExistingIssue | undefined, returns: boolean, now: number): boolean {
   if (!issue) {
     return true;
   }
 
-  if (issue.status === "ignored") {
-    return false;
-  }
-
   if (returns) {
     return true;
+  }
+
+  if (issue.status === "ignored") {
+    return false;
   }
 
   return now - issue.last_sample_at >= SAMPLE_INTERVAL_MS;
