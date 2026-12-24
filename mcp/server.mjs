@@ -28,7 +28,7 @@ async function run(operation, select = data => data, failures = {}) {
     return { content: [{ type: "text", text: JSON.stringify(result) }] };
   } catch {
     // The SDK would otherwise include raw database error messages in the tool result.
-    return failure("Ooops request failed. Refresh the issue before retrying.");
+    return failure("Ooops request failed. Read the current data before retrying.");
   }
 }
 

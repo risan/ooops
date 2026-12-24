@@ -329,6 +329,15 @@ describe("remote MCP", () => {
     expect(created).toEqual({ id: expect.any(Number), name: "from-agent", key: expect.stringMatching(/^[0-9a-f]{32}$/), endpoint: "https://errors.risanb.com/api/ingest" });
     const row = await env.DB.prepare("SELECT name, public_key, upload_token_hash FROM projects WHERE id = ?").bind(created.id).first();
     expect(row).toEqual({ name: "from-agent", public_key: created.key, upload_token_hash: null });
+    // Without the count of its writes, there must be no project either.
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(created.id).run();
+    await env.DB.prepare("CREATE TRIGGER no_usage BEFORE INSERT ON usage_daily BEGIN SELECT RAISE(ABORT, 'private detail'); END").run();
+    const failed = await create();
+    await env.DB.prepare("DROP TRIGGER no_usage").run();
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0]!.text).not.toContain("private");
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM projects WHERE name = 'from-agent'").first("n")).toBe(0);
+    expect((await create()).isError).toBeUndefined();
     const again = await create();
     expect(again.isError).toBe(true);
     expect(again.content[0]!.text).toMatch(/name exists/);

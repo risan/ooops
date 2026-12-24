@@ -10,7 +10,7 @@ import { buildRelease, publishMaps } from "../../../scripts/app-maps.mjs";
 import { exportApp } from "../../../scripts/export-app.mjs";
 
 const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
-const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "upload-maps.d.mts", "upload-maps.mjs"];
+const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "redact.js", "upload-maps.d.mts", "upload-maps.mjs"];
 
 // A clean repository in place of this one, which has changes during development.
 async function setup(t) {
@@ -204,7 +204,7 @@ test("the exported uploader works on its own and makes no request on import", as
   assert.equal(fetch.mock.callCount(), 0);
 });
 
-const MAIN_BUILD = { WORKERS_CI_BRANCH: "main", WORKERS_CI_COMMIT_SHA: "0123456789abcdef", OOOPS_UPLOAD_TOKEN: TOKEN };
+const MAIN_BUILD = { WORKERS_CI: "1", WORKERS_CI_BRANCH: "main", WORKERS_CI_COMMIT_SHA: "0123456789abcdef", OOOPS_UPLOAD_TOKEN: TOKEN };
 
 // A build of an app, with what publishMaps() prints and sends.
 async function appBuild(t, respond = () => Response.json({ ok: true })) {
@@ -258,12 +258,22 @@ test("a failed upload only warns, without the token, and the maps are still dele
 });
 
 test("other builds upload nothing and delete the maps too", async (t) => {
-  for (const change of [{ WORKERS_CI_BRANCH: "feature" }, { WORKERS_CI_BRANCH: undefined }, { OOOPS_UPLOAD_TOKEN: undefined }]) {
+  for (const change of [{ WORKERS_CI: undefined }, { WORKERS_CI: "0" }, { WORKERS_CI_BRANCH: "feature" }, { WORKERS_CI_BRANCH: undefined }, { OOOPS_UPLOAD_TOKEN: undefined }]) {
     const { directory, requests, publish } = await appBuild(t);
     await publish({ ...MAIN_BUILD, ...change });
     assert.deepEqual(requests, []);
     assert.deepEqual(await mapsIn(directory), []);
   }
+});
+
+test("maps behind a link to another directory are left alone", async (t) => {
+  const { directory, publish } = await appBuild(t);
+  const other = await appBuild(t);
+  await symlink(other.directory, join(directory, "linked"));
+  await publish(MAIN_BUILD);
+  assert.equal((await mapsIn(other.directory)).length, 2);
+  await rm(join(directory, "linked"));
+  assert.deepEqual(await mapsIn(directory), []);
 });
 
 test("a map that cannot be deleted stops the build", async (t) => {

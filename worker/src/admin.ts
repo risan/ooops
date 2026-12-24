@@ -11,6 +11,7 @@ import {
   recordSystemWrites,
   rowsWrittenBy,
   secondsUntil,
+  systemWrites,
   writeRoom,
 } from "./budget";
 import { deleteIssues, markBacklog } from "./cleanup";
@@ -196,15 +197,16 @@ export async function createProject(env: Env, body: Body | null): Promise<Respon
   const now = clock.now();
 
   try {
-    const result = await env.DB.prepare(
-      `INSERT INTO projects (name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at)
-       VALUES (?, ?, ?, ?, ?, ?) RETURNING ${PROJECT_COLUMNS}`,
-    )
-      .bind(name, newPublicKey(), caps.daily_item_cap, caps.daily_new_issue_cap, caps.max_issues, now)
-      .run();
-    await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
+    // One transaction: a project whose key nobody has seen must not stay.
+    const [result] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO projects (name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING ${PROJECT_COLUMNS}`,
+      ).bind(name, newPublicKey(), caps.daily_item_cap, caps.daily_new_issue_cap, caps.max_issues, now),
+      systemWrites(env.DB, now, PROJECT_ROW_ROWS),
+    ]);
 
-    return json(projectView(result.results[0]), 201);
+    return json(projectView(result!.results[0]), 201);
   } catch (error) {
     if (String(error).includes("UNIQUE constraint failed: projects.name")) {
       return json({ error: "a project with this name exists" }, 409);

@@ -7,7 +7,8 @@ npm run export:app -- /path/to/app/src/vendor/ooops
 ```
 
 The folder also holds `upload-maps.mjs`, which sends
-[source maps](../SOURCEMAPS.md) from your build and then deletes them. Run the command again to
+[source maps](../SOURCEMAPS.md) from your build. Its `publishMaps()` also deletes them
+afterwards; with `uploadMaps()` you must do that yourself. Run the command again to
 update the client, and commit the folder with your app. Keep its `LICENSE` file.
 
 ```js
@@ -40,6 +41,7 @@ await flush(); // optional: send now
 | `captureUnhandled` | `true` | Browser: `error` and `unhandledrejection`. Node: `uncaughtException` and `unhandledRejection`. |
 | `breadcrumbs` | true | Capture browser activity and enable manual steps via `addBreadcrumb(message, category?)`. Disable for sensitive paths. |
 | `captureDisplay` | true | Include browser viewport and screen dimensions in CSS pixels. |
+| `redact` | `false` | [Hide private text](#private-text) in what is sent. |
 | `captureConsole` | `false` | Turn `console.error` / `console.warn` into events. |
 
 Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
@@ -49,20 +51,44 @@ yourself), `tags` and `extra` (dropped if their JSON is over 4 KB).
 ## Vue
 
 In production, Vue catches the errors in your components and only writes them to
-the console, so the client does not see them. Pass them on before you mount the app:
+the console, so the client does not see them. Before you mount the app, give them to the
+browser's own [`reportError`](https://developer.mozilla.org/en-US/docs/Web/API/Window/reportError).
+The client catches them there, like every error that your code does not handle:
 
 ```js
 const app = createApp(App);
 
-app.config.errorHandler = (error) => {
-  console.error(error);
-  captureException(error);
-};
+if (import.meta.env.PROD) {
+  app.config.errorHandler = (error) => reportError(error);
+}
 ```
 
 In Astro, do this in the file of the
 [`appEntrypoint`](https://docs.astro.build/en/guides/integrations-guide/vue/#appentrypoint)
-option of `@astrojs/vue`.
+option of `@astrojs/vue`, and add `&& !import.meta.env.SSR`, or a broken page would not
+stop the build. That file must not import the client: when the client cannot be
+downloaded, your components would not start. Astro also hides the errors of a component
+that cannot start. Pass them on where you call `init`:
+
+```js
+addEventListener("astro:hydration-error", ({ detail }) => captureException(detail.error));
+```
+
+## Private text
+
+An error message can hold what a visitor typed, a file name or a whole address. With
+`redact: true` the client changes these before it sends anything:
+
+- In messages, also those of causes: quoted text, links, email addresses and numbers
+  become `<text>`, `<url>`, `<email>` and `<n>`. Property names after words such as
+  `reading` stay, because they come from your code.
+- In stacks: the part of an address after `?` or `#` is removed. File, line and column
+  stay, so source maps work, except for scripts whose address needs its query.
+- An object that is not an error becomes `[object]`, without its fields.
+- An email address in a page's path becomes `<email>`.
+
+It cannot know that a word without quotes is private, as in `Could not load Bob`. So do
+not put such text into your own messages. `tags` and `extra` are sent as you pass them.
 
 ## Environments
 

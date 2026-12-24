@@ -11,8 +11,8 @@ export function buildRelease(env = process.env) {
 }
 
 async function uploadFromMain(directory, prefix, env, request) {
-  // Other branches never upload, also when somebody gives them the token.
-  if (env.WORKERS_CI_BRANCH !== "main") {
+  // Nothing else ever uploads, also when somebody gives it the token.
+  if (env.WORKERS_CI !== "1" || env.WORKERS_CI_BRANCH !== "main") {
     return;
   }
 
@@ -32,13 +32,29 @@ async function uploadFromMain(directory, prefix, env, request) {
   }
 }
 
+// Not the recursive readdir(), because it follows links to other directories.
+async function findMaps(directory) {
+  const maps = [];
+
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+
+    if (entry.name.endsWith(".map")) {
+      maps.push(path);
+    } else if (entry.isDirectory()) {
+      maps.push(...await findMaps(path));
+    }
+  }
+
+  return maps;
+}
+
 // Uploads the maps in a build of `main`, and deletes them in every build. Maps
 // hold the source code, so a failed deletion throws and must stop the build.
 export async function publishMaps(directory, { prefix = "/", env = process.env, request = fetch } = {}) {
   await uploadFromMain(directory, prefix, env, request);
-  const names = (await readdir(directory, { recursive: true })).filter((name) => name.endsWith(".map"));
 
-  for (const name of names) {
-    await rm(join(directory, name));
+  for (const path of await findMaps(directory)) {
+    await rm(path);
   }
 }
