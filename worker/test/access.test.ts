@@ -395,7 +395,7 @@ describe("remote MCP", () => {
     };
 
     await env.DB.prepare("UPDATE projects SET address = 'demo.example.com' WHERE id = ?").bind(id).run();
-    expect(await tool("list_projects")).toEqual([{ id, name: "demo", address: "demo.example.com" }]);
+    expect(await tool("list_projects")).toEqual([{ id, name: "demo", address: "demo.example.com", client: null, client_outdated: false }]);
     const issue = (await tool("list_issues")).issues[0];
     const args = { issue_id: issue.id };
     const insert = env.DB.prepare("INSERT INTO source_maps (project_id,release,asset,created_at,bytes,payload) VALUES (?, 'v1', '/app.js', ?, ?, ?)");
