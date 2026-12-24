@@ -1,6 +1,7 @@
 # Cloudflare Web Analytics is on for the whole domain and adds its script here.
+# Pagepulse (stats.risanb.com), the owner's own analytics, counts the visits too.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; style-src 'self'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://static.cloudflareinsights.com https://stats.risanb.com/script.js; connect-src 'self' https://cloudflareinsights.com https://stats.risanb.com/api/v1/; style-src 'self'; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
 
