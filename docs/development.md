@@ -82,6 +82,9 @@ Cloudflare (Workers Builds) deploys this repo's own instance on each push to
 
 - **A merge is a deploy.** Cloudflare does not wait for the tests on `main`.
 - **Cloudflare runs no migrations.** Run `npm run migrate` from the pull
-  request's branch before you merge it. The old code runs on the new tables
-  until the deploy ends, so a migration must not break it.
-- To check the live tracker after a merge, run `npm run go-live -- --check`.
+  request's branch first. Merge only when each migration shows ✅, or when there
+  is none left to apply. The old code runs on the new tables until the deploy
+  ends, so a migration must not break it.
+- **Check the tracker after a merge.** Wait until `Workers Builds: snag` is green on
+  the merged commit in GitHub, then run `npm run go-live -- --check`. Before
+  that, the check can pass on the old version.
