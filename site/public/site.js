@@ -450,7 +450,7 @@ function connect() {
 }
 
 function point() {
-  const [width, height] = narrow.matches ? [390, 2484] : [960, 1260];
+  const [width, height] = narrow.matches ? [390, 2545] : [960, 1260];
   const [x, y, w, h] = (narrow.matches ? feature.dataset.small : feature.dataset.wide).split(" ").map(Number);
   // Shrink the picture when the part is taller than the viewer.
   const zoom = Math.min(1, viewer.clientHeight / ((h + 24) * pan.clientWidth / width));
