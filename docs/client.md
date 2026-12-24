@@ -79,13 +79,17 @@ addEventListener("astro:hydration-error", ({ detail }) => captureException(detai
 An error message can hold what a visitor typed, a file name or a whole address. With
 `redact: true` the client changes these before it sends anything:
 
-- In messages, also those of causes: quoted text, links, email addresses and numbers
-  become `<text>`, `<url>`, `<email>` and `<n>`. Property names after words such as
-  `reading` stay, because they come from your code.
-- In stacks: the part of an address after `?` or `#` is removed. File, line and column
-  stay, so source maps work, except for scripts whose address needs its query.
+- In messages, also those of causes and of your own steps: quoted text becomes
+  `<text>`, a word with a slash becomes `<url>`, email addresses become `<email>` and
+  numbers become `<n>`. All text from the first quote to the last one is removed.
+- In messages of the browser itself, names from code stay, as in
+  `Cannot read properties of undefined (reading 'price')`. So do not read a property
+  whose name is private, such as `ages["Bob"]`, from something that can be undefined.
+- In stacks: only the function, file, line and column stay. Source maps work, except
+  for scripts whose address needs the part after `?`.
 - An object that is not an error becomes `[object]`, without its fields.
-- An email address in a page's path becomes `<email>`.
+- In the paths of pages and requests: email addresses, numbers, and parts with a space,
+  a quote or a letter outside English are removed.
 
 It cannot know that a word without quotes is private, as in `Could not load Bob`. So do
 not put such text into your own messages. `tags` and `extra` are sent as you pass them.

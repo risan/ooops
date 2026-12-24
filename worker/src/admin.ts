@@ -203,7 +203,8 @@ export async function createProject(env: Env, body: Body | null): Promise<Respon
         `INSERT INTO projects (name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at)
          VALUES (?, ?, ?, ?, ?, ?) RETURNING ${PROJECT_COLUMNS}`,
       ).bind(name, newPublicKey(), caps.daily_item_cap, caps.daily_new_issue_cap, caps.max_issues, now),
-      systemWrites(env.DB, now, PROJECT_ROW_ROWS),
+      // One more row, which keeps the last ID.
+      systemWrites(env.DB, now, PROJECT_ROW_ROWS + 1),
     ]);
 
     return json(projectView(result!.results[0]), 201);

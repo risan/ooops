@@ -234,7 +234,7 @@ async function appBuild(t, respond = () => Response.json({ ok: true })) {
   return { directory, output, requests, publish };
 }
 
-const mapsIn = async (directory) => (await readdir(directory, { recursive: true })).filter((name) => name.endsWith(".map"));
+const mapsIn = async (directory) => (await readdir(directory, { recursive: true })).filter((name) => name.includes(".map"));
 
 test("a build of main uploads its maps under the release of the page, then deletes them", async (t) => {
   const { directory, output, requests, publish } = await appBuild(t);
@@ -264,6 +264,17 @@ test("other builds upload nothing and delete the maps too", async (t) => {
     assert.deepEqual(requests, []);
     assert.deepEqual(await mapsIn(directory), []);
   }
+});
+
+test("compressed copies of maps are deleted too", async (t) => {
+  const { directory, publish } = await appBuild(t);
+
+  for (const ending of ["gz", "br"]) {
+    await writeFile(join(directory, `assets/app.js.map.${ending}`), "");
+  }
+
+  await publish({});
+  assert.deepEqual(await mapsIn(directory), []);
 });
 
 test("maps behind a link to another directory are left alone", async (t) => {

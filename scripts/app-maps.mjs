@@ -39,7 +39,8 @@ async function findMaps(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
 
-    if (entry.name.endsWith(".map")) {
+    // Some builds also write compressed copies.
+    if (/\.map(?:\.(?:gz|br|zst))?$/.test(entry.name)) {
       maps.push(path);
     } else if (entry.isDirectory()) {
       maps.push(...await findMaps(path));
