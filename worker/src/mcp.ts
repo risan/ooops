@@ -47,8 +47,8 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
   }
 
   return serve(request, body, {
-    projects: async () => json({ projects: (await env.DB.prepare("SELECT id, name FROM projects ORDER BY name").all()).results }),
-    create: (name: string) => createProject(env, { name }),
+    projects: async () => json({ projects: (await env.DB.prepare("SELECT id, name, address FROM projects ORDER BY name").all()).results }),
+    create: (fields: { name: string; address?: string }) => createProject(env, fields),
     list: (params: URLSearchParams) => listIssues(env, params),
     issue: (id: number) => getIssue(env, id),
     update: (id: number, changes: { status: string; ignore_days?: number; ignore_events?: number } | { fix_ref: string }) => updateIssue(env, id, changes),

@@ -57,6 +57,63 @@ describe("projects", () => {
     expect((await admin("POST", "/api/admin/projects", "nope")).status).toBe(400);
   });
 
+  it("keeps only the host of a website address", async () => {
+    const plain = await admin("POST", "/api/admin/projects", { name: "plain" });
+    expect(plain.body.address).toBe("");
+
+    const cases = [
+      ["shop.example.com", "shop.example.com"],
+      [" https://Shop.Example.com/cart?id=1 ", "shop.example.com"],
+      ["http://user:secret@example.com/", "example.com"],
+      ["localhost:3000", "localhost:3000"],
+      ["shop.example.com/cart?back=https://example.com", "shop.example.com"],
+      ["http://127.0.0.1:8080/", "127.0.0.1:8080"],
+      [`https://example.com/?q=${"x".repeat(1000)}`, "example.com"],
+      ["münchen.example", "xn--mnchen-3ya.example"],
+      ["", ""],
+    ];
+
+    for (const [index, [address, stored]] of cases.entries()) {
+      const created = await admin("POST", "/api/admin/projects", { name: `web ${index}`, address });
+      expect(created.status).toBe(201);
+      expect(created.body.address).toBe(stored);
+      expect((await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).body.address).toBe(stored);
+    }
+
+    const bad = [
+      "two words", "https://", "https:///shop", "https://.", "https:/shop.example.com", "/checkout", "shop..example.com", "-shop.example.com",
+      "ftp://files.example.com/a", "javascript:alert(1)", "javascript://abc", "mailto:a@example.com", 5, null,
+      `${"a".repeat(64)}.com`, `${"a.".repeat(127)}com`,
+    ];
+
+    for (const address of bad) {
+      expect([address, (await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).status]).toEqual([address, 400]);
+      expect([address, (await admin("POST", "/api/admin/projects", { name: "bad", address })).status]).toEqual([address, 400]);
+    }
+
+    const listed = await admin("GET", "/api/admin/projects");
+    expect(listed.body.projects.map(({ name, address }: { name: string; address: string }) => [name, address])).toEqual([
+      ["plain", ""], ["web 0", "shop.example.com"], ["web 1", "shop.example.com"], ["web 2", "example.com"], ["web 3", "localhost:3000"], ["web 4", "shop.example.com"],
+      ["web 5", "127.0.0.1:8080"], ["web 6", "example.com"], ["web 7", "xn--mnchen-3ya.example"], ["web 8", ""],
+    ]);
+  });
+
+  it("renames a project and keeps its key, but not to a taken name", async () => {
+    const web = await createProject("web");
+    await createProject("api");
+    const path = `/api/admin/projects/${web.id}`;
+
+    const renamed = await admin("PATCH", path, { name: " Web Shop " });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toMatchObject({ name: "Web Shop", public_key: web.key });
+    expect((await ingest(web.key, [item()])).status).toBe(202);
+
+    expect((await admin("PATCH", path, { name: "api", rotate_key: true })).status).toBe(409);
+    expect((await admin("PATCH", path, { name: " " })).status).toBe(400);
+    expect((await admin("PATCH", path, { name: "x".repeat(101) })).status).toBe(400);
+    expect((await ingest(web.key, [item()])).status).toBe(202);
+  });
+
   it("lists projects with today's usage", async () => {
     const web = await createProject("web");
     await createProject("api");

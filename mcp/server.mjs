@@ -38,10 +38,10 @@ export async function serve(request, parsedBody, store) {
   });
 
   server.registerTool("list_projects", {
-    description: "List project IDs and names for filtering issues.",
+    description: "List project IDs, names and website addresses for filtering issues.",
     annotations: read,
     inputSchema: {},
-  }, () => run(store.projects, ({ projects }) => projects.map(({ id, name }) => ({ id, name }))));
+  }, () => run(store.projects, ({ projects }) => projects.map(({ id, name, address }) => ({ id, name, address }))));
 
   server.registerTool("list_issues", {
     description: "List open issues by default, across all projects or one project. Search by type or message. Use issue IDs to get full stack traces.",
@@ -170,11 +170,14 @@ export async function serve(request, parsedBody, store) {
   server.registerTool("create_project", {
     description: "Create a project for one app. Returns its public key and the ingest endpoint for init() in the app. Only use after user approval, and check list_projects first.",
     annotations: { ...write, destructiveHint: false },
-    inputSchema: { name: z.string().trim().min(1).max(100) },
-  }, ({ name }) => run(
-    () => store.create(name),
-    ({ id, name, public_key }) => ({ id, name, key: public_key, endpoint: `https://${hostname}/api/ingest` }),
-    { 409: "A project with this name exists. Its key is in the dashboard, under Projects." },
+    inputSchema: {
+      name: z.string().trim().min(1).max(100),
+      address: z.string().max(4000).optional().describe("Host of the website, such as shop.example.com. Leave it out for an app without one."),
+    },
+  }, (fields) => run(
+    () => store.create(fields),
+    ({ id, name, address, public_key }) => ({ id, name, address, key: public_key, endpoint: `https://${hostname}/api/ingest` }),
+    { 400: "The address must be a host such as shop.example.com.", 409: "A project with this name exists. Its key is in the dashboard, under Projects." },
   ));
 
   const transport = new WebStandardStreamableHTTPServerTransport({

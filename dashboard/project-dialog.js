@@ -22,24 +22,29 @@ function alertText(names) {
 const actions = {
   create: {
     method: "POST",
-    body: ({ name, daily_item_cap }) => ({ name, daily_item_cap }),
+    body: ({ name, address, daily_item_cap }) => ({ name, address, daily_item_cap }),
     view: "setup",
   },
   limits: {
-    body: ({
-      daily_item_cap,
-      daily_new_issue_cap,
-      max_issues,
-      alert_environments,
-      alert_text,
-    }) => ({
-      daily_item_cap,
-      daily_new_issue_cap,
-      max_issues,
-      // Only when it was edited: another tab may have changed it.
-      alert_environments:
-        alert_text === alertText(alert_environments) ? undefined : environmentNames(alert_text),
-    }),
+    // Only what was edited: another tab may have changed the rest.
+    body: ({ saved, new_name, new_address, alert_text, ...caps }) => {
+      const edited = {
+        name: new_name,
+        address: new_address,
+        daily_item_cap: caps.daily_item_cap,
+        daily_new_issue_cap: caps.daily_new_issue_cap,
+        max_issues: caps.max_issues,
+      };
+      const body = Object.fromEntries(
+        Object.entries(edited).filter(([key, value]) => value !== saved[key]),
+      );
+
+      if (alert_text !== alertText(saved.alert_environments)) {
+        body.alert_environments = environmentNames(alert_text);
+      }
+
+      return body;
+    },
   },
   rotate: { body: () => ({ rotate_key: true }), view: "setup" },
   "create-token": { body: () => ({ create_upload_token: true }), view: "token" },
@@ -67,7 +72,13 @@ export function useProjectDialog(data, refresh) {
   }
 
   function show(mode, item) {
-    project.value = { ...item, alert_text: alertText(item.alert_environments) };
+    project.value = {
+      ...item,
+      saved: { ...item },
+      new_name: item.name,
+      new_address: item.address,
+      alert_text: alertText(item.alert_environments),
+    };
     message.value = "";
     view.value = mode;
   }
@@ -92,10 +103,15 @@ export function useProjectDialog(data, refresh) {
     const item = project.value;
     const { method = "PATCH", body, view: next } = actions[action];
     const path = "/api/admin/projects" + (action === "create" ? "" : "/" + item.id);
+    const fields = body(item);
     let updated;
 
+    if (Object.keys(fields).length === 0) {
+      return;
+    }
+
     try {
-      updated = await api(method, path, body(item));
+      updated = await api(method, path, fields);
     } catch (error) {
       // Another tab made a token since this list was loaded.
       if (action === "create-token" && error.status === 409) {

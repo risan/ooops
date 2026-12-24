@@ -73,7 +73,7 @@ function dismiss(event) {
   backdrop = false;
 }
 
-function open(mode, item = { name: "", daily_item_cap: 5000 }) {
+function open(mode, item = { name: "", address: "", daily_item_cap: 5000 }) {
   show(mode, item);
   if (mode === "manage") {
     loadEnvironments(item.id);
@@ -244,7 +244,10 @@ async function save(action) {
               @click="open('manage', p)"
             >
               <Folder class="text-muted max-sm:hidden" />
-              <span class="truncate">{{ p.name }}</span>
+              <span class="min-w-0 text-left leading-tight">
+                <span class="block truncate">{{ p.name }}</span>
+                <span v-if="p.address" class="sub block truncate font-normal">{{ p.address }}</span>
+              </span>
             </button>
           </td>
           <td class="text-[13px]">
@@ -303,6 +306,16 @@ async function save(action) {
               placeholder="e.g. personal-website"
               required
               maxlength="100"
+            />
+          </label>
+          <label>
+            Website address (optional)
+            <input
+              v-model="project.address"
+              class="field"
+              placeholder="e.g. shop.example.com"
+              autocapitalize="off"
+              spellcheck="false"
             />
           </label>
           <label>
@@ -427,6 +440,22 @@ async function save(action) {
             </p>
           </div>
           <form class="space-y-5 border-t border-line pt-4" @submit.prevent="save('limits')">
+            <div class="grid sm:grid-cols-2 gap-3">
+              <label>
+                Project name
+                <input v-model="project.new_name" class="field" required maxlength="100" />
+              </label>
+              <label>
+                Website address
+                <input
+                  v-model="project.new_address"
+                  class="field"
+                  placeholder="e.g. shop.example.com"
+                  autocapitalize="off"
+                  spellcheck="false"
+                />
+              </label>
+            </div>
             <div class="project-limit-inputs grid sm:grid-cols-3 gap-3">
               <label v-for="(label, key) in fields" :key="key">
                 {{ label }}

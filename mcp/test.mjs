@@ -50,7 +50,7 @@ test("Streamable HTTP handshake exposes only reviewed read tools and explicit wr
 test("filters and pages across projects without leaking project keys", async (t) => {
   const requests = [];
   const call = await toolsFor(t, {
-    projects: () => Response.json({ projects: [{ id: 1, name: "app", public_key: "excluded" }] }),
+    projects: () => Response.json({ projects: [{ id: 1, name: "app", address: "app.example.com", public_key: "excluded" }] }),
     list(params) {
       requests.push(params);
 
@@ -58,7 +58,7 @@ test("filters and pages across projects without leaking project keys", async (t)
     },
   });
   const result = await call("list_projects");
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ id: 1, name: "app" }]);
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ id: 1, name: "app", address: "app.example.com" }]);
   await call("list_issues");
   await call("list_issues", { project_id: 2, status: "all", q: "x&y", offset: 10, level: "error" });
   assert.deepEqual(Object.fromEntries(requests[0]), {
@@ -70,24 +70,31 @@ test("filters and pages across projects without leaking project keys", async (t)
 });
 
 test("creates a project and returns only what an app needs", async (t) => {
-  const names = [];
+  const requests = [];
   const call = await toolsFor(t, {
-    create(name) {
-      names.push(name);
+    create(fields) {
+      requests.push(fields);
 
-      return name === "taken"
+      if (fields.address === "two words") {
+        return Response.json({ error: "address must be a host" }, { status: 400 });
+      }
+
+      return fields.name === "taken"
         ? Response.json({ error: "a project with this name exists" }, { status: 409 })
-        : Response.json({ id: 4, name, public_key: "ab12", daily_item_cap: 5000, has_upload_token: false }, { status: 201 });
+        : Response.json({ id: 4, name: fields.name, address: "shop.example.com", public_key: "ab12", daily_item_cap: 5000, has_upload_token: false }, { status: 201 });
     },
   });
-  const result = await call("create_project", { name: " shop " });
-  assert.deepEqual(JSON.parse(result.content[0].text), { id: 4, name: "shop", key: "ab12", endpoint: "https://errors.risanb.com/api/ingest" });
+  const result = await call("create_project", { name: " shop ", address: "shop.example.com" });
+  assert.deepEqual(JSON.parse(result.content[0].text), { id: 4, name: "shop", address: "shop.example.com", key: "ab12", endpoint: "https://errors.risanb.com/api/ingest" });
   const taken = await call("create_project", { name: "taken" });
   assert.ok(taken.isError);
   assert.match(taken.content[0].text, /name exists/);
+  const badAddress = await call("create_project", { name: "bad", address: "two words" });
+  assert.ok(badAddress.isError);
+  assert.match(badAddress.content[0].text, /must be a host/);
   assert.ok((await call("create_project", { name: "  " })).isError);
   assert.ok((await call("create_project", { name: "x".repeat(101) })).isError);
-  assert.deepEqual(names, ["shop", "taken"]);
+  assert.deepEqual(requests, [{ name: "shop", address: "shop.example.com" }, { name: "taken" }, { name: "bad", address: "two words" }]);
 });
 
 test("returns complete stored stacks and only resolves the requested ID", async (t) => {

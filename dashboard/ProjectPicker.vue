@@ -9,8 +9,8 @@ const model = defineModel({ type: String, required: true });
     v-model="model"
     label="Project"
     :icon="Folder"
-    :options="[['all', 'All projects'], ...projects.map((p) => [String(p.id), p.name])]"
+    :options="[['all', 'All projects'], ...projects.map((p) => [String(p.id), p.name, p.address])]"
     searchable
-    class="w-52 max-w-full"
+    class="w-96 max-w-full"
   />
 </template>
