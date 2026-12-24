@@ -49,9 +49,12 @@ describe("watch", () => {
     async queue(_batch: unknown, _env: unknown, _context: ExecutionContext): Promise<void> {
       throw error;
     },
+    async email(_message: unknown, _env: unknown, _context: ExecutionContext): Promise<void> {
+      throw error;
+    },
   };
 
-  it.each(["fetch", "scheduled", "queue"] as const)("reports what %s throws once, and throws the same error", async (name) => {
+  it.each(["fetch", "scheduled", "queue", "email"] as const)("reports what %s throws once, and throws the same error", async (name) => {
     const context = createExecutionContext();
     const event = new Request("https://app.test/orders/123?token=secret", { method: "POST" });
 
@@ -85,14 +88,73 @@ describe("watch", () => {
     };
     const watched = workerClient(OPTIONS).watch(handler);
 
-    expect(await watched.fetch(new Request("https://app.test/"), { from: "test" }, context)).toBe(answer);
+    // Without await: a handler may answer at once.
+    expect(watched.fetch(new Request("https://app.test/"), { from: "test" }, context)).toBe(answer);
     expect(Object.keys(watched)).toEqual(["answer", "fetch"]);
     await waitOnExecutionContext(context);
     expect(bodies).toEqual([]);
   });
 });
 
+describe("watch keeps the handler as it is", () => {
+  const run = (handler: { scheduled(...args: unknown[]): unknown }) => thrownBy(() => handler.scheduled({}, {}, createExecutionContext()));
+
+  it("throws at once when the handler does", () => {
+    expect(() => workerClient(OPTIONS).watch({ scheduled(..._args: unknown[]) { throw new Error("now"); } }).scheduled({}, {}, createExecutionContext())).toThrow("now");
+  });
+
+  it("finds inherited handlers, and runs no other getter", async () => {
+    class Base {
+      scheduled(..._args: unknown[]): unknown {
+        throw new Error("inherited");
+      }
+    }
+
+    class App extends Base {
+      get other(): never {
+        throw new Error("read");
+      }
+    }
+
+    const watched = workerClient(OPTIONS).watch(Object.freeze(new App()));
+    expect(watched).toBeInstanceOf(App);
+    expect(await run(watched)).toMatchObject({ message: "inherited" });
+    expect(bodies).toHaveLength(1);
+  });
+
+  it.each([undefined, null, { ...OPTIONS, skipEnvironments: 7 }, { ...OPTIONS, environment: "test" }])("with the options %j", async (options) => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const handler = { scheduled(..._args: unknown[]) { throw new Error("own"); } };
+    const watched = workerClient(options as unknown as WorkerOptions).watch(handler);
+    expect(await run(watched)).toMatchObject({ message: "own" });
+    expect(bodies).toEqual([]);
+  });
+
+  it("does not follow later changes of the options", async () => {
+    const options = { ...OPTIONS };
+    const watched = workerClient(options).watch({ scheduled(..._args: unknown[]) { throw new Error("x"); } });
+    options.environment = "development";
+    await run(watched);
+    expect(bodies[0]!.environment).toBe("production");
+  });
+});
+
 describe("handled errors", () => {
+  it("keeps the Worker running until the error is sent", async () => {
+    const answer = Promise.withResolvers<Response>();
+    respond = () => answer.promise;
+    const pending: Promise<unknown>[] = [];
+    workerClient(OPTIONS).captureException(new Error("x"), { waitUntil: (promise) => void pending.push(promise) });
+    expect(pending).toHaveLength(1);
+
+    let done = false;
+    const finished = pending[0]!.then(() => { done = true; });
+    await scheduler.wait(20);
+    expect(done).toBe(false);
+    answer.resolve(new Response("{}", { status: 202 }));
+    await finished;
+  });
+
   it("sends an error and a message with the global waitUntil", async () => {
     const pending: Promise<unknown>[] = [];
     const client = workerClient(OPTIONS);

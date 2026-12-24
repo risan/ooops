@@ -13,26 +13,44 @@ export type WorkerClient = {
   watch<Handler extends object>(handler: Handler): Handler;
 };
 
-const HANDLERS = ["fetch", "scheduled", "queue", "email"];
+type Listener = (event: unknown, env: unknown, context: Context) => unknown;
+
+const HANDLERS = ["fetch", "scheduled", "queue", "email"] as const;
 const MAX_REQUEST = 200;
 
-function requestOf(event: unknown, redact: boolean): string | undefined {
+// A copy, so that a later change of the object cannot send from a skipped
+// environment. undefined when nothing is sent, also because the options are wrong.
+function usable(options: WorkerOptions): WorkerOptions | undefined {
   try {
-    const { method, url } = event as Request;
-    const { pathname } = new URL(url);
+    const copy = { ...options };
 
-    return `${method} ${redact ? redactPath(pathname) : pathname}`.slice(0, MAX_REQUEST);
+    return isOff(copy) ? undefined : copy;
   } catch {
     return undefined;
   }
 }
 
+function tagsOf(name: string, event: unknown, redact: boolean): Record<string, string> {
+  if (name !== "fetch") {
+    return { handler: name };
+  }
+
+  try {
+    const { method, url } = event as Request;
+    const { pathname } = new URL(url);
+
+    return { handler: name, request: `${method} ${redact ? redactPath(pathname) : pathname}`.slice(0, MAX_REQUEST) };
+  } catch {
+    return { handler: name };
+  }
+}
+
 /** Never throws, and changes nothing about the answer of the Worker. */
 export function workerClient(options: WorkerOptions): WorkerClient {
-  const off = isOff(options);
+  const settings = usable(options);
 
   const send = (context: Context, capture: (client: Client) => void) => {
-    if (off) {
+    if (!settings) {
       return;
     }
 
@@ -40,7 +58,7 @@ export function workerClient(options: WorkerOptions): WorkerClient {
 
     try {
       // One for each error, because a Worker cannot share timers and requests between its events.
-      const own = new Client({ ...options, captureUnhandled: false, captureConsole: false, breadcrumbs: false, captureDisplay: false });
+      const own = new Client({ ...settings, captureUnhandled: false, captureConsole: false, breadcrumbs: false, captureDisplay: false });
       client = own;
       capture(own);
       context.waitUntil(own.flush().finally(() => own.close()));
@@ -49,38 +67,49 @@ export function workerClient(options: WorkerOptions): WorkerClient {
     }
   };
 
-  const captureException: WorkerClient["captureException"] = (error, context, opts) => {
-    send(context, (client) => client.captureException(error, opts));
+  const watched = (handler: object, name: string, original: Listener): Listener => (event, env, context) => {
+    const report = (error: unknown) => {
+      send(context, (client) => client.captureException(error, { tags: tagsOf(name, event, settings?.redact === true) }));
+
+      throw error;
+    };
+    let result: unknown;
+
+    try {
+      result = original.call(handler, event, env, context);
+    } catch (error) {
+      return report(error);
+    }
+
+    // A handler may also answer without a promise.
+    return result instanceof Promise ? result.catch(report) : result;
   };
 
   return {
-    captureException,
+    captureException(error, context, opts) {
+      send(context, (client) => client.captureException(error, opts));
+    },
     captureMessage(message, context, level, opts) {
       send(context, (client) => client.captureMessage(message, level, opts));
     },
     watch(handler) {
-      const watched = { ...handler } as Record<string, unknown>;
-
-      for (const name of HANDLERS) {
-        const original = watched[name];
-
-        if (typeof original !== "function") {
-          continue;
-        }
-
-        watched[name] = async (event: unknown, env: unknown, context: Context) => {
-          try {
-            return await original.call(handler, event, env, context);
-          } catch (error) {
-            const request = name === "fetch" ? requestOf(event, options.redact === true) : undefined;
-            captureException(error, context, { tags: { handler: name, ...(request && { request }) } });
-
-            throw error;
-          }
-        };
+      // A class makes its own objects, so there is nothing to wrap here.
+      if (!settings || typeof handler === "function") {
+        return handler;
       }
 
-      return watched as typeof handler;
+      // Not a spread, which loses inherited handlers and runs every getter.
+      const properties: PropertyDescriptorMap = Object.getOwnPropertyDescriptors(handler);
+
+      for (const name of HANDLERS) {
+        const original = (handler as Record<string, unknown>)[name];
+
+        if (typeof original === "function") {
+          properties[name] = { value: watched(handler, name, original as Listener), enumerable: true, configurable: true, writable: true };
+        }
+      }
+
+      return Object.create(Object.getPrototypeOf(handler), properties) as typeof handler;
     },
   };
 }

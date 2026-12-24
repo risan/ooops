@@ -50,6 +50,9 @@ describe("unhandled errors that are not from the app", () => {
     ["an extension in Chrome", errorEvent(withStack("x", CHROME, "    at <anonymous>"))],
     ["an extension in Firefox", errorEvent(withStack("x", "run@moz-extension://ab-cd/content.js:1:20"))],
     ["an extension in Safari", errorEvent(withStack("x", "run@webkit-masked-url://hidden/:1:20"))],
+    ["an extension whose message names the app", errorEvent(withStack("at pay@https://app.test/pay.js:1:1", CHROME))],
+    ["an extension with built-in frames", errorEvent(withStack("x", CHROME, "    at async Promise.all (index 0)", "    at new Promise (<anonymous>)"))],
+    ["evaluated code of an extension", errorEvent(withStack("x", "    at eval (eval at run (chrome-extension://abcdefgh/a.js:1:2), <anonymous>:1:1)"))],
     ["an extension without an error object", errorEvent(null, "x is not defined", "chrome-extension://abcdefgh/a.js")],
     ["a rejection in an extension", Object.assign(new Event("unhandledrejection"), { reason: withStack("x", CHROME) })],
     ["a script of another site", errorEvent(null, "Script error.")],
@@ -57,21 +60,36 @@ describe("unhandled errors that are not from the app", () => {
   ];
 
   it.each(noise)("leaves out %s, and sends it with captureNoise", async (_name, event) => {
-    for (const captureNoise of [false, true]) {
-      const c = client();
-      const win = page();
-      const remove = installBrowserHooks(c, win, captureNoise);
+    const win = page();
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", win.document);
+
+    for (const captureNoise of [undefined, true]) {
+      const c = client({ captureUnhandled: true, captureNoise });
       win.dispatchEvent(event);
-      remove();
+      c.close();
       await c.flush();
       expect(sent).toHaveLength(captureNoise ? 1 : 0);
     }
+
+    // An own rule still counts.
+    const strict = client({ captureUnhandled: true, captureNoise: true, ignore: [/./] });
+    win.dispatchEvent(event);
+    strict.close();
+    await strict.flush();
+    expect(sent).toHaveLength(1);
   });
 
   it.each<[string, Event]>([
     ["the app", errorEvent(withStack("x", OWN))],
     ["the app, called through an extension", errorEvent(withStack("Failed to fetch", CHROME, OWN))],
     ["the app, with the address of an extension in its message", errorEvent(withStack("no chrome-extension://abc/x.js", OWN))],
+    ["the app at a relative address in Chrome", errorEvent(withStack("x", CHROME, "    at save (/pay.js:3:9)"))],
+    ["the app without a folder", errorEvent(withStack("x", CHROME, "    at save (pay.js:3:9)"))],
+    ["the app without a function name", errorEvent(withStack("x", CHROME, "    at async https://app.test/pay.js:3:9"))],
+    ["the app at a relative address in Firefox", errorEvent(withStack("x", "run@moz-extension://ab/c.js:1:2", "save@/pay.js:3:9"))],
+    ["the app in a data address", errorEvent(withStack("x", CHROME, "    at data:text/javascript,x:1:1"))],
+    ["the app below more frames than anyone reads", errorEvent(withStack("x", ...Array.from({ length: 400 }, () => CHROME)))],
     ["the app, without a stack", errorEvent(null, "x is not defined", "https://app.test/a.js")],
     ["the app, with a value that is not an error", Object.assign(new Event("unhandledrejection"), { reason: undefined })],
     ["an unreadable value", Object.assign(new Event("unhandledrejection"), { reason: new Proxy({}, { get() { throw new Error("no"); } }) })],
@@ -83,6 +101,26 @@ describe("unhandled errors that are not from the app", () => {
     remove();
     await c.flush();
     expect(sent).toHaveLength(1);
+  });
+
+  it("reads a very long line quickly, and no fields of an object", async () => {
+    const c = client();
+    const win = page();
+    const remove = installBrowserHooks(c, win);
+    const started = performance.now();
+    win.dispatchEvent(errorEvent(withStack("x", `    at ${"a".repeat(16_000)}`)));
+    expect(performance.now() - started).toBeLessThan(200);
+
+    const toJSON = vi.fn(() => "private");
+    const redacted = client({ redact: true, ignore: ["private"] });
+    const removeOther = installBrowserHooks(redacted, win);
+    remove();
+    win.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: { toJSON } }));
+    removeOther();
+    expect(toJSON).not.toHaveBeenCalled();
+    await c.flush();
+    await redacted.flush();
+    expect(sent.map(({ message }) => message)).toEqual(["x", "[object]"]);
   });
 
   it("sends what the app reports itself", async () => {
@@ -116,11 +154,19 @@ describe("ignore", () => {
     expect(sent.map(({ message }) => message)).toEqual(["No user <text>"]);
   });
 
-  it("still sends errors when the list is wrong", async () => {
-    const c = client({ ignore: "boom" as unknown as string[] });
+  it.each([["boom"], [[undefined]], [[{}, null, ""]]])("still sends errors when the list is %j", async (ignore) => {
+    const c = client({ ignore: ignore as string[] });
     c.captureException(new Error("boom"));
     await c.flush();
     expect(sent).toHaveLength(1);
+  });
+
+  it("matches with an expression that cannot change", async () => {
+    const c = client({ ignore: [Object.freeze(/boom/g)] });
+    c.captureException(new Error("boom"));
+    c.captureException(new Error("other"));
+    await c.flush();
+    expect(sent.map(({ message }) => message)).toEqual(["other"]);
   });
 
   it.each([

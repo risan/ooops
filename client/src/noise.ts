@@ -3,7 +3,10 @@
 const EMPTY = /^(?:Uncaught )?Script error\.?$/;
 const HARMLESS = /^(?:Uncaught )?(?:Error: )?ResizeObserver loop /;
 // Safari hides the addresses of extensions behind webkit-masked-url.
-const EXTENSION = /^(?:[\w-]+-)?extension$|^webkit-masked-url$/;
+const EXTENSION = /^(?:[a-z-]{1,40}-extension|extension|webkit-masked-url):\/\//;
+// The places of code that belongs to nobody.
+const BUILT_IN = /^(?:<anonymous>|native|\[native code\]|index \d+)?(?::\d+){0,2}$/;
+const MAX_STACK = 16_384;
 
 /**
  * For `ignore`: a file of the app that could not be loaded. That happens in a tab from before a
@@ -12,18 +15,20 @@ const EXTENSION = /^(?:[\w-]+-)?extension$|^webkit-masked-url$/;
 export const STALE_FILES =
   /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (?:CSS )?chunk \S+ failed/i;
 
-function schemes(stack: string): string[] {
-  const found: string[] = [];
+// Where the code of each frame is. No expression runs over a whole line, because
+// a line can be long, and this happens on the page.
+function places(message: string, stack: string): string[] {
+  // V8 repeats the message above the frames.
+  const header = `: ${message}\n`;
+  const at = stack.indexOf(header);
+  const lines = (at === -1 ? stack : stack.slice(at + header.length)).split("\n").map((line) => line.trim());
+  const v8 = lines.filter((line) => line.startsWith("at "));
 
-  for (const line of stack.split("\n")) {
-    const scheme = /^\s*at .*?([\w-]+):\/\//.exec(line) ?? /@([\w-]+):\/\//.exec(line);
-
-    if (scheme) {
-      found.push(scheme[1]!);
-    }
+  if (v8.length > 0) {
+    return v8.map((line) => (line.endsWith(")") ? line.slice(line.lastIndexOf("(") + 1, -1) : line.slice(line.lastIndexOf(" ") + 1)));
   }
 
-  return found;
+  return lines.filter((line) => line.includes("@")).map((line) => line.slice(line.indexOf("@") + 1));
 }
 
 /** Only for errors that nobody handled: what an app reports itself always counts. */
@@ -32,17 +37,33 @@ export function isNoise(message: string, stack: string, file = ""): boolean {
     return true;
   }
 
-  // An extension can wrap a function of the page, so one frame of the page is enough to keep it.
-  const from = schemes(stack);
-
-  if (from.length > 0) {
-    return from.every((scheme) => EXTENSION.test(scheme));
+  // The part that nobody looked at could hold code of the app.
+  if (stack.length > MAX_STACK) {
+    return false;
   }
 
-  return EXTENSION.test(/^([\w-]+):\/\//.exec(file)?.[1] ?? "");
+  const code = places(message, stack).filter((place) => !BUILT_IN.test(place));
+
+  // An extension can wrap a function of the page, so one other frame is enough to keep it.
+  return code.length > 0 ? code.every((place) => EXTENSION.test(place)) : EXTENSION.test(file);
+}
+
+/** Only what can be matched, or one wrong entry would ignore every error. */
+export function usablePatterns(patterns: unknown): (string | RegExp)[] {
+  if (!Array.isArray(patterns)) {
+    return [];
+  }
+
+  return patterns.flatMap<string | RegExp>((pattern: unknown) => {
+    if (pattern instanceof RegExp) {
+      // A copy, because matching changes an expression with the flag g.
+      return [new RegExp(pattern.source, pattern.flags.replace("g", ""))];
+    }
+
+    return typeof pattern === "string" && pattern !== "" ? [pattern] : [];
+  });
 }
 
 export function matchesAny(patterns: (string | RegExp)[], text: string): boolean {
-  // search() starts at the beginning, also for an expression with the flag g.
-  return patterns.some((pattern) => (typeof pattern === "string" ? pattern !== "" && text.includes(pattern) : text.search(pattern) !== -1));
+  return patterns.some((pattern) => (typeof pattern === "string" ? text.includes(pattern) : pattern.test(text)));
 }
