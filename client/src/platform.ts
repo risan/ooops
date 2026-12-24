@@ -46,9 +46,11 @@ export function installDefaultHooks(client: Client, captureNoise = false): () =>
 export function installBrowserHooks(client: Client, win: Window, captureNoise = false): () => void {
   const capture = (error: unknown, file?: string) => {
     try {
-      const { message = error, stack } = Object(error) as { message?: unknown; stack?: unknown };
+      // Only texts: turning a big object into text here would block the page.
+      const { message, stack } = Object(error) as { message?: unknown; stack?: unknown };
+      const text = typeof error === "string" ? error : message;
 
-      if (!captureNoise && isNoise(safeString(message), typeof stack === "string" ? stack : "", file)) {
+      if (!captureNoise && isNoise(typeof text === "string" ? text : "", typeof stack === "string" ? stack : "", file)) {
         return;
       }
     } catch {

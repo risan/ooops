@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -39,6 +39,33 @@ async function contents(directory) {
 
   return Object.fromEntries(await Promise.all(names.map(async (name) => [name, await readFile(join(directory, name), "utf8")])));
 }
+
+test("the exported types work in a Worker without browser types", async (t) => {
+  const { checkout, target } = await setup(t);
+  await exportApp(target, checkout);
+  const app = join(target, "..", "app.ts");
+  await writeFile(app, `import { workerClient } from "./ooops/worker.js";
+import { STALE_FILES } from "./ooops/index.js";
+const errors = workerClient({ endpoint: "https://a.test", key: "k", ignore: [STALE_FILES] });
+export default errors.watch({
+  async fetch(request: Request, env: Env, context: ExecutionContext) {
+    errors.captureException(new Error("x"), context, { tags: { part: "a" } });
+    return new Response(request.url);
+  },
+}) satisfies ExportedHandler<Env>;
+// @ts-expect-error A browser option.
+workerClient({ endpoint: "", key: "", breadcrumbs: true });
+// @ts-expect-error The context is missing.
+errors.captureException(new Error("x"));
+`);
+  const types = join(import.meta.dirname, "../../worker-configuration.d.ts");
+  const flags = ["--ignoreConfig", "--noEmit", "--strict", "--target", "ES2024", "--lib", "ES2024", "--module", "ESNext", "--moduleResolution", "bundler", "--types", ""];
+  const worker = join(import.meta.dirname, "../..");
+  const { stdout, error } = spawnSync(join(worker, "../node_modules/.bin/tsc"), [...flags, app, types], { cwd: worker, encoding: "utf8" });
+  assert.equal(error, undefined);
+  // The types of the Worker also load its source, which needs its own settings.
+  assert.deepEqual(stdout.split("\n").filter((line) => line.includes("error TS") && !line.startsWith("src/")), []);
+});
 
 test("an export matches its manifest, and a second one is identical", async (t) => {
   const { checkout, commit, target } = await setup(t);

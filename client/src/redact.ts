@@ -64,7 +64,33 @@ function redactFilePath(path: string): string {
 
 // The path of a page or a request, which can hold an ID or an amount too.
 export function redactPath(path: string): string {
-  return redactFilePath(path).replace(/\/[+-]?\d[\d.,-]*(?=\/|$)/g, "/<n>");
+  return redactFilePath(path).split("/").map(redactSegment).join("/");
+}
+
+// An address can encode any character, so the number counts as it reads.
+function redactSegment(part: string): string {
+  let text;
+
+  try {
+    text = decodeURIComponent(part);
+  } catch {
+    return "<text>";
+  }
+
+  if (/^[+-]?\d[\d.,-]*$/.test(text)) {
+    return "<n>";
+  }
+
+  if (text === part) {
+    return part;
+  }
+
+  if (text.includes("@")) {
+    return "<email>";
+  }
+
+  // An encoded slash hides more parts, and a rest of `%` hides more encoding.
+  return /[/\\%"'\s]|[^\x20-\x7e]/.test(text) ? "<text>" : part;
 }
 
 function redactLocation(location: string, isWorker: boolean): string | undefined {

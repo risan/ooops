@@ -129,12 +129,13 @@ The browser client leaves out some errors that nobody handled, because you canno
 - `Script error.`, which is all that a browser says about a script of another site
 - `ResizeObserver loop` messages, which are harmless
 
-Use `captureNoise: true` to get them too. What your app reports with `captureException` is
-always sent.
+Use `captureNoise: true` to get them too. These rules do not apply to what your app reports
+itself.
 
-Your own list goes into `ignore`. A text must be a part of `<type>: <message>`, and an
-expression must match it. Both see the message before `redact` changes it. The causes are not
-checked:
+Your own list goes into `ignore`. It applies to everything, also to what your app reports. A
+text must be a part of `<type>: <message>`, such as `TypeError: x is undefined`, and an
+expression must match it. For `captureMessage` it is the message alone. Both see the text
+before `redact` changes it. The causes are not checked:
 
 ```js
 import { STALE_FILES, init } from "./vendor/ooops/index.js";

@@ -1,6 +1,6 @@
 import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.js";
 import { fingerprintOf } from "./fingerprint.js";
-import { matchesAny } from "./noise.js";
+import { matchesAny, usablePatterns } from "./noise.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
@@ -437,7 +437,7 @@ export class Client {
     this.display = options.captureDisplay !== false;
     this.collect = options.breadcrumbs !== false;
     this.redact = options.redact === true;
-    this.ignore = Array.isArray(options.ignore) ? options.ignore : [];
+    this.ignore = usablePatterns(options.ignore);
 
     if (this.collect) {
       this.cleanups.push(observeBrowser(options.endpoint, (message, category) => {
@@ -481,12 +481,16 @@ export class Client {
 
   captureException(error: unknown, opts?: CaptureOptions): void {
     try {
-      if (this.ignore.length > 0 && this.ignores(describeError(error))) {
+      // As it is, because `redact` removes what an expression could look for. It
+      // never sends the fields of an object, so it does not read them here either.
+      const plain = describeError(error, this.redact && !isError(error) && Object(error) === error ? () => "" : safeString);
+
+      if (matchesAny(this.ignore, `${plain.type}: ${plain.message}`)) {
         return;
       }
 
       const level = opts?.level && LEVELS.has(opts.level) ? opts.level : "error";
-      const { type, message, stack } = this.redact ? describeRedacted(error) : describeError(error);
+      const { type, message, stack } = this.redact ? describeRedacted(error) : plain;
       this.add(level, type, message, stack, opts, error);
     } catch {
       // Never throw into the host app.
@@ -505,11 +509,6 @@ export class Client {
     } catch {
       // Never throw into the host app.
     }
-  }
-
-  // On the text as it is, because `redact` removes what an expression could look for.
-  private ignores({ type, message }: { type: string; message: string }): boolean {
-    return matchesAny(this.ignore, `${type}: ${message}`);
   }
 
   /** Waits for a send in flight, then sends what is buffered. Never rejects. */
