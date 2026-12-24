@@ -180,6 +180,10 @@ async function change(status) {
                 <span class="mt-1 text-muted text-xs block font-normal">{{ when(time) }}</span>
               </dd>
             </div>
+            <div v-if="issue.environments.length" class="flex justify-between gap-4">
+              <dt class="text-muted shrink-0">Seen in</dt>
+              <dd class="text-right wrap-anywhere">{{ issue.environments.join(", ") }}</dd>
+            </div>
             <div class="flex justify-between gap-4">
               <dt class="text-muted shrink-0">Latest release</dt>
               <dd class="font-mono">{{ issue.last_release || "Unversioned" }}</dd>

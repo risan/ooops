@@ -6,6 +6,7 @@ import {
   ChevronRight,
   ChevronLeft,
   Folder,
+  Globe,
   ListFilter,
   RefreshCw,
   Search,
@@ -27,6 +28,7 @@ const query = ref(filters.value.q);
 const filtered = computed(
   () =>
     filters.value.bots !== "all" ||
+    filters.value.environment ||
     filters.value.level ||
     filters.value.q ||
     filters.value.status !== "open",
@@ -46,6 +48,7 @@ watch(
   () => [
     filters.value.level,
     filters.value.bots,
+    filters.value.environment,
     filters.value.sort,
     filters.value.q,
     filters.value.status,
@@ -60,12 +63,13 @@ const { data, loading, error, refresh } = useResource(() => {
     return null;
   }
 
-  const { status, level, bots, q, sort, offset } = filters.value;
+  const { status, level, bots, environment, q, sort, offset } = filters.value;
   const params = new URLSearchParams({
     project_id: project.value,
     status,
     level,
     bots,
+    environment,
     q,
     sort,
     limit,
@@ -73,7 +77,21 @@ const { data, loading, error, refresh } = useResource(() => {
   });
   return "/api/admin/issues?" + params;
 });
+// Kept while the next list loads, so that the filter does not disappear.
+const environments = ref([]);
+const environmentOptions = computed(() => {
+  const names = new Set(environments.value);
+  if (filters.value.environment) {
+    names.add(filters.value.environment);
+  }
+
+  return [["", "All environments"], ...[...names].map((name) => [name, name])];
+});
 watch(data, (result) => {
+  if (result) {
+    environments.value = result.environments;
+  }
+
   if (result && filters.value.offset && filters.value.offset >= result.total) {
     filters.value.offset = Math.max(0, Math.ceil(result.total / limit) - 1) * limit;
   }
@@ -88,7 +106,14 @@ const counts = computed(() => {
 });
 function clear() {
   query.value = "";
-  Object.assign(filters.value, { q: "", level: "", bots: "all", status: "open", offset: 0 });
+  Object.assign(filters.value, {
+    q: "",
+    level: "",
+    bots: "all",
+    environment: "",
+    status: "open",
+    offset: 0,
+  });
 }
 
 function search() {
@@ -174,6 +199,13 @@ function search() {
         ]"
         :icon="Bot"
       />
+      <Picker
+        v-if="environmentOptions.length > 1"
+        v-model="filters.environment"
+        label="Filter by environment"
+        :options="environmentOptions"
+        :icon="Globe"
+      />
       <button
         v-if="filtered"
         class="issues-clear text-muted hover:text-ink max-sm:order-last"
@@ -239,6 +271,13 @@ function search() {
                     <span class="truncate">{{ issue.project_name }}</span>
                   </span>
                   <span class="capitalize">{{ issue.status }}</span>
+                  <span
+                    v-if="environments.length > 1 && issue.environments.length"
+                    class="truncate max-w-44"
+                    title="Environments"
+                  >
+                    {{ issue.environments.join(", ") }}
+                  </span>
                   <span
                     v-if="issue.traffic === 1 || issue.traffic === 3"
                     class="inline-flex items-center gap-1 font-medium"

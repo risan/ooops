@@ -49,7 +49,7 @@ challenge and discovery without signing in.
 | Tool | Use |
 | --- | --- |
 | `list_projects` | Project IDs and names only |
-| `list_issues` | Project, status, level, search, sort, pagination and `bots` (all, hide or only) |
+| `list_issues` | Project, status, level, search, environment, sort, pagination and `bots` (all, hide or only) |
 | `get_issue` | Issue metadata, daily counts, raw and mapped stacks, page URL without credentials/query/fragment, context and breadcrumbs |
 | `get_mapped_stack` | Raw trace and published mapping for one sample, newest first (index 0–2) |
 | `get_breadcrumbs` | One sample’s trail, oldest step first |

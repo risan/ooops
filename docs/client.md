@@ -17,7 +17,7 @@ init({
   endpoint: "https://errors.example.com/api/ingest",
   key: "<project public key>",
   release: "1.4.0",
-  environment: "production",
+  environment: location.hostname === "localhost" ? "development" : "production",
 });
 
 try {
@@ -35,6 +35,7 @@ await flush(); // optional: send now
 |---|---|---|
 | `endpoint`, `key` | required | Ingest URL and the project's public key. |
 | `release`, `environment` | none | Use an immutable release ID up to 200 characters. Longer IDs are treated as unversioned. The issue retains its first and latest known releases. |
+| `skipEnvironments` | `["development", "dev", "local", "test"]` | `init` does nothing in these [environments](#environments). |
 | `flushInterval` | 30,000 ms | Time between sends. |
 | `captureUnhandled` | `true` | Browser: `error` and `unhandledrejection`. Node: `uncaughtException` and `unhandledRejection`. |
 | `breadcrumbs` | true | Capture browser activity and enable manual steps via `addBreadcrumb(message, category?)`. Disable for sensitive paths. |
@@ -44,6 +45,35 @@ await flush(); // optional: send now
 Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
 string or array that replaces the computed one, to group or split issues
 yourself), `tags` and `extra` (dropped if their JSON is over 4 KB).
+
+## Environments
+
+When `environment` is in `skipEnvironments`, `init` returns `null` and writes one
+line to the console. It catches no errors and sends nothing, and the other
+functions do nothing. The names must match exactly. Only the name counts: an app
+that always says `production` also sends from localhost. So take the name from
+the place where the app runs:
+
+| App | `environment` |
+|---|---|
+| Website, all but localhost | `location.hostname === "localhost" ? "development" : "production"` |
+| Website, only the live address | `location.hostname === "www.example.com" ? "production" : "development"` |
+| Vite | `import.meta.env.MODE` |
+| Node | `process.env.NODE_ENV` |
+
+Your own list replaces the default one. This also skips a staging site:
+
+```js
+skipEnvironments: ["development", "test", "staging"]
+```
+
+Use `skipEnvironments: []` to send from everywhere. An app without an
+`environment` always sends.
+
+The dashboard can filter the issue list by environment. It shows the issues that
+were seen there at least once, but their counts include all environments. An issue
+remembers its first 10 environments. Issues without one are only in the list of
+all environments.
 
 ## Diagnostic samples
 

@@ -33,6 +33,7 @@ const SAMPLE_INTERVAL_MS = 3_600_000;
 const GROWTH_MIN_EVENTS = 100;
 const GROWTH_FACTOR = 5;
 const GROWTH_DAYS = 7;
+const MAX_ENVIRONMENTS = 10;
 const PROJECT_CACHE_MS = 60_000;
 const PROJECT_CACHE_SIZE = 100;
 const CLAMP_MS = 86_400_000;
@@ -319,13 +320,16 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
 const NEW_MARK = "hex(randomblob(16))";
 
-const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END)
+const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   count = count + excluded.count,
   last_seen = MAX(last_seen, excluded.last_seen),
   last_release = COALESCE(excluded.last_release, last_release),
   bot_count = bot_count + excluded.bot_count,
+  environments = CASE
+    WHEN ?14 IS NULL OR json_array_length(environments) >= ${MAX_ENVIRONMENTS} OR EXISTS (SELECT 1 FROM json_each(environments) WHERE value = ?14)
+    THEN environments ELSE json_insert(environments, '$[#]', ?14) END,
   first_release = COALESCE(first_release, last_release, excluded.first_release),
   regressed_at = CASE WHEN ${RETURNS} THEN ?11 ELSE regressed_at END,
   alert = CASE WHEN ${RETURNS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
@@ -462,6 +466,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
           now,
           item.botCount,
           batch.startedAt,
+          batch.environment,
         ),
     );
 

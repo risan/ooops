@@ -64,6 +64,7 @@ export const filters = ref({
   status: "open",
   level: "",
   bots: "all",
+  environment: "",
   q: "",
   sort: "last_seen",
   offset: 0,

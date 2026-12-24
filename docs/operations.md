@@ -40,6 +40,11 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
+`0006_environments.sql` adds one column to `issues` for the
+[environments](client.md#environments) it was seen in, and fills it from the
+stored samples: one row written per issue. Older Workers ignore it, so a rollback
+needs no change.
+
 `0005_growing.sql` adds two columns to `issues` for the last alert about
 [sudden growth](alerts.md#growing-issues): its time and the events before. Older Workers ignore it, so a
 rollback needs no change. An alert that still waits is then sent as a new or

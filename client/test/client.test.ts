@@ -763,6 +763,55 @@ describe("safety", () => {
     await expect(flush()).resolves.toBeUndefined();
   });
 
+  it.each(["development", "dev", "local", "test"])("sends and installs nothing in %s", async (environment) => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const listeners = process.listenerCount("uncaughtException");
+    const timers = vi.getTimerCount();
+
+    expect(init({ endpoint: ENDPOINT, key: KEY, environment, captureConsole: true })).toBeNull();
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(sent).toHaveLength(0);
+    expect(process.listenerCount("uncaughtException")).toBe(listeners);
+    expect(vi.getTimerCount()).toBe(timers);
+    expect(info.mock.calls).toEqual([[`Ooops! sends nothing, because the environment is "${environment}".`]]);
+    info.mockRestore();
+  });
+
+  it("stops an earlier client when the new environment is skipped", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    clients.push(init({ endpoint: ENDPOINT, key: KEY, environment: "production", captureUnhandled: false })!);
+    init({ endpoint: ENDPOINT, key: KEY, environment: "development" });
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(sent).toHaveLength(0);
+    info.mockRestore();
+  });
+
+  it.each([
+    ["production", undefined, true],
+    ["staging", undefined, true],
+    [undefined, undefined, true],
+    ["development", [], true],
+    ["development", ["staging"], true],
+    ["staging", ["staging"], false],
+  ])("in %s with skipEnvironments %j sends: %s", async (environment, skipEnvironments, sends) => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const c = init({ endpoint: ENDPOINT, key: KEY, environment, skipEnvironments, captureUnhandled: false });
+
+    if (c) {
+      clients.push(c);
+    }
+
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(sent).toHaveLength(sends ? 1 : 0);
+    info.mockRestore();
+  });
+
   it("routes module-level calls to the initialised client", async () => {
     const c = init({ endpoint: ENDPOINT, key: KEY, captureUnhandled: false });
     clients.push(c!);

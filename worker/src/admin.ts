@@ -23,6 +23,7 @@ const MAX_NAME = 100;
 const MAX_CAP = 1_000_000;
 const CAP_FIELDS = ["daily_item_cap", "daily_new_issue_cap", "max_issues"] as const;
 const DEFAULT_PAGE = 50;
+const MAX_LISTED_ENVIRONMENTS = 20;
 const MAX_PAGE = 100;
 const DAILY_DAYS = 30;
 const DELETE_MAX_ROWS = 5000;
@@ -378,6 +379,13 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
     values.push(release, release);
   }
 
+  const environment = params.get("environment");
+
+  if (environment) {
+    where.push("EXISTS (SELECT 1 FROM json_each(i.environments) WHERE value = ?)");
+    values.push(environment);
+  }
+
   const sort = params.get("sort") ?? "last_seen";
   const limit = intParam(params, "limit", DEFAULT_PAGE);
   const offset = intParam(params, "offset", 0);
@@ -415,13 +423,18 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
 
   // Count all tabs in the same scan, before applying status and pagination.
   const from = `FROM issues i JOIN projects p ON ${where.join(" AND ")}`;
-  const [rows, summary] = await env.DB.batch<Record<string, unknown>>([
+  const [rows, summary, environments] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare(
       `SELECT i.id, project_id, p.name AS project_name, fingerprint, level, type, message, status,
-         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, grown_at, fix_ref
+         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, grown_at, fix_ref, environments
        ${from} ${status ? "WHERE status = ?" : ""} ORDER BY ${sort} DESC, i.id DESC LIMIT ? OFFSET ?`,
     ).bind(...values, ...(status ? [status] : []), limit, offset),
     env.DB.prepare(`SELECT status, COUNT(*) AS n ${from} GROUP BY status`).bind(...values),
+    // For the filter, so without the other filters.
+    env.DB.prepare(
+      `SELECT value AS name FROM issues i JOIN projects p ON p.id = i.project_id, json_each(i.environments)
+       ${projectId === "all" ? "" : "WHERE i.project_id = ?"} GROUP BY value ORDER BY COUNT(*) DESC, value LIMIT ${MAX_LISTED_ENVIRONMENTS}`,
+    ).bind(...(projectId === "all" ? [] : [Number(projectId)])),
   ]);
   const counts: Record<string, number> = { open: 0, resolved: 0, ignored: 0 };
 
@@ -431,7 +444,12 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
 
   const total = status ? counts[status] : Object.values(counts).reduce((sum, n) => sum + n, 0);
 
-  return json({ issues: rows!.results, total, counts });
+  return json({
+    issues: rows!.results.map((issue) => ({ ...issue, environments: JSON.parse(String(issue.environments)) })),
+    total,
+    counts,
+    environments: environments!.results.map((row) => row.name),
+  });
 }
 
 export async function getIssue(env: Env, id: number): Promise<Response> {
@@ -453,7 +471,7 @@ export async function getIssue(env: Env, id: number): Promise<Response> {
   const { alert: _mark, ...details } = issue!.results[0]!;
 
   return json({
-    issue: details,
+    issue: { ...details, environments: JSON.parse(String(details.environments)) },
     samples: samples!.results.map((sample) => {
       const data = parseSample(sample.data);
 

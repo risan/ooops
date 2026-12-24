@@ -2,7 +2,7 @@ import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.j
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 
-export const SDK_NAME = "ooops-js/0.2.0";
+export const SDK_NAME = "ooops-js/0.3.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -29,6 +29,7 @@ const BACKOFF_MAX_MS = 300_000;
 const DEFAULT_RETRY_AFTER_S = 60;
 const SEND_TIMEOUT_MS = 10_000;
 const LEVELS = new Set(["error", "warning", "info"]);
+const SKIP_ENVIRONMENTS = ["development", "dev", "local", "test"];
 const encoder = new TextEncoder();
 
 export type Level = "error" | "warning" | "info";
@@ -38,6 +39,8 @@ export type Options = {
   key: string;
   release?: string;
   environment?: string;
+  /** `init` does nothing in these environments. Default: development, dev, local and test. */
+  skipEnvironments?: string[];
   /** Milliseconds between flushes. Default 30,000. */
   flushInterval?: number;
   /** Capture unhandled errors and promise rejections. Default true. */
@@ -658,6 +661,12 @@ export function init(options: Options): Client | null {
     current = null;
 
     if (!options || typeof options.endpoint !== "string" || options.endpoint === "" || typeof options.key !== "string" || options.key === "") {
+      return null;
+    }
+
+    if (options.environment !== undefined && (options.skipEnvironments ?? SKIP_ENVIRONMENTS).includes(options.environment)) {
+      console.info(`Ooops! sends nothing, because the environment is "${options.environment}".`);
+
       return null;
     }
 

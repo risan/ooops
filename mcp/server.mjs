@@ -46,12 +46,13 @@ export async function serve(request, parsedBody, store) {
       status: z.enum(["open", "resolved", "ignored", "all"]).default("open"),
       level: z.enum(["error", "warning", "info"]).optional(),
       bots: z.enum(["all", "hide", "only"]).default("all").describe("Hide or select bot-only issues. Mixed traffic stays visible with hide."),
+      environment: z.string().max(200).optional().describe("Only issues seen in this environment, such as production. The result lists the known ones."),
       q: z.string().max(200).optional(),
       sort: z.enum(["last_seen", "count"]).default("last_seen"),
       limit: z.int().min(1).max(100).default(20),
       offset: z.int().min(0).max(999999999).default(0),
     },
-  }, ({ project_id, status, level, bots, q, sort, limit, offset }) => {
+  }, ({ project_id, status, level, bots, environment, q, sort, limit, offset }) => {
     const params = new URLSearchParams({ project_id: project_id ?? "all", sort, limit, offset });
 
     if (status !== "all") {
@@ -64,6 +65,10 @@ export async function serve(request, parsedBody, store) {
 
     if (level) {
       params.set("level", level);
+    }
+
+    if (environment) {
+      params.set("environment", environment);
     }
 
     if (q) {
