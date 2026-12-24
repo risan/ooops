@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { ref } from "vue";
 import { session } from "../../../dashboard/api.js";
 import { useProjectDialog } from "../../../dashboard/project-dialog.js";
@@ -100,4 +101,16 @@ test("the other actions send only their own fields, and an unknown action sends 
     ["POST", "/api/admin/projects", { name: "blog", daily_item_cap: 5 }],
   ]);
   assert.equal(dialog.refresh.mock.callCount(), 3);
+});
+
+test("the setup code finds the environment, also on a server without a location", async () => {
+  for (const file of ["dashboard/Projects.vue", "README.md", "docs/client.md"]) {
+    const text = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
+    const [, code] = /^ *'? +environment: (.+?),'?,?$/m.exec(text);
+    const environment = (location) => new Function("globalThis", "location", `return ${code}`)({ location }, undefined);
+
+    assert.equal(environment({ hostname: "localhost" }), "development", file);
+    assert.equal(environment({ hostname: "www.example.com" }), "production", file);
+    assert.equal(environment(undefined), "production", file);
+  }
 });

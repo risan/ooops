@@ -159,7 +159,7 @@ test("scopes release/regression and bot filters and restricts mutations", async 
   });
   await call("get_release", { project_id: 2, release: "build&status=ignored" });
   await call("get_regressions");
-  await call("list_issues", { bots: "hide" });
+  await call("list_issues", { bots: "hide", environment: "staging & qa" });
   await call("link_fix", { issue_id: 7, fix_ref: "owner/project#35" });
   await call("ignore_issue", { issue_id: 7 });
   assert.ok((await call("link_fix", { issue_id: 7, fix_ref: "https://evil.test" })).isError);
@@ -167,6 +167,7 @@ test("scopes release/regression and bot filters and restricts mutations", async 
   assert.equal(requests[0].get("release"), "build&status=ignored");
   assert.equal(requests[1].get("regressions"), "1");
   assert.equal(requests[2].get("bots"), "hide");
+  assert.equal(requests[2].get("environment"), "staging & qa");
   assert.deepEqual(requests[3], { id: 7, changes: { fix_ref: "owner/project#35" } });
   assert.deepEqual(requests[4], { id: 7, changes: { status: "ignored" } });
 });

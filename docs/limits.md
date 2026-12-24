@@ -116,8 +116,8 @@ write batch reads up to 8 daily rows of each issue to see
 new-issue caps need no scan: the day's new issues are counted in the usage
 row (by server time, so a client's timestamps cannot dodge the cap) and the
 project row keeps its issue count. The issue list reads the selected
-project's issues twice, once for the page and once for counts by status.
-**All projects** covers all live projects in those two queries. For a
+project's issues three times: for the page, for counts by status and for the names
+of the environments. **All projects** covers all live projects in those queries. For a
 large workspace, select one project to reduce D1 reads.
 
 The cleanup is the biggest reader. With N issues in the database, the 03:00
@@ -143,10 +143,11 @@ The Workers Free plan allows 100,000 a day across all your Workers.
 | Per issue | Size |
 |---|---|
 | Issue row (message up to 1,000 characters) | up to about 1.3 KB |
+| Environment names (up to 10) | usually under 0.1 KB, at most 12 KB |
 | Samples (3 x up to 8 KB) | up to 24 KB |
 | Daily rows (30 x about 20 bytes) | about 0.6 KB |
 
-Worst case about **26 KB per issue**, so a project at its 2,000-issue limit
+With short environment names, the worst case is about **26 KB per issue**, so a project at its 2,000-issue limit
 with full samples takes about 52 MB; with typical 2 to 3 KB samples, about
 10 MB. At `STORAGE_SOFT_BYTES` (400 MB, read from D1 after each write) the
 running copy of the Worker that saw this goes counts-only and creates no issues for

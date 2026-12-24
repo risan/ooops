@@ -4,7 +4,7 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
-{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.2.0",
+{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.3.0",
   "age": 30000,
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12,
@@ -47,7 +47,7 @@ PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issue
 PATCH  /api/admin/projects/:id {create_upload_token: true} or {rotate_upload_token: true} -> project with upload_token, shown once; or {revoke_upload_token: true}
        create gives 409 when there is a token already
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
-GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&release=&regressions=1&q=&sort=last_seen|count&limit=1..100&offset=
+GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&environment=&release=&regressions=1&q=&sort=last_seen|count&limit=1..100&offset=
 GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
 PATCH  /api/admin/issues/:id {status: open|resolved|ignored} or {fix_ref: string}
 PUT    /api/admin/source-maps {project_id, release, asset, map}
@@ -59,6 +59,7 @@ GET    /api/admin/analytics?days=7|30&project_id=<optional id>
 
 The issue list returns `issues` with project names and IDs, the matching
 `total`, and per-status `counts` before the status filter and pagination.
+`environments` holds up to 20 names for the filter, the most common first.
 
 Analytics defaults to 30 days. Its response contains `today` (UTC day
 number), `days`, `project_id`, `totals`, zero-filled `daily` counts, `levels`,

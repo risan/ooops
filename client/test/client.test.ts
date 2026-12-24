@@ -545,6 +545,23 @@ describe("browser", () => {
     expect(items().map((item) => item.message)).toEqual(["boom", "rejected", "plain string"]);
   });
 
+  it("installs nothing on a page in a skipped environment", () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const win = fakeWindow();
+    const listen = [vi.spyOn(win, "addEventListener"), vi.spyOn(win.document, "addEventListener")];
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", win.document);
+    const pageFetch = globalThis.fetch;
+
+    expect(init({ endpoint: ENDPOINT, key: KEY, environment: "development" })).toBeNull();
+    expect(listen.map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
+    expect(globalThis.fetch).toBe(pageFetch);
+
+    clients.push(init({ endpoint: ENDPOINT, key: KEY, environment: "production" })!);
+    expect(listen[0]!.mock.calls.length).toBeGreaterThan(0);
+    info.mockRestore();
+  });
+
   it("sends one beacon under 60 KB on page hide, dropping samples first", async () => {
     const c = client();
     const win = fakeWindow();
@@ -761,6 +778,61 @@ describe("safety", () => {
     expect(init({ endpoint: ENDPOINT, key: "" })).toBeNull();
     expect(() => captureException(new Error("no client"))).not.toThrow();
     await expect(flush()).resolves.toBeUndefined();
+  });
+
+  // Everything that a client installs.
+  const hooks = () => [
+    vi.getTimerCount(), process.listenerCount("uncaughtException"), process.listenerCount("unhandledRejection"), console.error, console.warn,
+  ];
+
+  it.each(["development", "dev", "local", "test"])("sends and installs nothing in %s", async (environment) => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const before = hooks();
+
+    expect(init({ endpoint: ENDPOINT, key: KEY, environment, captureConsole: true })).toBeNull();
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(sent).toHaveLength(0);
+    expect(hooks()).toEqual(before);
+    expect(info.mock.calls).toEqual([[`Ooops! sends nothing, because the environment is "${environment}".`]]);
+    info.mockRestore();
+  });
+
+  it("stops an earlier client when the new environment is skipped", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const before = hooks();
+    clients.push(init({ endpoint: ENDPOINT, key: KEY, environment: "production", captureConsole: true })!);
+    expect(hooks().every((hook, index) => hook !== before[index])).toBe(true);
+    init({ endpoint: ENDPOINT, key: KEY, environment: "development" });
+    expect(hooks()).toEqual(before);
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(sent).toHaveLength(0);
+    info.mockRestore();
+  });
+
+  it.each([
+    ["production", undefined, true],
+    ["staging", undefined, true],
+    [undefined, undefined, true],
+    ["development", [], true],
+    ["development", ["staging"], true],
+    ["staging", ["staging"], false],
+  ])("in %s with skipEnvironments %j sends: %s", async (environment, skipEnvironments, sends) => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const c = init({ endpoint: ENDPOINT, key: KEY, environment, skipEnvironments, captureUnhandled: false });
+
+    if (c) {
+      clients.push(c);
+    }
+
+    captureException(errorAt("render"));
+    await flush();
+
+    expect(sent).toHaveLength(sends ? 1 : 0);
+    info.mockRestore();
   });
 
   it("routes module-level calls to the initialised client", async () => {
