@@ -57,6 +57,52 @@ describe("projects", () => {
     expect((await admin("POST", "/api/admin/projects", "nope")).status).toBe(400);
   });
 
+  it("keeps only the host of a website address", async () => {
+    const plain = await admin("POST", "/api/admin/projects", { name: "plain" });
+    expect(plain.body.address).toBe("");
+
+    const cases = [
+      ["shop.example.com", "shop.example.com"],
+      [" https://Shop.Example.com/cart?id=1 ", "shop.example.com"],
+      ["http://user:secret@example.com/", "example.com"],
+      ["localhost:3000", "localhost:3000"],
+      ["", ""],
+    ];
+
+    for (const [index, [address, stored]] of cases.entries()) {
+      const created = await admin("POST", "/api/admin/projects", { name: `web ${index}`, address });
+      expect(created.status).toBe(201);
+      expect(created.body.address).toBe(stored);
+      expect((await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).body.address).toBe(stored);
+    }
+
+    for (const address of ["two words", "https://", "javascript:alert(1)", 5, null, `${"a".repeat(260)}.com`]) {
+      expect((await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).status).toBe(400);
+    }
+
+    expect((await admin("POST", "/api/admin/projects", { name: "bad", address: "two words" })).status).toBe(400);
+    const listed = await admin("GET", "/api/admin/projects");
+    expect(listed.body.projects.map(({ name, address }: { name: string; address: string }) => [name, address])).toEqual([
+      ["plain", ""], ["web 0", "shop.example.com"], ["web 1", "shop.example.com"], ["web 2", "example.com"], ["web 3", "localhost:3000"], ["web 4", ""],
+    ]);
+  });
+
+  it("renames a project and keeps its key, but not to a taken name", async () => {
+    const web = await createProject("web");
+    await createProject("api");
+    const path = `/api/admin/projects/${web.id}`;
+
+    const renamed = await admin("PATCH", path, { name: " Web Shop " });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toMatchObject({ name: "Web Shop", public_key: web.key });
+    expect((await ingest(web.key, [item()])).status).toBe(202);
+
+    expect((await admin("PATCH", path, { name: "api", rotate_key: true })).status).toBe(409);
+    expect((await admin("PATCH", path, { name: " " })).status).toBe(400);
+    expect((await admin("PATCH", path, { name: "x".repeat(101) })).status).toBe(400);
+    expect((await ingest(web.key, [item()])).status).toBe(202);
+  });
+
   it("lists projects with today's usage", async () => {
     const web = await createProject("web");
     await createProject("api");

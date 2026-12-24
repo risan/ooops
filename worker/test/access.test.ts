@@ -330,7 +330,7 @@ describe("remote MCP", () => {
     const counted = countingEnv(config());
     const created = JSON.parse((await create(counted)).content[0]!.text);
     expect((await rows())! - before!).toBeGreaterThanOrEqual(counted.rowsWritten());
-    expect(created).toEqual({ id: expect.any(Number), name: "from-agent", key: expect.stringMatching(/^[0-9a-f]{32}$/), endpoint: "https://errors.risanb.com/api/ingest" });
+    expect(created).toEqual({ id: expect.any(Number), name: "from-agent", address: "", key: expect.stringMatching(/^[0-9a-f]{32}$/), endpoint: "https://errors.risanb.com/api/ingest" });
     const row = await env.DB.prepare("SELECT name, public_key, upload_token_hash FROM projects WHERE id = ?").bind(created.id).first();
     expect(row).toEqual({ name: "from-agent", public_key: created.key, upload_token_hash: null });
     // Without the count of its writes, there must be no project either.
@@ -394,7 +394,7 @@ describe("remote MCP", () => {
       return JSON.parse(result.content[0]!.text);
     };
 
-    expect(await tool("list_projects")).toEqual([{ id, name: "demo" }]);
+    expect(await tool("list_projects")).toEqual([{ id, name: "demo", address: "" }]);
     const issue = (await tool("list_issues")).issues[0];
     const args = { issue_id: issue.id };
     const insert = env.DB.prepare("INSERT INTO source_maps (project_id,release,asset,created_at,bytes,payload) VALUES (?, 'v1', '/app.js', ?, ?, ?)");

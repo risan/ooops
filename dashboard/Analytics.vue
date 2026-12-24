@@ -30,7 +30,12 @@ const labels = {
   <div class="page-head">
     <h1>Analytics</h1>
     <div class="flex items-center flex-wrap gap-3 max-sm:w-full">
-      <ProjectPicker v-if="projects" v-model="project" :projects="projects" class="max-sm:w-full" />
+      <ProjectPicker
+        v-if="projects"
+        v-model="project"
+        :projects="projects"
+        class="max-lg:w-72 max-sm:w-full"
+      />
       <div
         role="group"
         aria-label="Time range"

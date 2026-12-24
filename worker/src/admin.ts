@@ -38,6 +38,11 @@ const DAILY_DAYS = 30;
 const DELETE_MAX_ROWS = 5000;
 // The row and its two UNIQUE index entries (name, public_key).
 const PROJECT_ROW_ROWS = 3;
+// The longest host name in DNS, and a port.
+const MAX_ADDRESS = 259;
+const BAD_NAME = `name must be 1 to ${MAX_NAME} characters`;
+const BAD_ADDRESS = "address must be a host such as shop.example.com";
+const NAME_TAKEN = "a project with this name exists";
 const TOKEN_CHANGES = ["create_upload_token", "rotate_upload_token", "revoke_upload_token"];
 
 type Body = Record<string, unknown>;
@@ -145,7 +150,7 @@ function newPublicKey(): string {
 }
 
 // Never the token hash itself: responses only say whether there is one.
-const PROJECT_COLUMNS = `id, name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at, alert_environments,
+const PROJECT_COLUMNS = `id, name, address, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at, alert_environments,
   upload_token_hash IS NOT NULL AS has_upload_token`;
 
 function projectView(row: unknown) {
@@ -160,7 +165,7 @@ function projectView(row: unknown) {
 
 async function listProjects(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.name, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at, p.alert_environments,
+    `SELECT p.id, p.name, p.address, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at, p.alert_environments,
        p.upload_token_hash IS NOT NULL AS has_upload_token,
        COALESCE(u.items, 0) AS today_items, COALESCE(u.dropped, 0) AS today_dropped,
        COALESCE(u.rows_written, 0) AS today_rows_written
@@ -173,11 +178,47 @@ async function listProjects(env: Env): Promise<Response> {
   return json({ projects: results.map(projectView) });
 }
 
-export async function createProject(env: Env, body: Body | null): Promise<Response> {
-  const name = typeof body?.name === "string" ? body.name.trim() : "";
+function projectName(value: unknown): string | null {
+  const name = typeof value === "string" ? value.trim() : "";
 
-  if (name === "" || name.length > MAX_NAME) {
-    return json({ error: `name must be 1 to ${MAX_NAME} characters` }, 400);
+  return name === "" || name.length > MAX_NAME ? null : name;
+}
+
+// The host of a website. A pasted link counts too, and '' means no website.
+function siteAddress(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const text = value.trim();
+
+  if (text === "") {
+    return "";
+  }
+
+  try {
+    const { host } = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+
+    return host.length <= MAX_ADDRESS ? host : null;
+  } catch {
+    return null;
+  }
+}
+
+function nameTaken(error: unknown): boolean {
+  return String(error).includes("UNIQUE constraint failed: projects.name");
+}
+
+export async function createProject(env: Env, body: Body | null): Promise<Response> {
+  const name = projectName(body?.name);
+  const address = siteAddress(body?.address ?? "");
+
+  if (name === null) {
+    return json({ error: BAD_NAME }, 400);
+  }
+
+  if (address === null) {
+    return json({ error: BAD_ADDRESS }, 400);
   }
 
   const caps: Record<string, number> = { daily_item_cap: 5000, daily_new_issue_cap: 200, max_issues: 2000 };
@@ -200,17 +241,17 @@ export async function createProject(env: Env, body: Body | null): Promise<Respon
     // One transaction: a project whose key nobody has seen must not stay.
     const [result] = await env.DB.batch([
       env.DB.prepare(
-        `INSERT INTO projects (name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING ${PROJECT_COLUMNS}`,
-      ).bind(name, newPublicKey(), caps.daily_item_cap, caps.daily_new_issue_cap, caps.max_issues, now),
+        `INSERT INTO projects (name, address, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING ${PROJECT_COLUMNS}`,
+      ).bind(name, address, newPublicKey(), caps.daily_item_cap, caps.daily_new_issue_cap, caps.max_issues, now),
       // One more row, which keeps the last ID.
       systemWrites(env.DB, now, PROJECT_ROW_ROWS + 1),
     ]);
 
     return json(projectView(result!.results[0]), 201);
   } catch (error) {
-    if (String(error).includes("UNIQUE constraint failed: projects.name")) {
-      return json({ error: "a project with this name exists" }, 409);
+    if (nameTaken(error)) {
+      return json({ error: NAME_TAKEN }, 409);
     }
 
     throw error;
@@ -247,6 +288,28 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
 
     sets.push(`${field} = ?`);
     values.push(body[field]);
+  }
+
+  if (body.name !== undefined) {
+    const name = projectName(body.name);
+
+    if (name === null) {
+      return json({ error: BAD_NAME }, 400);
+    }
+
+    sets.push("name = ?");
+    values.push(name);
+  }
+
+  if (body.address !== undefined) {
+    const address = siteAddress(body.address);
+
+    if (address === null) {
+      return json({ error: BAD_ADDRESS }, 400);
+    }
+
+    sets.push("address = ?");
+    values.push(address);
   }
 
   if (body.alert_environments !== undefined) {
@@ -288,11 +351,11 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
   }
 
   const now = clock.now();
-  // The project row and this usage row, and the index entry of a new public key.
-  const rows = body.rotate_key === true ? 3 : 2;
+  // The project row and this usage row, and the index entry of a new key or name.
+  const rows = 2 + Number(body.rotate_key === true) + Number(body.name !== undefined);
   // One transaction: when the accounting fails, the old key and token must
   // stay valid, because nobody has seen the new ones.
-  const [result] = await env.DB.batch([
+  const changes = env.DB.batch([
     env.DB.prepare(
       `UPDATE projects SET ${sets.join(", ")} WHERE id = ? ${creating ? "AND upload_token_hash IS NULL" : ""} RETURNING ${PROJECT_COLUMNS}`,
     ).bind(...values, id),
@@ -302,6 +365,17 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
        ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + excluded.rows_written`,
     ).bind(dayOf(now), rows),
   ]);
+  let result: D1Result | undefined;
+
+  try {
+    [result] = await changes;
+  } catch (error) {
+    if (nameTaken(error)) {
+      return json({ error: NAME_TAKEN }, 409);
+    }
+
+    throw error;
+  }
 
   if (result!.results.length === 0) {
     if (creating && (await env.DB.prepare("SELECT id FROM projects WHERE id = ?").bind(id).first())) {

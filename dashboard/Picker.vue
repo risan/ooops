@@ -17,14 +17,21 @@ const query = ref("");
 const open = ref(false);
 const active = ref(0);
 // Without a selected option it is a menu, named by its label.
-const selected = computed(() => props.options.find(([key]) => key === model.value)?.[1]);
-const caption = computed(() => selected.value ?? props.label);
+const selected = computed(() => props.options.find(([key]) => key === model.value));
+const caption = computed(() => (selected.value ? fullName(selected.value) : props.label));
 const matches = computed(() =>
-  props.options.filter(([, name]) => name.toLowerCase().includes(query.value.trim().toLowerCase())),
+  props.options.filter((option) =>
+    fullName(option).toLowerCase().includes(query.value.trim().toLowerCase()),
+  ),
 );
 const highlighted = computed(() =>
   open.value && matches.value.length ? id + "-" + active.value : undefined,
 );
+
+// An option can have a second, muted part.
+function fullName([, name, detail]) {
+  return detail ? name + " - " + detail : name;
+}
 
 function highlight(index) {
   active.value = index;
@@ -93,7 +100,7 @@ function blur(event) {
       class="btn picker-trigger w-full"
       :class="{ 'pr-10': searchable && model !== 'all' }"
       :title="caption"
-      :aria-label="selected ? label + ', ' + selected : label"
+      :aria-label="selected ? label + ', ' + caption : label"
       :role="searchable ? undefined : 'combobox'"
       :aria-expanded="open"
       aria-haspopup="listbox"
@@ -103,7 +110,10 @@ function blur(event) {
       @keydown="keydown"
     >
       <component :is="icon" class="text-muted" />
-      <span class="truncate">{{ caption }}</span>
+      <span class="truncate">
+        {{ selected ? selected[1] : label }}
+        <span v-if="selected?.[2]" class="font-normal text-muted">- {{ selected[2] }}</span>
+      </span>
       <ChevronDown class="ml-auto text-muted" />
     </button>
     <button
@@ -119,7 +129,7 @@ function blur(event) {
       v-if="open"
       class="absolute z-20 card shadow-lg min-w-full p-1.5"
       :class="[
-        searchable ? 'w-64 max-w-[90vw] max-sm:w-full' : 'w-40',
+        searchable ? 'w-96 max-w-[90vw] max-sm:w-full' : 'w-40',
         alignLeft ? 'left-0' : 'right-0',
         above ? 'bottom-full mb-2' : 'top-full mt-2',
       ]"
@@ -152,17 +162,20 @@ function blur(event) {
         @mousedown.prevent
       >
         <div
-          v-for="([value, name], index) in matches"
+          v-for="([value, name, detail], index) in matches"
           :id="id + '-' + index"
           :key="value"
           role="option"
           :aria-selected="value === model"
-          class="flex cursor-pointer gap-2 items-center justify-between rounded-md px-2.5 py-2 max-sm:py-2.5 wrap-anywhere"
+          class="flex cursor-pointer gap-2 items-center justify-between rounded-md px-2.5 py-2 max-sm:py-2.5"
           :class="{ 'bg-zinc-100': index === active }"
           @pointermove="active = index"
           @click="choose(value)"
         >
-          {{ name }}
+          <span class="truncate" :title="fullName([value, name, detail])">
+            {{ name }}
+            <span v-if="detail" class="text-muted">- {{ detail }}</span>
+          </span>
           <Check v-if="value === model" />
         </div>
         <p v-if="!matches.length" role="status" class="sub p-3">No projects found</p>

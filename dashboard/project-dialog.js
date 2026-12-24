@@ -22,11 +22,15 @@ function alertText(names) {
 const actions = {
   create: {
     method: "POST",
-    body: ({ name, daily_item_cap }) => ({ name, daily_item_cap }),
+    body: ({ name, address, daily_item_cap }) => ({ name, address, daily_item_cap }),
     view: "setup",
   },
   limits: {
     body: ({
+      name,
+      address,
+      new_name,
+      new_address,
       daily_item_cap,
       daily_new_issue_cap,
       max_issues,
@@ -36,7 +40,9 @@ const actions = {
       daily_item_cap,
       daily_new_issue_cap,
       max_issues,
-      // Only when it was edited: another tab may have changed it.
+      // These only when they were edited: another tab may have changed them.
+      name: new_name === name ? undefined : new_name,
+      address: new_address === address ? undefined : new_address,
       alert_environments:
         alert_text === alertText(alert_environments) ? undefined : environmentNames(alert_text),
     }),
@@ -67,7 +73,12 @@ export function useProjectDialog(data, refresh) {
   }
 
   function show(mode, item) {
-    project.value = { ...item, alert_text: alertText(item.alert_environments) };
+    project.value = {
+      ...item,
+      new_name: item.name,
+      new_address: item.address,
+      alert_text: alertText(item.alert_environments),
+    };
     message.value = "";
     view.value = mode;
   }
