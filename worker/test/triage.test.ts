@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
+import { runCleanup } from "../src/cleanup";
 import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll, setNow } from "./helpers";
 
 const FP = "0123456789abcdef";
@@ -57,6 +58,8 @@ describe("changing many issues", () => {
     ["text ids", { ids: ["1"], status: "open" }],
     ["a bad status", { ids: [1], status: "gone" }],
     ["a fix", { ids: [1], fix_ref: "abc1234" }],
+    ["a fix with a status", { ids: [1], status: "resolved", fix_ref: "abc1234" }],
+    ["null days", { ids: [1], status: "ignored", ignore_days: null }],
     ["a limit without ignoring", { ids: [1], status: "resolved", ignore_days: 1 }],
     ["no days", { ids: [1], status: "ignored", ignore_days: 0 }],
     ["too many days", { ids: [1], status: "ignored", ignore_days: 366 }],
@@ -125,12 +128,62 @@ describe("an ignored issue", () => {
     expect(await row()).toMatchObject({ status: "open", count: 121, alert: MARK, ignore_ended_at: NOON });
   });
 
+  it("gets a sample when two batches reach its number that both saw it ignored", async () => {
+    await ignore({ ignore_events: 100 });
+    let waiting = 0;
+    let release = () => {};
+    const both = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // Holds each batch after its reads, until the other one has read as well.
+    const DB = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      async batch(statements: D1PreparedStatement[]) {
+        const results = await env.DB.batch(statements);
+        waiting += 1;
+
+        if (waiting === 2) {
+          release();
+        }
+
+        await both;
+
+        return results;
+      },
+    } as unknown as D1Database;
+    await Promise.all([2, 3].map((n) => ingest(project.key, [item({ count: 60, sample: { n } })], { ...env, DB })));
+    expect(await row()).toMatchObject({ status: "open", sample_seq: 1 });
+
+    await ingest(project.key, [item({ sample: { n: 4 } })]);
+    expect((await row()).sample_seq).toBe(2);
+  });
+
+  it.each([
+    ["ignored for more days", { ignore_days: 7 }, 1],
+    ["ignored until a day that has passed", { ignore_days: 1 }, 0],
+    ["ignored forever", {}, 0],
+  ])("without events for 90 days is kept only while %s", async (_name, limits, left) => {
+    setNow(NOON + 89 * DAY_MS);
+    cookie = await login();
+    expect((await ignore(limits)).status).toBe(200);
+    const later = Date.UTC(2027, 2, 23, 3, 0, 0);
+    setNow(later);
+    await runCleanup(env, later);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM issues").first<number>("n")).toBe(left);
+  });
+
   it("opens when only counts are stored", async () => {
     await ignore({ ignore_events: 2 });
     await env.DB.prepare("UPDATE usage_daily SET rows_written = 80 WHERE project_id = 0").run();
     await ingest(project.key, [item({ count: 2, sample: { n: 2 } })], { ...env, DAILY_WRITE_BUDGET: "100" });
 
     expect(await row()).toMatchObject({ status: "open", alert: MARK, sample_seq: 1 });
+
+    // The sample that is missing comes with the next event.
+    await env.DB.prepare("UPDATE usage_daily SET rows_written = 0").run();
+    await ingest(project.key, [item({ sample: { n: 3 } })]);
+    await ingest(project.key, [item({ sample: { n: 4 } })]);
+    expect((await row()).sample_seq).toBe(2);
   });
 
   it("opens without an alert when it is info", async () => {
@@ -182,9 +235,11 @@ it("sets, changes and removes the fix of an issue", async () => {
     expect((await row()).fix_ref).toBe(fix);
   }
 
-  for (const fix of ["", "owner/repo", "owner/repo@main", "javascript:alert(1)", "https://github.com/owner/repo/pull/1", 5, `${"a".repeat(200)}/b#1`]) {
+  for (const fix of ["", "owner/repo", "owner/repo@main", "javascript:alert(1)", "owner/..#12", "../repo#12", "https://github.com/owner/repo/pull/1", 5, `${"a".repeat(200)}/b#1`]) {
     expect((await patch(path, { fix_ref: fix })).status).toBe(400);
   }
 
+  expect((await patch(path, { fix_ref: "abc1234", ignore_events: 10 })).status).toBe(400);
+  expect((await row()).fix_ref).toBeNull();
   expect((await patch("/999", { fix_ref: null })).status).toBe(404);
 });

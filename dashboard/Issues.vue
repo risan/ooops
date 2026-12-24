@@ -296,7 +296,12 @@ function search() {
         :icon="ArrowDownWideNarrow"
       />
     </div>
-    <section class="issues-results" aria-label="Issues list" :aria-busy="loading">
+    <section
+      class="issues-results"
+      aria-label="Issues list"
+      :aria-busy="loading || busy"
+      :inert="busy"
+    >
       <div class="card overflow-hidden">
         <p v-if="loading" role="status" class="empty">Loading issues…</p>
         <div v-else-if="error" class="empty" role="alert">
@@ -464,8 +469,8 @@ function search() {
         <button class="btn icon-btn" aria-label="Clear selection" @click="selected.clear()">
           <X />
         </button>
-        <p v-if="message" role="alert" class="error basis-full">{{ message }}</p>
       </div>
+      <p v-if="message" role="alert" class="error mt-3">{{ message }}</p>
       <div v-if="data" class="mt-4 flex justify-between items-center text-muted text-[13px]">
         <span role="status">
           {{ data.total ? filters.offset + 1 : 0 }}–{{

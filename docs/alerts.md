@@ -66,6 +66,13 @@ limit it opens again by itself and you get an email:
 - **Events:** with the event that reaches the number. Repeated events of one
   error count one by one, also when the client sends them together.
 
+With both limits, which only the API and MCP can set, the first one reached counts.
+[Cleanup](limits.md) keeps an issue while it is ignored for some days. Every other issue without
+events for 90 days is deleted, also an ignored one, and its next event is a new issue.
+
+When Ooops! stores only counts, the opening event has no sample. The next event
+with one adds it as soon as samples are stored again.
+
 Resolving, reopening or ignoring again replaces the limit. An `info` issue opens
 again without an email.
 

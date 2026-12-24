@@ -152,6 +152,6 @@ with full samples takes about 52 MB; with typical 2 to 3 KB samples, about
 10 MB. At `STORAGE_SOFT_BYTES` (400 MB, read from D1 after each write) the
 running copy of the Worker that saw this goes counts-only and creates no issues for
 10 minutes. Then the next write checks the size again. Daily rows older than
-`RETENTION_DAYS` (30) and issues not seen for `ISSUE_RETENTION_DAYS` (90) are
+`RETENTION_DAYS` (30) and issues not seen for `ISSUE_RETENTION_DAYS` (90), unless ignored until a later day, are
 deleted by the daily cleanup. When there is more to delete than one run can do,
 old issues wait for the next day.

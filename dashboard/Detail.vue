@@ -118,7 +118,7 @@ async function change(changes) {
             </span>
           </span>
         </div>
-        <div class="flex items-center gap-2 max-sm:order-last">
+        <div class="flex items-center gap-2 max-sm:order-last" :inert="busy">
           <button
             v-if="issue.status !== 'resolved'"
             class="btn primary"
@@ -287,7 +287,7 @@ async function change(changes) {
                 </button>
               </dd>
             </div>
-            <form v-else @submit.prevent="saveFix" @keydown.esc="editingFix = false">
+            <form v-else @submit.prevent="saveFix" @keydown.esc="busy || (editingFix = false)">
               <label>
                 <span class="text-muted">Linked fix</span>
                 <input
@@ -295,12 +295,15 @@ async function change(changes) {
                   v-model="fix"
                   class="field mt-1.5"
                   maxlength="300"
+                  :readonly="busy"
                   placeholder="GitHub address or owner/repo#123"
                 />
               </label>
               <p v-if="fixMessage" role="alert" class="error mt-1.5">{{ fixMessage }}</p>
               <div class="mt-2 flex justify-end gap-2">
-                <button type="button" class="btn" @click="editingFix = false">Cancel</button>
+                <button type="button" class="btn" :disabled="busy" @click="editingFix = false">
+                  Cancel
+                </button>
                 <button class="btn primary" :disabled="busy">Save</button>
               </div>
             </form>

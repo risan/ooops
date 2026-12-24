@@ -320,8 +320,11 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
 // An ignored issue comes back when its time is over or its number of events is reached.
 const IGNORE_ENDS = "(status = 'ignored' AND (ignore_until <= ?11 OR count + excluded.count >= ignore_count))";
+const OPENS = `(${RETURNS} OR ${IGNORE_ENDS})`;
 const NEW_MARK = "hex(randomblob(16))";
 
+// An issue that opens without a sample, because batches arrived together or only
+// counts are stored, gets the next one at once: its last sample time becomes 0.
 const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
@@ -335,13 +338,13 @@ ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   first_release = COALESCE(first_release, last_release, excluded.first_release),
   regressed_at = CASE WHEN ${RETURNS} THEN ?11 ELSE regressed_at END,
   ignore_ended_at = CASE WHEN ${IGNORE_ENDS} THEN ?11 ELSE ignore_ended_at END,
-  alert = CASE WHEN (${RETURNS} OR ${IGNORE_ENDS}) AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
+  alert = CASE WHEN ${OPENS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
   resolved_at = CASE WHEN ${RETURNS} THEN NULL ELSE resolved_at END,
   ignore_until = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_until END,
   ignore_count = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_count END,
-  status = CASE WHEN ${RETURNS} OR ${IGNORE_ENDS} THEN 'open' ELSE status END,
+  status = CASE WHEN ${OPENS} THEN 'open' ELSE status END,
   sample_seq = sample_seq + ?10,
-  last_sample_at = CASE WHEN ?10 = 1 THEN ?11 ELSE last_sample_at END`;
+  last_sample_at = CASE WHEN ?10 = 1 THEN ?11 WHEN ${OPENS} THEN 0 ELSE last_sample_at END`;
 
 // INSERT ... SELECT needs the WHERE clause for SQLite to parse the upsert.
 const SAMPLE_UPSERT = `INSERT INTO samples (issue_id, slot, ts, release, environment, data)

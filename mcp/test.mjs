@@ -165,6 +165,7 @@ test("scopes release/regression and bot filters and restricts mutations", async 
   await call("ignore_issue", { issue_id: 7, ignore_days: 7, ignore_events: 100 });
   await call("link_fix", { issue_id: 7, fix_ref: "owner/project@0123abc" });
   assert.ok((await call("ignore_issue", { issue_id: 7, ignore_days: 0 })).isError);
+  assert.ok((await call("link_fix", { issue_id: 7, fix_ref: "owner/..#12" })).isError);
   assert.ok((await call("link_fix", { issue_id: 7, fix_ref: "https://evil.test" })).isError);
   assert.equal(requests.length, 7);
   assert.equal(requests[0].get("release"), "build&status=ignored");

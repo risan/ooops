@@ -22,32 +22,37 @@ export function ignoredUntil({ status, count, ignore_until: until, ignore_count:
     return "until the next event";
   }
 
-  if (until) {
-    return "until " + new Date(until).toLocaleDateString();
-  }
-
   const left = Math.max(1, limit - count);
-  return `for ${left.toLocaleString()} more ${left === 1 ? "event" : "events"}`;
+  return [
+    until && "until " + new Date(until).toLocaleDateString(),
+    limit && `for ${left.toLocaleString()} more ${left === 1 ? "event" : "events"}`,
+  ]
+    .filter(Boolean)
+    .join(" or ");
 }
+
+const GITHUB_PAGE =
+  /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+\/[\w.-]+)\/(?:(?:pull|issues)\/([1-9]\d*)|commits?\/([a-f0-9]{7,40}))(?=$|[/?#])/i;
 
 // Turns the address of a GitHub page into a short reference. Other text goes to
 // the API as it is, which refuses what it does not know.
 export function fixRef(text) {
-  const [, repo, kind, target] =
-    /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+\/[\w.-]+)\/(pull|issues|commit)\/(\w+)/i.exec(
-      text.trim(),
-    ) ?? [];
+  const address = text.trim();
+  // First as a commit: it can also be a page of a pull request.
+  const commit = address.replace(/\/pull\/\d+\/commits\//i, "/commit/");
+  const [, repo, number, sha] = GITHUB_PAGE.exec(commit) ?? [];
 
   if (!repo) {
-    return text.trim() || null;
+    return address || null;
   }
 
-  return kind.toLowerCase() === "commit" ? `${repo}@${target.toLowerCase()}` : `${repo}#${target}`;
+  return number ? `${repo}#${number}` : `${repo}@${sha.toLowerCase()}`;
 }
 
 // A bare commit does not name its repository, so it has no address.
 export function fixUrl(ref) {
-  const [, repo, mark, target] = /^([\w.-]+\/[\w.-]+)([#@])([a-f0-9]+)$/.exec(ref ?? "") ?? [];
+  const [, repo, mark, target] =
+    /^([\w-]+\/(?!\.{1,2}[#@])[\w.-]+)([#@])([a-f0-9]+)$/.exec(ref ?? "") ?? [];
 
   if (!repo) {
     return null;

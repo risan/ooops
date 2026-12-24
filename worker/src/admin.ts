@@ -20,7 +20,7 @@ import { hashToken, newUploadToken, randomHex } from "./token";
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const STATUSES = new Set(["open", "resolved", "ignored"]);
 const LEVELS = new Set(["error", "warning", "info"]);
-const FIX_REF = /^(?:[a-f0-9]{7,40}|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#[1-9]\d{0,9}|@[a-f0-9]{7,40}))$/;
+const FIX_REF = /^(?:[a-f0-9]{7,40}|[A-Za-z0-9_-]+\/(?!\.{1,2}[#@])[A-Za-z0-9_.-]+(?:#[1-9]\d{0,9}|@[a-f0-9]{7,40}))$/;
 const MAX_FIX_REF = 200;
 const MAX_IGNORE_DAYS = 365;
 const MAX_IGNORE_EVENTS = 1_000_000;
@@ -517,7 +517,7 @@ type StatusChange = { status: string; days: number | null; events: number | null
 function limitField(body: Body, field: string, max: number): number | null | undefined {
   const value = body[field];
 
-  if (value === undefined || value === null) {
+  if (value === undefined) {
     return null;
   }
 
@@ -529,6 +529,10 @@ function parseStatus(body: Body | null): StatusChange | string {
 
   if (!body || typeof status !== "string" || !STATUSES.has(status)) {
     return "status must be open, resolved or ignored";
+  }
+
+  if (body.fix_ref !== undefined) {
+    return "change the status or the fix, not both";
   }
 
   const days = limitField(body, "ignore_days", MAX_IGNORE_DAYS);
@@ -560,10 +564,10 @@ async function changeStatus(env: Env, ids: number[], { status, days, events }: S
        ignore_until = ?4,
        ignore_count = count + ?5
      WHERE id IN (SELECT value FROM json_each(?3))
-     RETURNING id, status, ignore_until, ignore_count`,
+     RETURNING id, status, count, ignore_until, ignore_count`,
   )
     .bind(status, now, JSON.stringify(ids), days === null ? null : now + days * DAY_MS, events)
-    .run<{ id: number; status: string; ignore_until: number | null; ignore_count: number | null }>();
+    .run<{ id: number; status: string; count: number; ignore_until: number | null; ignore_count: number | null }>();
   await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
 
   return result.results;
@@ -607,8 +611,12 @@ export async function updateIssue(env: Env, id: number, body: Body | null): Prom
 }
 
 // null removes the fix.
-async function updateFix(env: Env, id: number, { fix_ref: fix, status }: Body): Promise<Response> {
-  if (status !== undefined || (fix !== null && (typeof fix !== "string" || fix.length > MAX_FIX_REF || !FIX_REF.test(fix)))) {
+async function updateFix(env: Env, id: number, { fix_ref: fix, ...rest }: Body): Promise<Response> {
+  if (Object.keys(rest).length > 0) {
+    return json({ error: "change the status or the fix, not both" }, 400);
+  }
+
+  if (fix !== null && (typeof fix !== "string" || fix.length > MAX_FIX_REF || !FIX_REF.test(fix))) {
     return json({ error: "Use a commit SHA, owner/repo#123 or owner/repo@sha" }, 400);
   }
 

@@ -142,7 +142,7 @@ export async function serve(request, parsedBody, store) {
   server.registerTool("link_fix", {
     description: "Associate a commit SHA, owner/repo#123 or owner/repo@sha with an issue without changing its status. Verify with get_issue and obtain approval first.",
     annotations: write,
-    inputSchema: { issue_id: id, fix_ref: z.string().max(200).regex(/^(?:[a-f0-9]{7,40}|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#[1-9]\d{0,9}|@[a-f0-9]{7,40}))$/) },
+    inputSchema: { issue_id: id, fix_ref: z.string().max(200).regex(/^(?:[a-f0-9]{7,40}|[A-Za-z0-9_-]+\/(?!\.{1,2}[#@])[A-Za-z0-9_.-]+(?:#[1-9]\d{0,9}|@[a-f0-9]{7,40}))$/) },
   }, ({ issue_id, fix_ref }) => run(() => store.update(issue_id, { fix_ref }), ({ ok }) => ({ issue_id, ok })));
 
   server.registerTool("resolve_issue", {
