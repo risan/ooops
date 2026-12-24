@@ -131,7 +131,5 @@ it("names the releases of the project for the filter, newest first", async () =>
     await report(api.key, `${index + 10}aaaaaaaa`, `build-${index}`, 10 + index);
   }
 
-  const { releases } = await list("", api.id);
-  expect(releases).toHaveLength(20);
-  expect(releases[0]).toBe("build-24");
+  expect((await list("", api.id)).releases).toEqual(Array.from({ length: 20 }, (_, index) => `build-${24 - index}`));
 });

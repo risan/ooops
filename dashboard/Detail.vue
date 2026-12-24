@@ -187,15 +187,15 @@ async function change(status) {
             <div class="flex justify-between gap-4">
               <dt class="text-muted shrink-0">Latest release</dt>
               <dd class="font-mono text-right wrap-anywhere">
-                <a
+                <button
                   v-if="issue.last_release"
-                  href="#/issues"
+                  type="button"
                   title="Show all issues of this release"
-                  class="underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
+                  class="text-right underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
                   @click="showRelease(issue.project_id, issue.last_release)"
                 >
                   {{ issue.last_release }}
-                </a>
+                </button>
                 <template v-else>Unversioned</template>
               </dd>
             </div>
@@ -205,14 +205,14 @@ async function change(status) {
             >
               <dt class="text-muted shrink-0">First release</dt>
               <dd class="font-mono text-right wrap-anywhere">
-                <a
-                  href="#/issues"
+                <button
+                  type="button"
                   title="Show all issues of this release"
-                  class="underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
+                  class="text-right underline decoration-zinc-300 underline-offset-2 hover:decoration-current"
                   @click="showRelease(issue.project_id, issue.first_release)"
                 >
                   {{ issue.first_release }}
-                </a>
+                </button>
               </dd>
             </div>
             <div v-if="issue.regressed_at" class="flex justify-between gap-4">

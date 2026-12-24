@@ -44,6 +44,7 @@ watch(
     if (projects.value && filters.value.project !== project.value) {
       filters.value.project = project.value;
       filters.value.release = "";
+      releases.value = [];
       filters.value.offset = 0;
     }
   },
@@ -213,6 +214,7 @@ function search() {
       <Picker
         v-if="environmentOptions.length > 1"
         v-model="filters.environment"
+        class="max-sm:min-w-40"
         label="Filter by environment"
         :options="environmentOptions"
         :icon="Globe"
@@ -220,7 +222,7 @@ function search() {
       <Picker
         v-if="releaseOptions.length > 1"
         v-model="filters.release"
-        class="max-w-44"
+        class="max-w-44 max-sm:min-w-40"
         label="Filter by release"
         :options="releaseOptions"
         :icon="Tag"

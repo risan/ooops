@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { glob, readFile } from "node:fs/promises";
 import { effectScope, nextTick, ref } from "vue";
 import { session, api } from "../../../dashboard/api.js";
-import { useResource } from "../../../dashboard/data.js";
+import { clearFilters, filters, showRelease, useResource } from "../../../dashboard/data.js";
 
 test("dashboard treats event values as text under the production CSP", async () => {
   const source = new URL("../../../dashboard/", import.meta.url);
@@ -70,4 +70,23 @@ test("optional map failures preserve a loaded issue but still honor Access redir
   request.mock.mockImplementation(async () => new Response(null, { status: 302 }));
   await assert.rejects(read(), /reconnect/);
   assert.equal(session.problem, "expired");
+});
+
+test("a release on an issue page opens the list of its project with only that filter", (t) => {
+  const stored = new Map();
+  globalThis.localStorage = { setItem: (key, value) => stored.set(key, value) };
+  globalThis.location = { hash: "#/issue/7" };
+  t.after(() => {
+    delete globalThis.localStorage;
+    delete globalThis.location;
+  });
+  Object.assign(filters.value, { project: "all", q: "old", level: "info", bots: "hide", environment: "qa", regressed: true, offset: 50, sort: "count" });
+  showRelease(3, "v1");
+  const empty = { level: "", bots: "all", environment: "", regressed: false, q: "", offset: 0, sort: "count", project: "3" };
+  assert.deepEqual({ ...filters.value }, { ...empty, release: "v1", status: "" });
+  assert.equal(stored.get("snag.project"), "3");
+  assert.equal(location.hash, "#/issues");
+
+  clearFilters();
+  assert.deepEqual({ ...filters.value }, { ...empty, release: "", status: "open" });
 });

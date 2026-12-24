@@ -76,10 +76,11 @@ export function clearFilters() {
   Object.assign(filters.value, noFilters);
 }
 
-// Releases belong to one project, so the list switches to it.
+// Opens the list. Releases belong to one project, so the list switches to it.
 export function showRelease(projectId, release) {
   const project = String(projectId);
   localStorage.setItem("snag.project", project);
   Object.assign(filters.value, noFilters, { project, release, status: "" });
+  location.hash = "#/issues";
 }
 export const days = ref(30);
