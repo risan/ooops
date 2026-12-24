@@ -50,6 +50,10 @@ it("keeps only the name of an error that can be a class", () => {
 
 it("keeps the names in a path and hides values", () => {
   expect(redactPath("/en/currency/usd-2/")).toBe("/en/currency/usd-2/");
+  // Encoded, also in part, twice, or in a way that nobody can read.
+  expect(redactPath("/u/%2B62812/%31%32%33/1%32/%62udi/%40budi/a%2Fb/%2531/%FF/%5Cx/%C3%A9")).toBe(
+    "/u/<n>/<n>/<n>/%62udi/<email>/<text>/<text>/<text>/<text>/<text>",
+  );
   expect(redactPath("/plans/125000/%22Budi.jpg%22/budi@example.test/Budi%20S/+62812?q=Budi#Budi")).toBe("/plans/<n>/<text>/<email>/<text>/<n>");
 });
 

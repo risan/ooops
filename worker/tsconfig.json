@@ -12,5 +12,7 @@
     "noUncheckedIndexedAccess": true,
     "types": ["@cloudflare/vitest-plugin/types"]
   },
-  "include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts"]
+  "include": ["worker-configuration.d.ts", "src/**/*.ts", "test/**/*.ts"],
+  // It imports the client, whose browser parts need the DOM types.
+  "exclude": ["test/worker-client.test.ts"]
 }
