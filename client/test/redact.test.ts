@@ -201,3 +201,13 @@ it("keeps the shape of the browser's steps and hides values in their paths", asy
   const [item] = JSON.parse(bodies[0]!).items;
   expect(item.sample.breadcrumbs.map((step: { message: string }) => step.message)).toEqual(["/u/<email>", "/plans/<n>/<text>/", "GET /files/<text>/<n> · 404"]);
 });
+
+it("keeps the frames of a Cloudflare Worker", () => {
+  const frames = [
+    "    at handlePublic (index.js:5322:11)",
+    "    at async Object.fetch (chunk-B1x.mjs:30:1)",
+    "    at index.js:9:9",
+    "    at D1Database._sendOrThrow (cloudflare-internal:d1-api:140:19)",
+  ];
+  expect(redactFrames([...frames, "    at open (Budi Santoso.js:1:2)", "    at open (Budi.jpg:1:2)", "    at open (index.js)"].join("\n"))).toEqual(frames);
+});

@@ -15,7 +15,9 @@ const QUOTED = /(^|\W)["'`“„‘«](?:[^]*[^\\])?["'`”“’»](?!\w)/;
 const NEVER_CLOSED = /(^|\W)["'`“„‘«][^]*$/;
 const ERROR_NAME = /^[A-Za-z_$][\w$]{0,60}$/;
 const FUNCTION_NAME = /^(?:(?:async|new|get|set)\s)*[\w$.<>#*/]{1,200}(?: \[as [\w$.#<>]{1,200}\])?$/;
-const BUILT_IN = /^(?:<anonymous>|\[native code\]|native|node:[\w/.-]+)(?::\d+){0,2}$/;
+const BUILT_IN = /^(?:<anonymous>|\[native code\]|native|(?:node|cloudflare|cloudflare-internal):[\w/.-]+)(?::\d+){0,2}$/;
+// Code in a Cloudflare Worker has no address, only a file name such as index.js.
+const MODULE = /^[\w-]+(?:\.[\w-]+)*\.[cm]?js(?::\d+){1,2}$/;
 
 // A message without what a visitor can put into it: quoted text, links and paths,
 // email addresses and numbers.
@@ -66,7 +68,7 @@ export function redactPath(path: string): string {
 }
 
 function redactLocation(location: string): string | undefined {
-  if (BUILT_IN.test(location)) {
+  if (BUILT_IN.test(location) || MODULE.test(location)) {
     return location;
   }
 

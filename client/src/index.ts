@@ -3,7 +3,7 @@ import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
-export const SDK_NAME = "ooops-js/0.4.0";
+export const SDK_NAME = "ooops-js/0.4.1";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
