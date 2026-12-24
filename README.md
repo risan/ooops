@@ -18,7 +18,8 @@ something new breaks.
 - **Your own work stays out.** The client sends nothing from environments that you
   choose, such as development, and the issue list can show one environment.
 - **Email alerts** for new errors, for resolved ones that come back, and for known
-  ones that suddenly happen much more often.
+  ones that suddenly happen much more often, only from the environments you choose.
+  You also get one when Ooops! itself reaches a limit and stops recording.
 - **Quick to tidy up.** Resolve or ignore many issues at once, or ignore one for a
   week or for its next 100 events.
 - **MCP server**, so that Claude Code, Codex or Cursor can look into an issue.

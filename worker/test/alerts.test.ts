@@ -627,7 +627,7 @@ describe("the cron", () => {
 });
 
 describe("mail text", () => {
-  const steady = { grown_at: null, grown_to: null, grown_from: null, ignore_ended_at: null };
+  const steady = { grown_at: null, grown_to: null, grown_from: null, ignore_ended_at: null, environments: "[]" };
   const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, url, text]) => `${text} ${url}`);
 
   it("cannot hold links, extra lines or hidden characters", () => {
@@ -747,6 +747,19 @@ describe("mail text", () => {
 
     const later = [issue, { ...issue, regressed_at: NOON + 1 }, { ...issue, grown_at: NOON + 1 }];
     expect(compose(later).subject).toBe("1 issue came back, 1 no longer ignored, 1 growing in web");
+  });
+
+  it("names every environment, also after a long or hostile one", () => {
+    const issue = {
+      id: 7, alert: "x", project_name: "web", level: "error", type: null, message: "x", count: 1, first_seen: NOON, last_release: null,
+      regressed_at: null, traffic: 2, ...steady, environments: JSON.stringify(["a".repeat(200), "<b>evil.test", "production"]),
+    };
+    const { text, html } = compose([issue]);
+
+    expect(text).toContain(`| in ${"a".repeat(30)}, <b>evil[.]test, production\n`);
+    expect(html).toContain("&lt;b&gt;evil");
+    expect(html).not.toContain("evil.test");
+    expect(html).toContain(", production &middot;");
   });
 
   it("keeps ordinary messages readable and cuts long ones", () => {

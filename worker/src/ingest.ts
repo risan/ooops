@@ -73,6 +73,7 @@ type ExistingIssue = {
   count: number;
   ignore_until: number | null;
   ignore_count: number | null;
+  quiet: number;
 };
 
 function reply(body: unknown, status: number): Response {
@@ -291,10 +292,11 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
     return cached.project;
   }
 
-  const project = await db
-    .prepare("SELECT id, daily_item_cap, daily_new_issue_cap, max_issues FROM projects WHERE public_key = ?")
+  const row = await db
+    .prepare("SELECT id, daily_item_cap, daily_new_issue_cap, max_issues, alert_environments FROM projects WHERE public_key = ?")
     .bind(key)
-    .first<CachedProject>();
+    .first<Omit<CachedProject, "alert_environments"> & { alert_environments: string }>();
+  const project = row && { ...row, alert_environments: JSON.parse(row.alert_environments) as string[] };
 
   memory.projects.delete(key);
 
@@ -317,16 +319,20 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 
 // A resolved issue returns, unless the event comes from a client that started
 // before the issue was resolved: a tab still running the old code.
-const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
+const NEW_CODE = "(resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at)";
+const RETURNS = `(status = 'resolved' AND ${NEW_CODE})`;
 // An ignored issue comes back when its time is over or its number of events is reached.
 const IGNORE_ENDS = "(status = 'ignored' AND (ignore_until <= ?11 OR count + excluded.count >= ignore_count))";
 const OPENS = `(${RETURNS} OR ${IGNORE_ENDS})`;
+// The first event from an environment that sends emails, for an issue without one so far.
+// An issue that returned quietly keeps resolved_at, so that an old tab does not count here.
+const SPEAKS = `(?15 = 1 AND status = 'open' AND quiet = 1 AND ${NEW_CODE})`;
 const NEW_MARK = "hex(randomblob(16))";
 
-// An issue that opens without a sample, because batches arrived together or only
+// An issue that opens or speaks without a sample, because batches arrived together or only
 // counts are stored, gets the next one at once: its last sample time becomes 0.
-const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END)
+const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments, quiet)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' AND ?15 = 1 THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END, 1 - ?15)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   count = count + excluded.count,
   last_seen = MAX(last_seen, excluded.last_seen),
@@ -338,13 +344,14 @@ ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   first_release = COALESCE(first_release, last_release, excluded.first_release),
   regressed_at = CASE WHEN ${RETURNS} THEN ?11 ELSE regressed_at END,
   ignore_ended_at = CASE WHEN ${IGNORE_ENDS} THEN ?11 ELSE ignore_ended_at END,
-  alert = CASE WHEN ${OPENS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
-  resolved_at = CASE WHEN ${RETURNS} THEN NULL ELSE resolved_at END,
+  alert = CASE WHEN level != 'info' AND ((${OPENS} AND ?15 = 1) OR ${SPEAKS}) THEN ${NEW_MARK} ELSE alert END,
+  quiet = CASE WHEN ${OPENS} THEN 1 - ?15 WHEN ${SPEAKS} THEN 0 ELSE quiet END,
+  resolved_at = CASE WHEN (${RETURNS} AND ?15 = 1) OR ${SPEAKS} THEN NULL ELSE resolved_at END,
   ignore_until = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_until END,
   ignore_count = CASE WHEN ${IGNORE_ENDS} THEN NULL ELSE ignore_count END,
   status = CASE WHEN ${OPENS} THEN 'open' ELSE status END,
   sample_seq = sample_seq + ?10,
-  last_sample_at = CASE WHEN ?10 = 1 THEN ?11 WHEN ${OPENS} THEN 0 ELSE last_sample_at END`;
+  last_sample_at = CASE WHEN ?10 = 1 THEN ?11 WHEN ${OPENS} OR ${SPEAKS} THEN 0 ELSE last_sample_at END`;
 
 // INSERT ... SELECT needs the WHERE clause for SQLite to parse the upsert.
 const SAMPLE_UPSERT = `INSERT INTO samples (issue_id, slot, ts, release, environment, data)
@@ -406,7 +413,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       )
       .bind(project.id, today),
     db
-      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at, count, ignore_until, ignore_count FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
+      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at, count, ignore_until, ignore_count, quiet FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
       .bind(project.id, ...fingerprints),
     // Not from the 60 s project cache: the count moves with every new issue.
     db.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id),
@@ -441,6 +448,9 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     ? 0
     : Math.max(0, Math.min(project.max_issues - issueCount, project.daily_new_issue_cap - usage.project_new_issues));
 
+  // An event without an environment sends emails: nothing says it should not.
+  const sendsMail = project.alert_environments.length === 0 || batch.environment === null ||
+    project.alert_environments.includes(batch.environment);
   const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 };
   const statements: D1PreparedStatement[] = [];
   let accepted = 0;
@@ -454,8 +464,11 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       continue;
     }
 
-    const returns = issue !== undefined && (isReturn(issue, batch.startedAt) || ignoreEnds(issue, item.count, now));
-    const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, returns, now);
+    // Each reason for an email also stores a sample of the event that caused it.
+    const opens = issue !== undefined && (
+      isReturn(issue, batch.startedAt) || ignoreEnds(issue, item.count, now) || (sendsMail && speaks(issue, batch.startedAt))
+    );
+    const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, opens, now);
 
     statements.push(
       db
@@ -475,6 +488,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
           item.botCount,
           batch.startedAt,
           batch.environment,
+          sendsMail ? 1 : 0,
         ),
     );
 
@@ -507,7 +521,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const fingerprintList = JSON.stringify(fingerprints);
 
   // Without daily counts there is nothing to compare.
-  if (!countsOnly) {
+  if (!countsOnly && sendsMail) {
     statements.push(db.prepare(GROWTH_UPDATE).bind(project.id, fingerprintList, now, today));
   }
 
@@ -544,7 +558,16 @@ function noteStorageSize(env: Env, results: D1Result[], now: number): void {
 // The same rule as RETURNS, on the row as it was read. The upsert decides;
 // this only chooses the sample and the write estimate.
 function isReturn(issue: ExistingIssue, startedAt: number | null): boolean {
-  return issue.status === "resolved" && (issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at);
+  return issue.status === "resolved" && runsNewCode(issue, startedAt);
+}
+
+// The same as SPEAKS, for an event from an environment that sends emails.
+function speaks(issue: ExistingIssue, startedAt: number | null): boolean {
+  return issue.status === "open" && issue.quiet === 1 && runsNewCode(issue, startedAt);
+}
+
+function runsNewCode(issue: ExistingIssue, startedAt: number | null): boolean {
+  return issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at;
 }
 
 // The same as IGNORE_ENDS, on the row as it was read.
@@ -555,12 +578,12 @@ function ignoreEnds(issue: ExistingIssue, count: number, now: number): boolean {
   );
 }
 
-function shouldSample(issue: ExistingIssue | undefined, returns: boolean, now: number): boolean {
+function shouldSample(issue: ExistingIssue | undefined, opens: boolean, now: number): boolean {
   if (!issue) {
     return true;
   }
 
-  if (returns) {
+  if (opens) {
     return true;
   }
 

@@ -1,15 +1,44 @@
 import { ref } from "vue";
 import { api } from "./api.js";
 
+// The names in a text field, separated by commas.
+export function environmentNames(text) {
+  return [
+    ...new Set(
+      text
+        .split(",")
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function alertText(names) {
+  return names?.join(", ") ?? "";
+}
+
 // The request of each action, and the view that shows its result. The dialog
 // closes after an action without a view.
 const actions = {
-  create: { method: "POST", body: (project) => project, view: "setup" },
+  create: {
+    method: "POST",
+    body: ({ name, daily_item_cap }) => ({ name, daily_item_cap }),
+    view: "setup",
+  },
   limits: {
-    body: ({ daily_item_cap, daily_new_issue_cap, max_issues }) => ({
+    body: ({
       daily_item_cap,
       daily_new_issue_cap,
       max_issues,
+      alert_environments,
+      alert_text,
+    }) => ({
+      daily_item_cap,
+      daily_new_issue_cap,
+      max_issues,
+      // Only when it was edited: another tab may have changed it.
+      alert_environments:
+        alert_text === alertText(alert_environments) ? undefined : environmentNames(alert_text),
     }),
   },
   rotate: { body: () => ({ rotate_key: true }), view: "setup" },
@@ -38,7 +67,7 @@ export function useProjectDialog(data, refresh) {
   }
 
   function show(mode, item) {
-    project.value = { ...item };
+    project.value = { ...item, alert_text: alertText(item.alert_environments) };
     message.value = "";
     view.value = mode;
   }

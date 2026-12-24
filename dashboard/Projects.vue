@@ -3,7 +3,7 @@ import { ref, nextTick, computed } from "vue";
 import { Plus, Folder, ChevronRight, X, Copy, Trash2 } from "@lucide/vue";
 import { api } from "./api";
 import { useResource } from "./data";
-import { useProjectDialog } from "./project-dialog";
+import { environmentNames, useProjectDialog } from "./project-dialog";
 import { when } from "./time";
 const { data, error, refresh } = useResource("/api/admin/projects");
 const { view, project, message, notice, show, close, change } = useProjectDialog(data, refresh);
@@ -17,6 +17,27 @@ const busy = ref(false);
 const savedCap = ref(0);
 const visible = ref(false);
 const copied = ref(false);
+// The environments of the open project. A misspelled name would stop its emails.
+const known = ref(null);
+const unseen = computed(() =>
+  known.value
+    ? environmentNames(project.value.alert_text ?? "").filter((name) => !known.value.includes(name))
+    : [],
+);
+async function loadEnvironments(id) {
+  known.value = null;
+  const query = new URLSearchParams({ project_id: id, limit: 1 });
+  try {
+    const { environments } = await api("GET", "/api/admin/issues?" + query, undefined, {
+      optional: true,
+    });
+    if (project.value.id === id) {
+      known.value = environments;
+    }
+  } catch {
+    // The names are only a hint, so the settings work without them.
+  }
+}
 const title = computed(() =>
   view.value === "create"
     ? "Create project"
@@ -54,6 +75,9 @@ function dismiss(event) {
 
 function open(mode, item = { name: "", daily_item_cap: 5000 }) {
   show(mode, item);
+  if (mode === "manage") {
+    loadEnvironments(item.id);
+  }
 
   return reveal();
 }
@@ -416,8 +440,26 @@ async function save(action) {
                 />
               </label>
             </div>
+            <div>
+              <label>
+                Environments that send emails
+                <input
+                  v-model="project.alert_text"
+                  class="field"
+                  maxlength="2100"
+                  placeholder="All environments"
+                />
+              </label>
+              <p class="sub mt-1.5">
+                Separate names with commas, or leave this empty for all.
+                <template v-if="known?.length">Seen so far: {{ known.join(", ") }}.</template>
+              </p>
+              <p v-if="unseen.length" role="status" class="sub text-amber-800">
+                Not among the names seen most: {{ unseen.join(", ") }}. Check the spelling.
+              </p>
+            </div>
             <div class="flex gap-2 flex-wrap">
-              <button class="btn primary" :disabled="busy">Save limits</button>
+              <button class="btn primary" :disabled="busy">Save settings</button>
               <button class="btn" type="button" :disabled="busy" @click="save('rotate')">
                 Rotate key
               </button>

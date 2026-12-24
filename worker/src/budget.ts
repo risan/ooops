@@ -7,6 +7,8 @@ export type CachedProject = {
   daily_item_cap: number;
   daily_new_issue_cap: number;
   max_issues: number;
+  // Empty: every environment sends emails.
+  alert_environments: string[];
 };
 
 // Per-isolate memory. It saves D1 queries; it is never the source of truth,
