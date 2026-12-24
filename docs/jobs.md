@@ -4,7 +4,7 @@ A job that never starts causes no error, so an error tracker does not see it. Oo
 watch for that: your job reports each run that ended well, and you get an email when the next
 report is late.
 
-In a Cloudflare Worker, with the [client for Workers](client.md#cloudflare-workers):
+This needs client 0.7.0. In a Cloudflare Worker, with the [client for Workers](client.md#cloudflare-workers):
 
 ```js
 export default errors.watch({

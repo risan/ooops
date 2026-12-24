@@ -627,7 +627,7 @@ describe("the cron", () => {
 });
 
 describe("mail text", () => {
-  const steady = { grown_at: null, grown_to: null, grown_from: null, ignore_ended_at: null, visits: null, visits_since: null, environments: "[]" };
+  const steady = { grown_at: null, grown_to: null, grown_from: null, ignore_ended_at: null, visits: null, visit_events: 0, environments: "[]" };
   const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, url, text]) => `${text} ${url}`);
 
   it("cannot hold links, extra lines or hidden characters", () => {

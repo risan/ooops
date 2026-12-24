@@ -4,7 +4,7 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
-{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.5.0",
+{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.7.0",
   "age": 30000,
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12, "visits": 1,
@@ -20,7 +20,7 @@ to `count`: how many page visits had their first event of this kind in this batc
 A run of a [scheduled job](jobs.md) goes to the same address, with `job` in place of `items`:
 
 ```
-{ "environment": "production", "sdk": "ooops-js/0.5.0", "job": { "name": "daily digest", "every": 1440 } }
+{ "environment": "production", "sdk": "ooops-js/0.7.0", "job": { "name": "daily digest", "every": 1440 } }
 -> 202 {"accepted": 1}   (0 from an environment that sends no emails)
 ```
 
@@ -59,7 +59,7 @@ PATCH  /api/admin/projects/:id {create_upload_token: true} or {rotate_upload_tok
        create gives 409 when there is a token already
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
 GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&environment=&release=&regressions=1&q=&sort=last_seen|count|visits&limit=1..100&offset=
-GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
+GET    /api/admin/issues/:id             -> issue (has_releases tells whether next_release is possible), samples, last 30 days of counts
 PATCH  /api/admin/issues/:id {status: open|resolved|ignored, ignore_days?, ignore_events?, next_release?: true} or {fix_ref: string|null}
 PATCH  /api/admin/issues     {ids: [1..100 ids], status, ignore_days?, ignore_events?, next_release?: true} -> {changed}; unknown ids are skipped
 PUT    /api/admin/source-maps {project_id, release, asset, map}

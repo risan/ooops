@@ -391,7 +391,7 @@ async function save(action) {
             Created {{ when(project.created_at) }}
             <template v-if="project.client">· Client {{ project.client }}</template>
           </p>
-          <p v-if="project.client_outdated" class="sub text-amber-800">
+          <p v-if="project.client_outdated && data" class="sub text-amber-800">
             Version {{ data.latest_client }} is out. Run
             <code>npm run export:app -- /path/to/app/src/vendor/ooops</code>
             in a clean checkout of Ooops, then deploy the app.

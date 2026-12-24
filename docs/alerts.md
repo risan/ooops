@@ -132,12 +132,12 @@ this feature send no age, so their events always reopen.
 ## Resolved in the next release
 
 Use **Resolve in next release** when the fix is not live yet. Ooops! then remembers the
-releases that the project has at that moment, at most the 30 newest, and their
-events never reopen the issue. An event from any other release does, except from a page that was
-already open. The issue says after which release it counts as fixed.
+releases that the project has at that moment, and their events never reopen the issue. An event
+from any other release does, also from a page that was already open. The issue says after which release it counts as fixed.
 
 - The app must send a `release` that changes with each deploy. In a project without one
-  the choice is not possible. An event without a release reopens the issue.
+  the choice is not possible. An event without a release follows the rule of a normal resolve.
+- Ooops! remembers the 100 newest releases that sent an error. An error from an older one reopens the issue.
 - Ooops! knows a release from its [source maps](../SOURCEMAPS.md) or from an error. Without uploaded maps
   it does not know a live release that had no error yet, so the first error from
   that release reopens the issue.

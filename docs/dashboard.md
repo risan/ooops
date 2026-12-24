@@ -23,7 +23,7 @@ after which the issue [opens again](alerts.md#ignored-issues).
 
 **Page visits** says in how many opened pages an issue happened, so one tab with a loop counts once.
 It counts pages, not people: opening the next page of a site is a new visit. It needs client
-0.5.0, and errors of a server have none. For an older issue the number starts later than its events, and the issue
+0.6.0, and errors of a server have none. For an older issue the number starts later than its events, and the issue
 page says when.
 
 On an issue page, **Linked fix** holds the pull request, issue or commit that fixes

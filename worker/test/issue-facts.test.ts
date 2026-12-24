@@ -57,7 +57,27 @@ describe("page visits", () => {
 
   it("add up when one batch names an issue twice", async () => {
     await ingest(web.key, [item({ visits: 1 }), item({ visits: 0 }), item()]);
+    expect(await row()).toMatchObject({ count: 3, visits: 1, visit_events: 2 });
+  });
+
+  it("are at least one for a new issue, because an earlier event may have found no room", async () => {
+    await send({ visits: 0 });
     expect((await row()).visits).toBe(1);
+  });
+
+  it("come with the answer of a status change", async () => {
+    await send({ visits: 1 });
+    const { id } = await row();
+    await send({ visits: 1 });
+    expect((await admin("PATCH", `/issues/${id}`, { status: "resolved" })).body).toMatchObject({ count: 2, visits: 2, visits_since: NOON });
+  });
+
+  it.each([[[1, undefined]], [[undefined, 1]]])("know whether they cover every event, for %j", async (order) => {
+    for (const visits of order) {
+      await send({ visits });
+    }
+
+    expect(await row()).toMatchObject({ count: 2, visits: 1, visit_events: 1 });
   });
 
   it.each([-1, 2, 0.5, "1", true])("cannot be %j for one event", async (visits) => {
@@ -74,12 +94,12 @@ describe("page visits", () => {
   it("are in the email only when they cover every event", () => {
     const issue: Waiting = {
       id: 1, alert: "x", project_name: "web", level: "error", type: null, message: "x", count: 1200, first_seen: NOON, last_release: null, regressed_at: null,
-      ignore_ended_at: null, environments: "[]", traffic: 2, grown_at: null, grown_to: null, grown_from: null, visits: 1, visits_since: NOON,
+      ignore_ended_at: null, environments: "[]", traffic: 2, grown_at: null, grown_to: null, grown_from: null, visits: 1, visit_events: 1200,
     };
 
     expect(compose([issue]).text).toContain("| 1,200 events in 1 page visit |");
-    expect(compose([{ ...issue, visits_since: NOON + 1 }]).text).toContain("| 1,200 events |");
-    expect(compose([{ ...issue, visits: null, visits_since: null }]).text).toContain("| 1,200 events |");
+    expect(compose([{ ...issue, visit_events: 1199 }]).text).toContain("| 1,200 events |");
+    expect(compose([{ ...issue, visits: null, visit_events: 0 }]).text).toContain("| 1,200 events |");
   });
 });
 
@@ -97,7 +117,7 @@ describe("resolved in the next release", () => {
     // Live, but without any error so far.
     await addMap(web.id, "r2", NOON + 30 * MINUTE);
     const { id } = await row();
-    expect(await resolveNext(id)).toEqual({ status: 200, body: { ok: true, id, status: "resolved", count: 1, ignore_until: null, ignore_count: null, resolved_after: "r2" } });
+    expect(await resolveNext(id)).toEqual({ status: 200, body: { ok: true, id, status: "resolved", count: 1, ignore_until: null, ignore_count: null, resolved_after: "r2", visits: null, visits_since: null } });
     setNow(NOON + 90 * MINUTE);
 
     // Pages that were opened after the resolve, but before the deploy.
@@ -111,10 +131,16 @@ describe("resolved in the next release", () => {
     expect((await admin("GET", `/issues/${id}`)).body.issue).toMatchObject({ resolved_after: null });
   });
 
-  it("stays resolved for an unknown release in a page from before, and returns without a release", async () => {
-    await resolveNext((await row()).id);
+  it("returns with an unknown release also in a page from before, and without a release only in a later page", async () => {
+    const { id } = await row();
+    await resolveNext(id);
     setNow(NOON + 70 * MINUTE);
-    await send("r0", { age: 15 * MINUTE });
+    await send("r2", { age: 15 * MINUTE });
+    expect((await row()).status).toBe("open");
+
+    await resolveNext(id);
+    setNow(NOON + 80 * MINUTE);
+    await send(null, { age: 15 * MINUTE });
     expect((await row()).status).toBe("resolved");
 
     await send(null, { age: MINUTE });
@@ -150,17 +176,64 @@ describe("resolved in the next release", () => {
     expect((await row()).status).toBe("open");
   });
 
-  it("keeps the 30 newest releases, the newest first", async () => {
-    for (let n = 1; n <= 40; n += 1) {
-      await addMap(web.id, `m${n}`, NOON + n * 1000);
-    }
+  it("knows each release that sent an event, the newest first", async () => {
+    // The issue itself only shows r1 and r3 after this.
+    setNow(NOON + 61 * MINUTE);
+    await send("r2");
+    setNow(NOON + 62 * MINUTE);
+    const counted = countingEnv();
+    await ingest(web.key, [item()], counted, { release: "r3" });
+    // The issue, its day, the usage and once the release.
+    expect(counted.rowsWritten()).toBe(4);
+    expect(await env.DB.prepare("SELECT rows_written FROM usage_daily WHERE project_id = ?").bind(web.id).first("rows_written")).toBeGreaterThanOrEqual(4 * 3);
+    await ingest(web.key, [item()], counted, { release: "r3" });
+    expect(counted.rowsWritten()).toBe(7);
 
+    await addMap(web.id, "m1", NOON + 30 * MINUTE);
     const { id } = await row();
     await resolveNext(id);
-    const releases = JSON.parse(String((await row()).resolved_releases));
-    expect(releases).toHaveLength(30);
-    expect(releases.slice(0, 2)).toEqual(["m40", "m39"]);
-    expect((await admin("GET", "/issues?project_id=all&status=resolved")).body.issues[0].resolved_after).toBe("m40");
+    expect((await row()).resolved_releases).toBe('["r3","r2","m1","r1"]');
+    await send("r2");
+    expect((await row()).status).toBe("resolved");
+    expect((await admin("GET", "/issues?project_id=all&status=resolved")).body.issues[0].resolved_after).toBe("r3");
+  });
+
+  it("remembers the 100 newest releases of a project", async () => {
+    const pairs = JSON.stringify(Array.from({ length: 100 }, (_, n) => [`o${n}`, n]));
+    await env.DB.prepare("UPDATE projects SET releases = ? WHERE id = ?").bind(pairs, web.id).run();
+    await Promise.all([send("r1"), send("r1")]);
+    const releases = JSON.parse(String(await env.DB.prepare("SELECT releases FROM projects WHERE id = ?").bind(web.id).first("releases")));
+    expect(releases).toHaveLength(100);
+    expect([releases[0], releases[99]]).toEqual([["o1", 1], ["r1", NOON + 60 * MINUTE]]);
+  });
+
+  it("keeps its releases when it is repeated, alone and with others", async () => {
+    const { id } = await row();
+    await resolveNext(id);
+    await ingest(web.key, [item({ fp: "aaaaaaaa" })], env, { release: "r2" });
+    setNow(NOON + 70 * MINUTE);
+    await resolveNext(id);
+    await admin("PATCH", "/issues", { ids: [id, (await row("aaaaaaaa")).id], status: "resolved", next_release: true });
+    expect(await row()).toMatchObject({ resolved_at: NOON + 60 * MINUTE, resolved_releases: '["r1"]' });
+    expect(await row("aaaaaaaa")).toMatchObject({ resolved_at: NOON + 70 * MINUTE, resolved_releases: '["r2","r1"]' });
+    await send("r2");
+    expect((await row()).status).toBe("open");
+  });
+
+  it("is offered by the same rule that allows it", async () => {
+    const shop = await createProject("shop");
+    await ingest(shop.key, [item()], env, { release: null });
+    const { id } = await row(FP, shop.id);
+    const offered = async () => [
+      (await admin("GET", `/issues/${id}`)).body.issue.has_releases,
+      (await admin("GET", "/projects")).body.projects.find((project: { id: number }) => project.id === shop.id).has_releases,
+    ];
+    await addMap(shop.id, "m1", NOON + 55 * MINUTE);
+    expect(await offered()).toEqual([false, false]);
+    expect((await resolveNext(id)).status).toBe(409);
+    setNow(NOON + 65 * MINUTE);
+    expect(await offered()).toEqual([true, true]);
+    expect((await resolveNext(id)).body.resolved_after).toBe("m1");
   });
 
   it("changes nothing in a project without releases", async () => {
@@ -199,6 +272,10 @@ describe("resolved in the next release", () => {
     expect(await row()).toMatchObject({ status: "open", quiet: 1, alert: null });
     await send("r1", { environment: "production" });
     expect(await row()).toMatchObject({ quiet: 1, alert: null });
+    // Not either when the old release sends many more than on any day before.
+    setNow(NOON + 26 * 60 * MINUTE);
+    await ingest(web.key, [item({ count: 5000 })], env, { release: "r1", environment: "production" });
+    expect(await row()).toMatchObject({ quiet: 1, alert: null, grown_at: null });
     await send("r2", { environment: "production" });
     expect(await row()).toMatchObject({ quiet: 0, alert: MARK, resolved_releases: null });
   });
@@ -221,6 +298,15 @@ describe("the client version of a project", () => {
     await send(`ooops-js/${version}`);
     await send("ooops-js/0.4.1");
     expect(await client()).toMatchObject({ found: version, outdated: false });
+  });
+
+  it("is unknown after a month without errors, also before the cleanup", async () => {
+    await send("ooops-js/0.2.0");
+    setNow(NOON + 29 * 24 * 60 * MINUTE);
+    expect((await client()).found).toBe("0.2.0");
+    setNow(NOON + 30 * 24 * 60 * MINUTE);
+    cookie = await login();
+    expect((await client()).found).toBeNull();
   });
 
   it.each(["ooops-js/999.0.0", "ooops-js/0.1", "other/0.1.0", 7, null, undefined])("ignores %j", async (sdk) => {

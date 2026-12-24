@@ -23,7 +23,7 @@ export type Waiting = {
   grown_to: number | null;
   grown_from: number | null;
   visits: number | null;
-  visits_since: number | null;
+  visit_events: number;
 };
 
 type State = "new" | "returned" | "unignored" | "growing";
@@ -103,8 +103,8 @@ function since(issue: Waiting): string {
 
 function events(issue: Waiting): string {
   if (stateOf(issue) !== "growing" || issue.grown_to === null) {
-    // Only when no event came before the client counted visits.
-    const visits = issue.visits && issue.visits_since === issue.first_seen ? ` in ${quantity(issue.visits, "page visit")}` : "";
+    // Only when every event came from a client that counts visits.
+    const visits = issue.visits && issue.visit_events === issue.count ? ` in ${quantity(issue.visits, "page visit")}` : "";
 
     return quantity(issue.count, "event") + visits;
   }
