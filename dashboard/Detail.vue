@@ -126,7 +126,10 @@ async function change(changes) {
             @click="change({ status: 'resolved' })"
           >
             <Check />
-            Resolve issue
+            <span>
+              Resolve
+              <span class="max-sm:hidden">issue</span>
+            </span>
           </button>
           <button
             v-if="issue.status !== 'open'"
@@ -141,7 +144,6 @@ async function change(changes) {
             v-if="issue.status !== 'ignored'"
             model-value=""
             label="Ignore"
-            class="max-sm:min-w-40"
             :options="ignoreOptions"
             :icon="BellOff"
             @update:model-value="change(ignoreBody($event))"
