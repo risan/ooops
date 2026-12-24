@@ -1,7 +1,7 @@
 import { applyD1Migrations, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, expect, it } from "vitest";
-import { adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll } from "./helpers";
+import { NOON, adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll, setNow } from "./helpers";
 
 const OTHER = "aaaaaaaaaaaaaaaa";
 let web: { id: number; key: string };
@@ -13,7 +13,7 @@ beforeEach(async () => {
   cookie = await login();
 });
 
-type List = { total: number; counts: Record<string, number>; environments: string[]; issues: { fingerprint: string; environments: string[] }[] };
+type List = { total: number; counts: Record<string, number>; environments: string[]; releases: string[]; issues: { fingerprint: string; environments: string[] }[] };
 
 async function list(filter = "", project: number | string = "all") {
   const response = await call(adminRequest("GET", `/api/admin/issues?project_id=${project}&${filter}`, { cookie }));
@@ -105,4 +105,31 @@ it("fills the environments of older issues from their samples", async () => {
   const { results } = await env.DB.prepare("SELECT environments FROM issues ORDER BY id").all<{ environments: string }>();
 
   expect(results.map((row) => JSON.parse(row.environments).sort())).toEqual([["production", "staging"], [], []]);
+});
+
+it("names the releases of the project for the filter, newest first", async () => {
+  const api = await createProject("api");
+  const report = (key: string, fp: string, release: string | null, minute: number) => {
+    setNow(NOON + minute * 60_000);
+
+    return ingest(key, [item({ fp })], env, { release });
+  };
+
+  await report(web.key, OTHER, "v1", 0);
+  await report(web.key, "bbbbbbbbbbbbbbbb", "v2", 1);
+  await report(web.key, "cccccccccccccccc", null, 2);
+  await report(api.key, OTHER, "api-7", 3);
+  await report(web.key, "bbbbbbbbbbbbbbbb", "v3", 4);
+  // An old tab still sends the first release.
+  await report(web.key, OTHER, "v1", 5);
+
+  expect((await list("", web.id)).releases).toEqual(["v1", "v3", "v2"]);
+  expect((await list("release=v2&status=resolved", web.id))).toMatchObject({ total: 0, counts: { open: 1 }, releases: ["v1", "v3", "v2"] });
+  expect((await list()).releases).toEqual(["v1", "v3", "api-7", "v2"]);
+
+  for (let index = 0; index < 25; index += 1) {
+    await report(api.key, `${index + 10}aaaaaaaa`, `build-${index}`, 10 + index);
+  }
+
+  expect((await list("", api.id)).releases).toEqual(Array.from({ length: 20 }, (_, index) => `build-${24 - index}`));
 });

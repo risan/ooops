@@ -83,7 +83,11 @@ it("identifies bot-only issues, preserves mixed and unknown traffic and returns 
   await ingest(key, [item({ sample: { user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3) Mobile Version/18.3 Safari/605" } })], env, { release: "next" });
   expect((await list("bots=only")).total).toBe(0);
   expect((await list("bots=hide")).total).toBe(2);
-  expect((await list("regressions=1&release=next")).total).toBe(1);
+  await ingest(key, [item({ fp: "87654321" })], env, { release: "next" });
+  expect((await list("release=next")).total).toBe(2);
+  const regressed = await list("regressions=1&release=next");
+  expect(regressed.issues.map(({ id }) => id)).toEqual([bots.issues[0]!.id]);
+  expect(regressed.total).toBe(1);
   expect(await detail()).toMatchObject({
     issue: { traffic: 3, status: "open", first_release: "1.0.0", last_release: "next", regressed_at: NOON, fix_ref: "owner/project#47" },
     samples: expect.arrayContaining([expect.objectContaining({ context: { browser: "Safari 18.3", os: "iOS 18.3", device: "Mobile" } })]),
