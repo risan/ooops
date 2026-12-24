@@ -49,13 +49,17 @@ export async function recordSystemWrites(db: D1Database, now: number, rowsWritte
     return;
   }
 
-  await db
+  await systemWrites(db, now, rowsWritten).run();
+}
+
+// The statement alone, for a transaction with the writes that it counts.
+export function systemWrites(db: D1Database, now: number, rowsWritten: number): D1PreparedStatement {
+  return db
     .prepare(
       `INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?1, 0, ?2)
        ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + excluded.rows_written`,
     )
-    .bind(dayOf(now), rowsWritten + 1)
-    .run();
+    .bind(dayOf(now), rowsWritten + 1);
 }
 
 export function rowsWrittenBy(results: D1Result[]): number {

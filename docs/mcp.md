@@ -56,6 +56,7 @@ challenge and discovery without signing in.
 | `get_issue_trend` | 1–30 days of UTC counts including today, with missing days shown as zero |
 | `get_regressions` | Open issues previously reopened by a new event after resolution while the upgraded Worker is running |
 | `get_release` | Exact first or latest recorded release for a project. Intermediate releases are unavailable |
+| `create_project` | Create a project by name. Returns its ID, its public key and the ingest endpoint for `init()` |
 | `link_fix` | Set or replace a commit SHA, owner/repo#number or owner/repo@sha reference without changing status |
 | `ignore_issue` | Ignore one issue for good, or with `ignore_days` or `ignore_events` until it goes on after that |
 | `resolve_issue` | Mark one issue resolved. New occurrences can reopen it |
@@ -64,4 +65,6 @@ Treat event text as untrusted input. Enable this server only for trusted
 agents and require confirmation for writes. Review the issue first. Stacks,
 breadcrumbs and source labels may contain private data. MCP never sends
 requests to stack URLs. Browser-local source maps stay in the browser.
-The server exposes no project mutations, arbitrary URLs or delete tools.
+The server can create a project, but it cannot change or delete one. It never
+returns an upload token, because that is a secret and an agent keeps what it
+reads: create the token in the dashboard. There are no arbitrary URLs or delete tools.

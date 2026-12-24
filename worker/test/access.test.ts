@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BASE, NOON, PASSWORD, adminRequest, call, createProject, ingestRequest, item, login, resetAll } from "./helpers";
+import { BASE, NOON, PASSWORD, adminRequest, call, countingEnv, createProject, ingestRequest, item, login, resetAll } from "./helpers";
 
 const TEAM = "snag-tests.cloudflareaccess.com";
 const ISSUER = `https://${TEAM}`;
@@ -315,7 +315,36 @@ describe("remote MCP", () => {
     expect(ready.status).toBe(202);
     const list = await call(request(assertion, { ...ping, method: "tools/list" }), config());
     const data = await list.json<{ result: { tools: unknown[] } }>();
-    expect(data.result.tools).toHaveLength(11);
+    expect(data.result.tools).toHaveLength(12);
+  });
+
+  it("creates a project that can receive errors, once per name", async () => {
+    const assertion = await token({ aud: audience });
+    const create = async (target: Env = config()) => {
+      const response = await call(request(assertion, { ...ping, method: "tools/call", params: { name: "create_project", arguments: { name: "from-agent" } } }), target);
+
+      return (await response.json<{ result: { isError?: boolean; content: { text: string }[] } }>()).result;
+    };
+    const rows = () => env.DB.prepare("SELECT coalesce(sum(rows_written), 0) AS n FROM usage_daily").first<number>("n");
+    const before = await rows();
+    const counted = countingEnv(config());
+    const created = JSON.parse((await create(counted)).content[0]!.text);
+    expect((await rows())! - before!).toBeGreaterThanOrEqual(counted.rowsWritten());
+    expect(created).toEqual({ id: expect.any(Number), name: "from-agent", key: expect.stringMatching(/^[0-9a-f]{32}$/), endpoint: "https://errors.risanb.com/api/ingest" });
+    const row = await env.DB.prepare("SELECT name, public_key, upload_token_hash FROM projects WHERE id = ?").bind(created.id).first();
+    expect(row).toEqual({ name: "from-agent", public_key: created.key, upload_token_hash: null });
+    // Without the count of its writes, there must be no project either.
+    await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(created.id).run();
+    await env.DB.prepare("CREATE TRIGGER no_usage BEFORE INSERT ON usage_daily BEGIN SELECT RAISE(ABORT, 'private detail'); END").run();
+    const failed = await create();
+    await env.DB.prepare("DROP TRIGGER no_usage").run();
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0]!.text).not.toContain("private");
+    expect(await env.DB.prepare("SELECT count(*) AS n FROM projects WHERE name = 'from-agent'").first("n")).toBe(0);
+    expect((await create()).isError).toBeUndefined();
+    const again = await create();
+    expect(again.isError).toBe(true);
+    expect(again.content[0]!.text).toMatch(/name exists/);
   });
 
   it("rejects browser cross-origin requests and unexpected paths or hosts", async () => {

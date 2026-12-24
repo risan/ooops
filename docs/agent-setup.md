@@ -208,10 +208,12 @@ log in. A code must arrive by email.
 ## 8. Connect the app
 
 1. Ask the person to create a project under **Projects** and give you its key.
-   The key is public.
+   The key is public. With [MCP](mcp.md) connected, you can offer to do this
+   yourself with `create_project`.
 2. Copy the client: `npm run export:app -- <app>/src/vendor/ooops`.
 3. Call `init` as early as possible in the app, as in
-   [Add it to your app](../README.md#5-add-it-to-your-app).
+   [Add it to your app](../README.md#5-add-it-to-your-app). A Vue app also needs
+   [an error handler](client.md#vue).
 4. Send a test message with `captureMessage("Hello from my app", "warning")`
    and `await flush()`. Ask the person if it is in the dashboard, then remove it.
 

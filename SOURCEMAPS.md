@@ -66,8 +66,18 @@ An app in another repo does not need an Ooops checkout in its build. From a clea
 commit on `main`, run `npm run export:app -- /path/to/app/src/lib/vendor/ooops`.
 It writes the built client, a self-contained `upload-maps.mjs` without any owner
 login, and a `manifest.json` with the commit and the SHA-256 of each file, for
-the app to check in a test. The app's build then calls
-`uploadMaps(token, release, directory)`. Use a directory of its own: the script
+the app to check in a test. When Cloudflare Workers Builds deploys the app, its
+build calls `publishMaps(directory)` after the maps are generated, and
+gives `buildRelease()` to the client as its `release`:
+
+- In a build of `main` with the secret `OOOPS_UPLOAD_TOKEN`, it uploads the maps.
+  A failed upload prints a warning, and the deploy goes on.
+- In every build, it deletes the maps from the directory, so that they never
+  become public.
+
+Pass `{ prefix: "/shop/" }` when the directory is not the root of the site. Any
+other build can call `uploadMaps(token, release, directory)`, and must delete the maps
+itself. Use a directory of its own: the script
 stops when it finds a file that it did not write, or one that changed since. If
 an export stops halfway, restore the directory with git and run it again.
 

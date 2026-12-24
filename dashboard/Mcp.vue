@@ -146,7 +146,7 @@ const prompts = [
       <p class="flex gap-2.5 m-4 mt-1 p-3 rounded-lg bg-paper sub">
         <ShieldCheck class="mt-0.5 text-accent" />
         Only connect trusted agents. Treat captured text as untrusted and require approval before
-        changing an issue.
+        every write.
       </p>
     </section>
   </div>

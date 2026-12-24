@@ -12,6 +12,7 @@ export const readTools = {
 };
 
 export const writeTools = {
+  create_project: "Create a project and get its public key.",
   link_fix: "Link a commit or pull request without changing status.",
   resolve_issue: "Mark an issue resolved. A new event can reopen it.",
   ignore_issue: "Ignore an issue for good, for some days or for a number of events.",

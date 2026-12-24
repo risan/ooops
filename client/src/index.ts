@@ -1,8 +1,9 @@
 import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.js";
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
+import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
-export const SDK_NAME = "ooops-js/0.3.0";
+export const SDK_NAME = "ooops-js/0.4.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -51,6 +52,8 @@ export type Options = {
   breadcrumbs?: boolean;
   /** Include screen and viewport dimensions. Default true. */
   captureDisplay?: boolean;
+  /** Remove quoted text, links, paths, email addresses, numbers and object fields from errors and steps. Default false. */
+  redact?: boolean;
 };
 
 export type CaptureOptions = {
@@ -93,6 +96,7 @@ function read(value: object, key: string): unknown {
   }
 }
 
+// `describe` turns a value that is not an error into text.
 function describeError(error: unknown, describe = safeString): { type: string; message: string; stack?: string } {
   if (typeof error !== "object" || error === null) {
     return { type: "Error", message: describe(error) };
@@ -129,28 +133,58 @@ function describeFields(value: unknown): string {
   return fields.join(", ") || "[object]";
 }
 
+// Also an error of another frame or realm. Its class cannot be faked by a field.
+function isError(value: unknown): boolean {
+  return value instanceof Error || ["[object Error]", "[object DOMException]"].includes(Object.prototype.toString.call(value));
+}
+
+// Of an object that is not an error, nothing: its fields can hold anything.
+function describeRedacted(error: unknown): { type: string; message: string; stack?: string } {
+  if (!isError(error)) {
+    return { type: "Error", message: ["object", "function"].includes(typeof error) && error !== null ? `[${typeof error}]` : redactText(safeString(error)) };
+  }
+
+  const { type, message, stack } = describeError(error, () => "");
+  const clean = { type: redactName(type), message: redactText(message).replace(/\s+/g, " ").trim() };
+
+  if (stack === undefined) {
+    return clean;
+  }
+
+  // The stack repeats the message in V8.
+  const frames = redactFrames(afterMessage(stack, message));
+
+  return { ...clean, stack: [`${clean.type}: ${clean.message.slice(0, MAX_CAUSE_MESSAGE)}`, ...frames].join("\n") };
+}
+
+// V8 repeats the message above the frames, and it can hold any text.
+function afterMessage(stack: string, message: string): string {
+  const header = `: ${message}\n`;
+  const at = stack.indexOf(header);
+  const start = at === -1 ? 0 : at + header.length;
+
+  return stack.slice(start, start + MAX_STACK_SCAN);
+}
+
 // One line for the error and one for each frame, all short enough for the
 // source map lookup.
 function traceLines({ type, message, stack = "" }: { type: string; message: string; stack?: string }): string[] {
   const title = `${type.slice(0, MAX_TYPE)}: ${message.slice(0, MAX_CAUSE_MESSAGE)}`.replace(/\s+/g, " ").trim();
-  // V8 repeats the message above the frames, and it can hold any text.
-  const header = `: ${message}\n`;
-  const at = stack.indexOf(header);
-  const start = at === -1 ? 0 : at + header.length;
-  const lines = stack.slice(start, start + MAX_STACK_SCAN).split("\n").filter((line) => line.length <= MAX_LINE && !/\s{64}/.test(line));
+  const lines = afterMessage(stack, message).split("\n").filter((line) => line.length <= MAX_LINE && !/\s{64}/.test(line));
   const v8 = lines.filter((line) => /^\s*at\s/.test(line));
+
 
   return [title, ...(v8.length > 0 ? v8 : lines.filter((line) => /@|:\d+:\d+\s*$/.test(line)))];
 }
 
 // The errors behind an error: `cause`, and the members of an AggregateError.
 // Other errors can have a field `errors` with data of the app, so it is not read.
-function causesOf(error: unknown): string[][] {
+function causesOf(error: unknown, redact: boolean): string[][] {
   const seen = new Set<unknown>([error]);
   const traces: string[][] = [];
 
   const visit = (parent: unknown) => {
-    if (typeof parent !== "object" || parent === null) {
+    if (typeof parent !== "object" || parent === null || (redact && !isError(parent))) {
       return;
     }
 
@@ -170,7 +204,7 @@ function causesOf(error: unknown): string[][] {
         seen.add(cause);
       }
 
-      const [title, ...frames] = traceLines(describeError(cause, describeFields));
+      const [title, ...frames] = traceLines(redact ? describeRedacted(cause) : describeError(cause, describeFields));
       traces.push([`Caused by: ${title}`, ...frames.slice(0, MAX_CAUSE_FRAMES)]);
       visit(cause);
     }
@@ -250,7 +284,7 @@ function userAgent(): string | undefined {
   }
 }
 
-function buildSample(stack: string | undefined, traces: string[][], opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean): Sample | undefined {
+function buildSample(stack: string | undefined, traces: string[][], opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean, redact: boolean): Sample | undefined {
   const sample: Sample = {};
   const url = currentUrl();
   const agent = userAgent();
@@ -258,7 +292,7 @@ function buildSample(stack: string | undefined, traces: string[][], opts: Captur
   const extra = boundedContext(opts?.extra);
 
   if (url) {
-    sample.url = url.slice(0, 500);
+    sample.url = (redact ? url.replace(/^(\w+:\/\/[^/]*)([^]*)$/, (_, origin: string, path: string) => origin + redactPath(path)) : url).slice(0, 500);
   }
 
   if (agent) {
@@ -360,6 +394,7 @@ export class Client {
   private readonly startedAt = this.timeOrigin || Date.now();
   private readonly display: boolean;
   private readonly collect: boolean;
+  private readonly redact: boolean;
   private readonly buffer = new Map<string, Item>();
   private readonly session = new Set<string>();
   private readonly cleanups: (() => void)[] = [];
@@ -382,9 +417,13 @@ export class Client {
 
     this.display = options.captureDisplay !== false;
     this.collect = options.breadcrumbs !== false;
+    this.redact = options.redact === true;
 
     if (this.collect) {
-      this.cleanups.push(observeBrowser(options.endpoint, (message, category) => this.addBreadcrumb(message, category)));
+      this.cleanups.push(observeBrowser(options.endpoint, (message, category) => {
+        // A step of the browser holds at most a path, and the status of a request.
+        this.addStep(this.redact ? message.replace(/\/\S*/, redactPath) : message, category);
+      }));
     }
 
     if (options.captureUnhandled !== false) {
@@ -397,7 +436,19 @@ export class Client {
   }
 
   addBreadcrumb(message: string, category = "manual"): void {
-    if (!this.collect || typeof message !== "string" || !message || typeof category !== "string") {
+    if (typeof message !== "string" || typeof category !== "string") {
+      return;
+    }
+
+    if (this.redact) {
+      this.addStep(redactText(message), /^[\w-]+$/.test(category) ? category : "manual");
+    } else {
+      this.addStep(message, category);
+    }
+  }
+
+  private addStep(message: string, category: string): void {
+    if (!this.collect || !message) {
       return;
     }
 
@@ -411,7 +462,7 @@ export class Client {
   captureException(error: unknown, opts?: CaptureOptions): void {
     try {
       const level = opts?.level && LEVELS.has(opts.level) ? opts.level : "error";
-      const { type, message, stack } = describeError(error);
+      const { type, message, stack } = this.redact ? describeRedacted(error) : describeError(error);
       this.add(level, type, message, stack, opts, error);
     } catch {
       // Never throw into the host app.
@@ -420,7 +471,7 @@ export class Client {
 
   captureMessage(message: string, level: Level = "info", opts?: CaptureOptions): void {
     try {
-      this.add(LEVELS.has(level) ? level : "info", undefined, safeString(message), undefined, opts);
+      this.add(LEVELS.has(level) ? level : "info", undefined, this.redact ? redactText(safeString(message)) : safeString(message), undefined, opts);
     } catch {
       // Never throw into the host app.
     }
@@ -535,7 +586,7 @@ export class Client {
       this.session.add(fp);
     }
 
-    const causes = causesOf(error);
+    const causes = causesOf(error, this.redact);
     const traces = causes.length > 0 ? [traceLines({ type: type ?? "Error", message, stack }), ...causes] : [];
 
     this.buffer.set(fp, {
@@ -546,7 +597,7 @@ export class Client {
       count: 1,
       first_ts: now,
       last_ts: now,
-      sample: buildSample(stack, traces, opts, this.trail, this.display),
+      sample: buildSample(stack, traces, opts, this.trail, this.display, this.redact),
     });
   }
 

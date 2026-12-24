@@ -51,7 +51,7 @@ async function buildClient() {
 
 async function bundleUploader() {
   const { metafile, outputFiles } = await build({
-    stdin: { contents: 'export { uploadMaps } from "./scripts/upload-maps.mjs";', resolveDir: root },
+    stdin: { contents: 'export { buildRelease, publishMaps, uploadMaps } from "./scripts/app-maps.mjs";', resolveDir: root },
     absWorkingDir: root,
     banner: { js: "// Written by scripts/export-app.mjs in Ooops. Do not edit." },
     bundle: true,
@@ -83,8 +83,9 @@ async function licenses(packages) {
 
 async function buildFiles() {
   const { code, packages } = await bundleUploader();
+  const types = await readFile(join(root, "scripts/app-maps.d.mts"), "utf8");
 
-  return { LICENSE: await licenses(packages), ...await buildClient(), "upload-maps.mjs": code };
+  return { LICENSE: await licenses(packages), ...await buildClient(), "upload-maps.mjs": code, "upload-maps.d.mts": types };
 }
 
 function sha256(content) {

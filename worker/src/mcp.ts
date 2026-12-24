@@ -1,6 +1,6 @@
 import { serve } from "../../mcp/server.mjs";
 import { MAP_BUDGET } from "../../mcp/samples.mjs";
-import { getIssue, listIssues, updateIssue } from "./admin";
+import { createProject, getIssue, listIssues, updateIssue } from "./admin";
 import { verifyAccess } from "./auth";
 import { ORIGIN, json, readLimitedBody } from "./http";
 
@@ -48,6 +48,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 
   return serve(request, body, {
     projects: async () => json({ projects: (await env.DB.prepare("SELECT id, name FROM projects ORDER BY name").all()).results }),
+    create: (name: string) => createProject(env, { name }),
     list: (params: URLSearchParams) => listIssues(env, params),
     issue: (id: number) => getIssue(env, id),
     update: (id: number, changes: { status: string; ignore_days?: number; ignore_events?: number } | { fix_ref: string }) => updateIssue(env, id, changes),
