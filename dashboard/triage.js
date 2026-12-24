@@ -12,6 +12,11 @@ export function ignoreBody(choice) {
   return { status: "ignored", ...ignoreOptions.find(([key]) => key === choice)[2] };
 }
 
+// Which releases count as fixed, for an issue that was resolved before its fix was live.
+export function resolvedAfter({ status, resolved_after: release }) {
+  return status === "resolved" && release ? "in the release after " + release : "";
+}
+
 // The issue comes back with an event, so a time in the past means the next one.
 export function ignoredUntil({ status, count, ignore_until: until, ignore_count: limit }) {
   if (status !== "ignored" || (!until && !limit)) {

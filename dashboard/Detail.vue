@@ -4,7 +4,15 @@ import { ArrowLeft, BellOff, Check, ChevronLeft, ChevronRight, Trash2 } from "@l
 import { api, session } from "./api";
 import { showRelease, useResource } from "./data";
 import { ago, when } from "./time";
-import { fixLabel, fixRef, fixUrl, ignoreBody, ignoredUntil, ignoreOptions } from "./triage";
+import {
+  fixLabel,
+  fixRef,
+  fixUrl,
+  ignoreBody,
+  ignoredUntil,
+  ignoreOptions,
+  resolvedAfter,
+} from "./triage";
 import CopyButton from "./CopyButton.vue";
 import { issuePrompt, mcpEnabled } from "./mcp.js";
 import Level from "./Level.vue";
@@ -113,8 +121,8 @@ async function change(changes) {
               class="size-2 rounded-full"
               :class="issue.status === 'open' ? 'bg-amber-500' : 'bg-zinc-400'"
             />
-            <span class="first-letter:capitalize">
-              {{ issue.status }} {{ ignoredUntil(issue) }}
+            <span class="first-letter:capitalize wrap-anywhere">
+              {{ issue.status }} {{ ignoredUntil(issue) }} {{ resolvedAfter(issue) }}
             </span>
           </span>
         </div>
@@ -129,6 +137,18 @@ async function change(changes) {
             <span>
               Resolve
               <span class="max-sm:hidden">issue</span>
+            </span>
+          </button>
+          <button
+            v-if="issue.status !== 'resolved' && issue.has_releases"
+            class="btn"
+            title="For a fix that is not live yet: events from the releases known now do not reopen the issue"
+            :disabled="busy"
+            @click="change({ status: 'resolved', next_release: true })"
+          >
+            <span>
+              <span class="max-sm:hidden">Resolve</span>
+              in next release
             </span>
           </button>
           <button
@@ -202,6 +222,23 @@ async function change(changes) {
             <div class="flex justify-between">
               <dt class="text-muted">Total events</dt>
               <dd class="font-semibold">{{ issue.count.toLocaleString() }}</dd>
+            </div>
+            <div v-if="issue.visits" class="flex gap-3 justify-between">
+              <dt
+                class="text-muted"
+                title="How many times a page was opened in which this happened"
+              >
+                Page visits
+              </dt>
+              <dd class="text-right font-semibold">
+                {{ issue.visits.toLocaleString() }}
+                <span
+                  v-if="issue.visits_since > issue.first_seen"
+                  class="mt-1 text-muted text-xs block font-normal"
+                >
+                  counted since {{ when(issue.visits_since) }}
+                </span>
+              </dd>
             </div>
             <div
               v-for="[label, time] in [

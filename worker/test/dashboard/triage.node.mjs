@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fixLabel, fixRef, fixUrl, ignoreBody, ignoredUntil } from "../../../dashboard/triage.js";
+import { fixLabel, fixRef, fixUrl, ignoreBody, ignoredUntil, resolvedAfter } from "../../../dashboard/triage.js";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 
@@ -38,4 +38,10 @@ test("an ignored issue says how long", () => {
   assert.equal(ignoredUntil({ ...issue, status: "open", ignore_count: 41 }), "");
   assert.deepEqual(ignoreBody("forever"), { status: "ignored" });
   assert.deepEqual(ignoreBody("week"), { status: "ignored", ignore_days: 7 });
+});
+
+test("an issue resolved before its fix is live says from which release on", () => {
+  assert.equal(resolvedAfter({ status: "resolved", resolved_after: "abc1234" }), "in the release after abc1234");
+  assert.equal(resolvedAfter({ status: "resolved", resolved_after: null }), "");
+  assert.equal(resolvedAfter({ status: "open", resolved_after: "abc1234" }), "");
 });

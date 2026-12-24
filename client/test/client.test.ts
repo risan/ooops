@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client, captureException, flush, init } from "../src/index";
+import { version } from "../package.json";
+import { Client, SDK_NAME, captureException, flush, init } from "../src/index";
 import { type NodeProcess, installBrowserHooks, installConsoleCapture, installNodeHooks } from "../src/platform";
 
 const NOON = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -8,7 +9,7 @@ const ENDPOINT = "https://snag.test/api/ingest";
 const KEY = "0123456789abcdef0123456789abcdef";
 
 type Sent = { url: string; init: RequestInit; body: { age: number; release?: string; environment?: string; sdk: string; items: SentItem[] }; bytes: number };
-type SentItem = { fp: string; level: string; type: string; message: string; count: number; first_ts: number; last_ts: number; sample?: Record<string, unknown> };
+type SentItem = { fp: string; level: string; type: string; message: string; count: number; visits?: number; first_ts: number; last_ts: number; sample?: Record<string, unknown> };
 
 let sent: Sent[];
 let respond: (call: number) => Response | Promise<Response>;
@@ -1108,4 +1109,66 @@ describe("error causes", () => {
     expect(stack).toContain("\n    at connect");
     expect(Math.max(...stack.split("\n").map((line) => line.length))).toBeLessThanOrEqual(1000);
   });
+});
+
+describe("page visits", () => {
+  it("count the first event of each kind on a page, also after a failed send", async () => {
+    vi.stubGlobal("document", {});
+    const c = client({ breadcrumbs: false, captureDisplay: false });
+    c.captureException(errorAt("render"));
+    c.captureException(errorAt("render"));
+    respond = () => new Response(null, { status: 503 });
+    await c.flush();
+    c.captureException(errorAt("render"));
+    c.captureException(errorAt("paint"));
+    respond = () => new Response("{}", { status: 202 });
+    vi.setSystemTime(NOON + 60_000);
+    await c.flush();
+    c.captureException(errorAt("render"));
+    await c.flush();
+
+    expect(sent.map(({ body }) => body.items.map(({ count, visits }) => [count, visits]))).toEqual([[[2, 1]], [[3, 1], [1, 1]], [[1, 0]]]);
+  });
+
+  it("count a page once when the app starts the client again, and once for each tracker", async () => {
+    vi.stubGlobal("document", {});
+
+    for (const endpoint of [ENDPOINT, ENDPOINT, "https://other.test/api/ingest"]) {
+      const c = client({ endpoint, breadcrumbs: false, captureDisplay: false });
+      c.captureException(errorAt("restart"));
+      await c.flush();
+      c.close();
+    }
+
+    expect(items().map(({ visits }) => visits)).toEqual([1, 0, 1]);
+  });
+
+  it("stay together when the same error comes while a send fails", async () => {
+    vi.stubGlobal("document", {});
+    const c = client({ breadcrumbs: false, captureDisplay: false });
+    c.captureException(errorAt("inflight"));
+    respond = () => {
+      c.captureException(errorAt("inflight"));
+
+      return new Response(null, { status: 503 });
+    };
+    await c.flush();
+    respond = () => new Response("{}", { status: 202 });
+    vi.setSystemTime(NOON + 60_000);
+    await c.flush();
+
+    expect(sent[1]!.body.items).toMatchObject([{ count: 2, visits: 1 }]);
+  });
+
+  it("are not sent by a server", async () => {
+    const c = client();
+    c.captureException(errorAt("render"));
+    await c.flush();
+
+    expect(items()[0]).not.toHaveProperty("visits");
+  });
+});
+
+it("names its own version", () => {
+  expect(SDK_NAME).toBe(`ooops-js/${version}`);
 });

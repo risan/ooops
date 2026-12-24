@@ -1,7 +1,7 @@
 import { hostname, mcpAud } from "../instance.mjs";
 
 export const readTools = {
-  list_projects: "List project names, addresses and IDs.",
+  list_projects: "List project names, addresses, IDs and client versions.",
   list_issues: "Search, sort and filter issues by project, status, level or bot traffic.",
   get_issue: "Inspect event samples, stack traces and browser context.",
   get_mapped_stack: "See raw and mapped frames for one sample.",
@@ -14,7 +14,7 @@ export const readTools = {
 export const writeTools = {
   create_project: "Create a project and get its public key.",
   link_fix: "Link a commit or pull request without changing status.",
-  resolve_issue: "Mark an issue resolved. A new event can reopen it.",
+  resolve_issue: "Mark an issue resolved, now or in the next release. A new event can reopen it.",
   ignore_issue: "Ignore an issue for good, for some days or for a number of events.",
 };
 

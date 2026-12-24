@@ -1,6 +1,6 @@
 import { serve } from "../../mcp/server.mjs";
 import { MAP_BUDGET } from "../../mcp/samples.mjs";
-import { createProject, getIssue, listIssues, updateIssue } from "./admin";
+import { createProject, getIssue, listIssues, listProjects, updateIssue } from "./admin";
 import { verifyAccess } from "./auth";
 import { ORIGIN, json, readLimitedBody } from "./http";
 
@@ -47,11 +47,11 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
   }
 
   return serve(request, body, {
-    projects: async () => json({ projects: (await env.DB.prepare("SELECT id, name, address FROM projects ORDER BY name").all()).results }),
+    projects: () => listProjects(env),
     create: (fields: { name: string; address?: string }) => createProject(env, fields),
     list: (params: URLSearchParams) => listIssues(env, params),
     issue: (id: number) => getIssue(env, id),
-    update: (id: number, changes: { status: string; ignore_days?: number; ignore_events?: number } | { fix_ref: string }) => updateIssue(env, id, changes),
+    update: (id: number, changes: { status: string; ignore_days?: number; ignore_events?: number; next_release?: true } | { fix_ref: string }) => updateIssue(env, id, changes),
     maps: async (projectId: number, keys: { release: string; asset: string }[]) => {
       const query = env.DB.prepare(
         "SELECT bytes, CASE WHEN bytes <= ? THEN payload END AS payload FROM source_maps JOIN projects ON projects.id = project_id WHERE project_id = ? AND release = ? AND asset = ?",

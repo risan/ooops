@@ -21,7 +21,7 @@ import { clearFilters, filters, useResource, useProjectFilter } from "./data";
 import { ago, when } from "./time";
 import Level from "./Level.vue";
 import { api } from "./api";
-import { ignoreBody, ignoredUntil, ignoreOptions } from "./triage";
+import { ignoreBody, ignoredUntil, ignoreOptions, resolvedAfter } from "./triage";
 import Picker from "./Picker.vue";
 import ProjectPicker from "./ProjectPicker.vue";
 const tabs = [
@@ -128,6 +128,12 @@ watch(data, () => {
   selected.value.clear();
   message.value = "";
 });
+// "In next release" needs a release in the project of each selected issue.
+const canWait = computed(() =>
+  data.value?.issues
+    .filter(({ id }) => selected.value.has(id))
+    .every(({ project_id: id }) => projects.value.find((item) => item.id === id)?.has_releases),
+);
 function select(id, on) {
   if (on) {
     selected.value.add(id);
@@ -292,6 +298,7 @@ function search() {
         :options="[
           ['last_seen', 'Last seen'],
           ['count', 'Most events'],
+          ['visits', 'Most page visits'],
         ]"
         :icon="ArrowDownWideNarrow"
       />
@@ -373,8 +380,8 @@ function search() {
                     <Folder class="size-3.5" />
                     <span class="truncate">{{ issue.project_name }}</span>
                   </span>
-                  <span class="first-letter:capitalize">
-                    {{ issue.status }} {{ ignoredUntil(issue) }}
+                  <span class="first-letter:capitalize truncate max-w-80">
+                    {{ issue.status }} {{ ignoredUntil(issue) }} {{ resolvedAfter(issue) }}
                   </span>
                   <span
                     v-if="environments.length > 1 && issue.environments.length"
@@ -415,13 +422,29 @@ function search() {
                   </code>
                   <span class="sm:hidden">
                     {{ issue.count.toLocaleString() }}
-                    {{ issue.count === 1 ? "event" : "events" }} · Last seen
+                    {{ issue.count === 1 ? "event" : "events" }}
+                    <template v-if="issue.visits">
+                      · {{ issue.visits.toLocaleString() }}
+                      {{ issue.visits === 1 ? "visit" : "visits" }}
+                    </template>
+                    · Last seen
                     {{ ago(issue.last_seen) }}
                   </span>
                 </div>
               </td>
               <td class="text-right font-medium max-sm:hidden">
                 {{ issue.count.toLocaleString() }}
+                <span
+                  v-if="issue.visits"
+                  class="block text-xs font-normal text-muted"
+                  :title="
+                    issue.visits_since > issue.first_seen
+                      ? 'Page visits since ' + when(issue.visits_since)
+                      : 'Page visits in which it happened'
+                  "
+                >
+                  {{ issue.visits.toLocaleString() }} {{ issue.visits === 1 ? "visit" : "visits" }}
+                </span>
               </td>
               <td :title="when(issue.last_seen)" class="text-right text-muted max-sm:hidden">
                 {{ ago(issue.last_seen) }}
@@ -448,6 +471,15 @@ function search() {
         >
           <Check />
           Resolve
+        </button>
+        <button
+          v-if="filters.status !== 'resolved' && canWait"
+          class="btn"
+          title="For a fix that is not live yet: events from the releases known now do not reopen the issues"
+          :disabled="busy"
+          @click="changeSelected({ status: 'resolved', next_release: true })"
+        >
+          In next release
         </button>
         <Picker
           model-value=""

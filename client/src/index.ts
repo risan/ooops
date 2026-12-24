@@ -6,7 +6,7 @@ import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
 export { STALE_FILES } from "./noise.js";
 
-export const SDK_NAME = "ooops-js/0.5.0";
+export const SDK_NAME = "ooops-js/0.6.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -86,6 +86,8 @@ type Item = {
   type?: string;
   message: string;
   count: number;
+  // 1 with the first event of this kind since the page was opened, else 0. Only on a page.
+  visits?: number;
   first_ts: number;
   last_ts: number;
   sample?: Sample;
@@ -399,6 +401,9 @@ function sendTimeout(): AbortSignal | undefined {
   }
 }
 
+// The issues that this page has counted, also when the app starts the client again.
+const visited = new Set<string>();
+
 export class Client {
   private readonly url: string;
   private readonly base: { release?: string; environment?: string; sdk: string };
@@ -413,6 +418,7 @@ export class Client {
   private readonly ignore: (string | RegExp)[];
   private readonly buffer = new Map<string, Item>();
   private readonly session = new Set<string>();
+  private readonly onPage = typeof document !== "undefined";
   private readonly cleanups: (() => void)[] = [];
   private readonly timer: ReturnType<typeof setInterval>;
   private blockedUntil = 0;
@@ -626,10 +632,23 @@ export class Client {
       type: type?.slice(0, MAX_TYPE),
       message: message.slice(0, MAX_MESSAGE),
       count: 1,
+      ...(this.onPage && { visits: this.countVisit(fp) }),
       first_ts: now,
       last_ts: now,
       sample: buildSample(stack, traces, opts, this.trail, this.display, this.redact),
     });
+  }
+
+  private countVisit(fp: string): number {
+    const issue = `${this.url} ${fp}`;
+
+    if (visited.has(issue)) {
+      return 0;
+    }
+
+    visited.add(issue);
+
+    return 1;
   }
 
   private async send(): Promise<void> {
@@ -728,6 +747,7 @@ export class Client {
       }
 
       buffered.count = Math.min(MAX_COUNT, buffered.count + item.count);
+      buffered.visits = item.visits === undefined ? undefined : item.visits + (buffered.visits ?? 0);
       buffered.first_ts = Math.min(buffered.first_ts, item.first_ts);
       buffered.last_ts = Math.max(buffered.last_ts, item.last_ts);
       buffered.sample = item.sample ?? buffered.sample;

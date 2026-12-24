@@ -7,6 +7,7 @@ import {
   dailyWriteBudget,
   dayOf,
   forgetProject,
+  intVar,
   nextMidnight,
   recordSystemWrites,
   rowsWrittenBy,
@@ -15,6 +16,7 @@ import {
   writeRoom,
 } from "./budget";
 import { deleteIssues, markBacklog } from "./cleanup";
+import { LATEST_CLIENT, clientView } from "./client-version";
 import { json } from "./http";
 import { hashToken, newUploadToken, randomHex } from "./token";
 
@@ -25,6 +27,10 @@ const FIX_REF = /^(?:[a-f0-9]{7,40}|[A-Za-z0-9_-]+\/(?!\.{1,2}[#@])[A-Za-z0-9_.-
 const MAX_FIX_REF = 200;
 const MAX_IGNORE_DAYS = 365;
 const MAX_IGNORE_EVENTS = 1_000_000;
+// A build uploads its maps minutes before it is live. Its release is the next one
+// then: a wrong email is better than an error that nobody hears about.
+const DEPLOY_MS = 10 * 60_000;
+const SORTS = new Set(["last_seen", "count", "visits"]);
 const MAX_NAME = 100;
 const MAX_CAP = 1_000_000;
 const MAX_ALERT_ENVIRONMENTS = 10;
@@ -41,7 +47,16 @@ const PROJECT_ROW_ROWS = 3;
 const BAD_NAME = `name must be 1 to ${MAX_NAME} characters`;
 const BAD_ADDRESS = "address must be a host such as shop.example.com";
 const NAME_TAKEN = "a project with this name exists";
+const NO_RELEASES = "this needs a release: set one in the client first";
 const TOKEN_CHANGES = ["create_upload_token", "rotate_upload_token", "revoke_upload_token"];
+
+// The newest release at the moment of "resolved in the next release".
+// Whether "resolved in the next release" is possible, by the same rule as KNOWN_RELEASES.
+function hasReleases(now: string): string {
+  return `(p.releases != '[]' OR EXISTS (SELECT 1 FROM source_maps m WHERE m.project_id = p.id AND m.created_at <= ${now} - ${DEPLOY_MS})) AS has_releases`;
+}
+
+const RESOLVED_AFTER = "CASE WHEN status = 'resolved' THEN json_extract(resolved_releases, '$[0]') END AS resolved_after";
 
 type Body = Record<string, unknown>;
 
@@ -161,19 +176,26 @@ function projectView(row: unknown) {
   };
 }
 
-async function listProjects(env: Env): Promise<Response> {
+export async function listProjects(env: Env): Promise<Response> {
+  const now = clock.now();
+  const today = dayOf(now);
   const { results } = await env.DB.prepare(
     `SELECT p.id, p.name, p.address, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at, p.alert_environments,
        p.upload_token_hash IS NOT NULL AS has_upload_token,
        COALESCE(u.items, 0) AS today_items, COALESCE(u.dropped, 0) AS today_dropped,
-       COALESCE(u.rows_written, 0) AS today_rows_written
+       COALESCE(u.rows_written, 0) AS today_rows_written, c.client, ${hasReleases("?3")}
      FROM projects p LEFT JOIN usage_daily u ON u.day = ?1 AND u.project_id = p.id
+       LEFT JOIN (SELECT project_id, MAX(client) AS client FROM usage_daily WHERE day >= ?2 GROUP BY project_id) c ON c.project_id = p.id
      ORDER BY p.name`,
   )
-    .bind(dayOf(clock.now()))
+    // The same days as the cleanup keeps, which can be late.
+    .bind(today, today - intVar(env.RETENTION_DAYS, 30) + 1, now)
     .all();
 
-  return json({ projects: results.map(projectView) });
+  return json({
+    projects: results.map((project) => ({ ...projectView(project), ...clientView(project.client), has_releases: project.has_releases === 1 })),
+    latest_client: LATEST_CLIENT,
+  });
 }
 
 function projectName(value: unknown): string | null {
@@ -532,8 +554,8 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
     values.push(pattern, pattern);
   }
 
-  if (sort !== "last_seen" && sort !== "count") {
-    return json({ error: "sort must be last_seen or count" }, 400);
+  if (!SORTS.has(sort)) {
+    return json({ error: "sort must be last_seen, count or visits" }, 400);
   }
 
   if (limit === null || limit < 1 || limit > MAX_PAGE) {
@@ -553,7 +575,7 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
     env.DB.prepare(
       `SELECT i.id, project_id, p.name AS project_name, fingerprint, level, type, message, status,
          count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, grown_at, fix_ref, environments,
-         ignore_until, ignore_count
+         ignore_until, ignore_count, visits, visits_since, ${RESOLVED_AFTER}
        ${from} ${status ? "WHERE status = ?" : ""} ORDER BY ${sort} DESC, i.id DESC LIMIT ? OFFSET ?`,
     ).bind(...values, ...(status ? [status] : []), limit, offset),
     env.DB.prepare(`SELECT status, COUNT(*) AS n ${from} GROUP BY status`).bind(...values),
@@ -586,9 +608,10 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
 }
 
 export async function getIssue(env: Env, id: number): Promise<Response> {
-  const today = dayOf(clock.now());
+  const now = clock.now();
+  const today = dayOf(now);
   const [issue, samples, daily] = await env.DB.batch<Record<string, unknown>>([
-    env.DB.prepare("SELECT i.*, p.name AS project_name FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.id = ?").bind(id),
+    env.DB.prepare(`SELECT i.*, p.name AS project_name, ${RESOLVED_AFTER}, ${hasReleases("?2")} FROM issues i JOIN projects p ON p.id = i.project_id WHERE i.id = ?1`).bind(id, now),
     env.DB.prepare("SELECT slot, ts, release, environment, data FROM samples WHERE issue_id = ? ORDER BY ts DESC").bind(id),
     env.DB.prepare("SELECT day, count FROM issue_daily WHERE issue_id = ? AND day > ? AND day <= ? ORDER BY day").bind(
       id,
@@ -601,10 +624,10 @@ export async function getIssue(env: Env, id: number): Promise<Response> {
     return json({ error: "not found" }, 404);
   }
 
-  const { alert: _mark, ...details } = issue!.results[0]!;
+  const { alert: _mark, resolved_releases: _releases, ...details } = issue!.results[0]!;
 
   return json({
-    issue: { ...details, environments: JSON.parse(String(details.environments)) },
+    issue: { ...details, has_releases: details.has_releases === 1, environments: JSON.parse(String(details.environments)) },
     samples: samples!.results.map((sample) => {
       const data = parseSample(sample.data);
 
@@ -623,7 +646,7 @@ function parseSample(data: unknown): unknown {
   }
 }
 
-type StatusChange = { status: string; days: number | null; events: number | null };
+type StatusChange = { status: string; days: number | null; events: number | null; nextRelease: boolean };
 
 function limitField(body: Body, field: string, max: number): number | null | undefined {
   const value = body[field];
@@ -661,27 +684,68 @@ function parseStatus(body: Body | null): StatusChange | string {
     return "ignore_days and ignore_events need the status ignored";
   }
 
-  return { status, days, events };
+  if (body.next_release !== undefined && (body.next_release !== true || status !== "resolved")) {
+    return "next_release must be true, and needs the status resolved";
+  }
+
+  return { status, days, events, nextRelease: body.next_release === true };
 }
 
-// A repeated resolve keeps the first time: a page opened in between runs the
-// code that was live then, so its error is a real return.
-async function changeStatus(env: Env, ids: number[], { status, days, events }: StatusChange) {
-  const now = clock.now();
-  const result = await env.DB.prepare(
-    `UPDATE issues SET status = ?1,
-       resolved_at = CASE WHEN ?1 != 'resolved' THEN NULL WHEN status = 'resolved' THEN resolved_at ELSE ?2 END,
-       alert = CASE WHEN ?1 = 'open' THEN alert END,
-       ignore_until = ?4,
-       ignore_count = count + ?5
-     WHERE id IN (SELECT value FROM json_each(?3))
-     RETURNING id, status, count, ignore_until, ignore_count`,
-  )
-    .bind(status, now, JSON.stringify(ids), days === null ? null : now + days * DAY_MS, events)
-    .run<{ id: number; status: string; count: number; ignore_until: number | null; ignore_count: number | null }>();
-  await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
+// The releases of each project, with the newest first: as old as their first map
+// or their first event.
+const KNOWN_RELEASES = `SELECT project_id, json_group_array(name ORDER BY at DESC, name) AS names FROM (
+  SELECT project_id, name, MIN(at) AS at FROM (
+    SELECT p.id AS project_id, r.value ->> 0 AS name, r.value ->> 1 AS at FROM projects p, json_each(p.releases) r
+    UNION ALL
+    SELECT project_id, release, MIN(created_at) FROM source_maps GROUP BY project_id, release HAVING MIN(created_at) <= ?7
+  ) WHERE ?6 = 1 AND project_id IN (SELECT project_id FROM issues WHERE id IN (SELECT value FROM json_each(?3))) GROUP BY project_id, name
+) GROUP BY project_id`;
 
-  return result.results;
+// A repeated resolve keeps the first time and the first releases: a page opened in
+// between runs the code that was live then, so its error is a real return.
+const REPEATED = "(status = 'resolved' AND (resolved_releases IS NOT NULL) = ?6)";
+
+type ChangedIssue = {
+  id: number;
+  status: string;
+  count: number;
+  visits: number | null;
+  visits_since: number | null;
+  ignore_until: number | null;
+  ignore_count: number | null;
+  resolved_after: string | null;
+};
+
+// null when the next release is asked for and a project has no release, because
+// then every one would be the next. In that case no issue changes.
+async function changeStatus(env: Env, ids: number[], { status, days, events, nextRelease }: StatusChange): Promise<ChangedIssue[] | null> {
+  const now = clock.now();
+  const list = JSON.stringify(ids);
+  // One transaction, so that no event comes between the list of releases and the change.
+  const [found, result] = await env.DB.batch<ChangedIssue>([
+    env.DB.prepare("SELECT id FROM issues WHERE id IN (SELECT value FROM json_each(?)) LIMIT 1").bind(list),
+    env.DB.prepare(
+      `WITH known AS MATERIALIZED (${KNOWN_RELEASES})
+       UPDATE issues SET status = ?1,
+         resolved_at = CASE WHEN ?1 != 'resolved' THEN NULL WHEN ${REPEATED} THEN resolved_at ELSE ?2 END,
+         resolved_releases = CASE WHEN ?6 = 0 THEN NULL WHEN ${REPEATED} THEN resolved_releases
+           ELSE (SELECT names FROM known WHERE known.project_id = issues.project_id) END,
+         alert = CASE WHEN ?1 = 'open' THEN alert END,
+         ignore_until = ?4,
+         ignore_count = count + ?5
+       WHERE id IN (SELECT value FROM json_each(?3)) AND (?6 = 0 OR NOT EXISTS (
+         SELECT 1 FROM issues i WHERE i.id IN (SELECT value FROM json_each(?3)) AND i.project_id NOT IN (SELECT project_id FROM known)))
+       RETURNING id, status, count, visits, visits_since, ignore_until, ignore_count, ${RESOLVED_AFTER}`,
+    ).bind(status, now, list, days === null ? null : now + days * DAY_MS, events, Number(nextRelease), now - DEPLOY_MS),
+  ]);
+
+  if (nextRelease && result!.results.length === 0 && found!.results.length > 0) {
+    return null;
+  }
+
+  await recordSystemWrites(env.DB, now, rowsWrittenBy([result!]));
+
+  return result!.results;
 }
 
 async function updateIssues(env: Env, body: Body | null): Promise<Response> {
@@ -702,6 +766,10 @@ async function updateIssues(env: Env, body: Body | null): Promise<Response> {
 
   const changed = await changeStatus(env, ids, change);
 
+  if (!changed) {
+    return json({ error: NO_RELEASES }, 409);
+  }
+
   return json({ ok: true, changed: changed.length });
 }
 
@@ -716,7 +784,13 @@ export async function updateIssue(env: Env, id: number, body: Body | null): Prom
     return json({ error: change }, 400);
   }
 
-  const [issue] = await changeStatus(env, [id], change);
+  const changed = await changeStatus(env, [id], change);
+
+  if (!changed) {
+    return json({ error: NO_RELEASES }, 409);
+  }
+
+  const [issue] = changed;
 
   return issue ? json({ ok: true, ...issue }) : json({ error: "not found" }, 404);
 }

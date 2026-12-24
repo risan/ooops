@@ -22,6 +22,8 @@ export type Waiting = {
   // Events on the day it grew, and on the busiest day of the week before.
   grown_to: number | null;
   grown_from: number | null;
+  visits: number | null;
+  visit_events: number;
 };
 
 type State = "new" | "returned" | "unignored" | "growing";
@@ -101,7 +103,10 @@ function since(issue: Waiting): string {
 
 function events(issue: Waiting): string {
   if (stateOf(issue) !== "growing" || issue.grown_to === null) {
-    return quantity(issue.count, "event");
+    // Only when every event came from a client that counts visits.
+    const visits = issue.visits && issue.visit_events === issue.count ? ` in ${quantity(issue.visits, "page visit")}` : "";
+
+    return quantity(issue.count, "event") + visits;
   }
 
   return `${quantity(issue.grown_to, "event")} in one day, up from ${(issue.grown_from ?? 0).toLocaleString("en")}`;

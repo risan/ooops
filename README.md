@@ -22,8 +22,10 @@ something new breaks.
 - **Email alerts** for new errors, for resolved ones that come back, and for known
   ones that suddenly happen much more often, only from the environments you choose.
   You also get one when Ooops! itself reaches a limit and stops recording.
-- **Quick to tidy up.** Resolve or ignore many issues at once, or ignore one for a
-  week or for its next 100 events.
+- **Quick to tidy up.** Resolve or ignore many issues at once, ignore one for a
+  week or for its next 100 events, or resolve it in the next release, before the fix is live.
+- **One tab is not a crowd.** An issue shows in how many page visits it happened, not only
+  how often.
 - **MCP server**, so that Claude Code, Codex or Cursor can look into an issue.
 
 It is made for one person's web apps. It has no team roles, performance tracing
