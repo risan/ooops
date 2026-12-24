@@ -201,3 +201,67 @@ it("keeps the shape of the browser's steps and hides values in their paths", asy
   const [item] = JSON.parse(bodies[0]!).items;
   expect(item.sample.breadcrumbs.map((step: { message: string }) => step.message)).toEqual(["/u/<email>", "/plans/<n>/<text>/", "GET /files/<text>/<n> · 404"]);
 });
+
+describe("a Cloudflare Worker", () => {
+  const FRAMES = [
+    "    at handlePublic (index.js:5322:11)",
+    "    at async Object.fetch (chunk-B1x.mjs:30:1)",
+    "    at index.js:9:9",
+    "    at D1Database._sendOrThrow (cloudflare-internal:d1-api:140:19)",
+  ];
+  const PRIVATE = ["    at Budi.Santoso.js:1:2", "    at open (Budi.js:1:2)", "    at cloudflare-internal:reports/Budi:1:2"];
+
+  async function send(error: Error, userAgent = "Cloudflare-Workers"): Promise<{ body: string; stack: string }> {
+    let body = "";
+    vi.stubGlobal("navigator", { userAgent });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      body = String(init.body);
+
+      return new Response("{}");
+    }));
+    const client = new Client({ endpoint: "https://errors.example.com/api/ingest", key: "abc", redact: true, captureUnhandled: false, breadcrumbs: false });
+    client.captureException(error);
+    await client.flush();
+    client.close();
+
+    return { body, stack: JSON.parse(body).items[0].sample.stack ?? "" };
+  }
+
+  function errorWith(message: string, stack: string[], options?: ErrorOptions): Error {
+    return Object.assign(new Error(message, options), { stack: stack.join("\n") });
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps its frames, also of a cause", async () => {
+    const cause = errorWith('No "Budi"', ['TypeError: No "Budi"', ...FRAMES]);
+    const { body, stack } = await send(errorWith("boom", ["Error: boom", ...FRAMES], { cause }));
+    expect(stack.split("\n")).toEqual(["Error: boom", ...FRAMES, "Caused by: Error: No <text>", ...FRAMES]);
+    expect(body).not.toContain("Budi");
+  });
+
+  it("does not take a line of a message for a frame", async () => {
+    const message = `Bad "${PRIVATE.join("\n")}"`;
+    const old = `Error: ${message}`;
+    const errors = [
+      // The message was changed later, or the name holds text.
+      errorWith("changed", [old, ...FRAMES]),
+      errorWith("", [`Error\n${PRIVATE.join("\n")}`, ...FRAMES]),
+      errorWith("changed", [`Error: x\n${PRIVATE.join("\n")}: changed`, ...FRAMES]),
+      // Without frames, as with Error.stackTraceLimit = 0.
+      errorWith(message, [old]),
+      errorWith(message, [old, ...FRAMES]),
+    ];
+
+    for (const error of errors) {
+      expect((await send(error)).body).not.toContain("Budi");
+      expect((await send(new Error("outer", { cause: error }))).body).not.toContain("Budi");
+      expect((await send(new AggregateError([error], "outer"))).body).not.toContain("Budi");
+    }
+  });
+
+  it("does not change what a browser sends", async () => {
+    const { stack } = await send(errorWith("boom", ["Error: boom", "    at eval (Private.js:3:8)", "    at run (https://a.test/main.js:10:5)"]), "Mozilla/5.0");
+    expect(stack).toBe("Error: boom\n    at run (https://a.test/main.js:10:5)");
+  });
+});

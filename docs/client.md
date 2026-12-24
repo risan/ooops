@@ -74,6 +74,36 @@ that cannot start. Pass them on where you call `init`:
 addEventListener("astro:hydration-error", ({ detail }) => captureException(detail.error));
 ```
 
+## Cloudflare Workers
+
+A Worker cannot share timers and requests between its events, so do not call `init()`
+there. Make one client for each error, and let `waitUntil` finish the sending:
+
+```js
+import { waitUntil } from "cloudflare:workers";
+import { Client } from "./vendor/ooops/index.js";
+
+export function report(error) {
+  const client = new Client({
+    endpoint: "https://errors.example.com/api/ingest",
+    key: "<public key>",
+    release: "1.4.2",
+    environment: "production",
+    redact: true, // see "Private text"
+    captureUnhandled: false,
+    breadcrumbs: false,
+    captureDisplay: false,
+  });
+  client.captureException(error);
+  waitUntil(client.flush().finally(() => client.close()));
+}
+```
+
+Call it where the Worker catches its errors, also in `scheduled`. `new Client()` sends
+from every environment, so call it only in the deployed Worker. Each error is sent once:
+when the tracker does not answer, it is lost, so also log it. When the tracker is in
+the same Cloudflare zone, it must use a custom domain, as in the README, and not a route.
+
 ## Private text
 
 An error message can hold what a visitor typed, a file name or a whole address. With

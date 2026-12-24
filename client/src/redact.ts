@@ -16,6 +16,8 @@ const NEVER_CLOSED = /(^|\W)["'`“„‘«][^]*$/;
 const ERROR_NAME = /^[A-Za-z_$][\w$]{0,60}$/;
 const FUNCTION_NAME = /^(?:(?:async|new|get|set)\s)*[\w$.<>#*/]{1,200}(?: \[as [\w$.#<>]{1,200}\])?$/;
 const BUILT_IN = /^(?:<anonymous>|\[native code\]|native|node:[\w/.-]+)(?::\d+){0,2}$/;
+// Code in a Cloudflare Worker has no address, only a name: index.js, or cloudflare-internal:d1-api.
+const WORKER_MODULE = /^(?:[\w.-]+\.[cm]?js|cloudflare(?:-internal)?:[\w/-]+)(?::\d+){2}$/;
 
 // A message without what a visitor can put into it: quoted text, links and paths,
 // email addresses and numbers.
@@ -65,8 +67,8 @@ export function redactPath(path: string): string {
   return redactFilePath(path).replace(/\/[+-]?\d[\d.,-]*(?=\/|$)/g, "/<n>");
 }
 
-function redactLocation(location: string): string | undefined {
-  if (BUILT_IN.test(location)) {
+function redactLocation(location: string, isWorker: boolean): string | undefined {
+  if (BUILT_IN.test(location) || (isWorker && WORKER_MODULE.test(location))) {
     return location;
   }
 
@@ -82,8 +84,9 @@ function redactLocation(location: string): string | undefined {
 }
 
 // Builds each line of a stack again from the parts that are known. What is not a
-// frame, such as a line of the message, is left out.
-export function redactFrames(stack: string): string[] {
+// frame, such as a line of the message, is left out. The names in a Worker look like
+// other text, so `isWorker` needs a stack without its message.
+export function redactFrames(stack: string, isWorker = false): string[] {
   const frames: string[] = [];
 
   for (const line of stack.split("\n")) {
@@ -91,7 +94,7 @@ export function redactFrames(stack: string): string[] {
     // The name of a function can hold an `@`, so the address must look like one.
     const other = /^([^]*?)@((?:[a-z][\w+.-]*:\/)?\/[^]*|\[native code\])$/i.exec(line);
     const [name = "", place] = v8 ? [v8[1], v8[2] ?? v8[3]!] : [other?.[1], other?.[2]];
-    const location = place === undefined ? undefined : redactLocation(place.trim());
+    const location = place === undefined ? undefined : redactLocation(place.trim(), isWorker);
 
     if (location === undefined) {
       continue;
