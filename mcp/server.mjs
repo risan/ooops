@@ -38,10 +38,10 @@ export async function serve(request, parsedBody, store) {
   });
 
   server.registerTool("list_projects", {
-    description: "List project IDs, names and website addresses for filtering issues.",
+    description: "List project IDs, names and website addresses for filtering issues, with the client version that each app sent last month. An outdated one lacks newer options.",
     annotations: read,
     inputSchema: {},
-  }, () => run(store.projects, ({ projects }) => projects.map(({ id, name, address }) => ({ id, name, address }))));
+  }, () => run(store.projects, ({ projects }) => projects.map(({ id, name, address, client, client_outdated }) => ({ id, name, address, client, client_outdated }))));
 
   server.registerTool("list_issues", {
     description: "List open issues by default, across all projects or one project. Search by type or message. Use issue IDs to get full stack traces.",
@@ -53,7 +53,7 @@ export async function serve(request, parsedBody, store) {
       bots: z.enum(["all", "hide", "only"]).default("all").describe("Hide or select bot-only issues. Mixed traffic stays visible with hide."),
       environment: z.string().max(200).optional().describe("Only issues seen in this environment, such as production. The result lists the known ones."),
       q: z.string().max(200).optional(),
-      sort: z.enum(["last_seen", "count"]).default("last_seen"),
+      sort: z.enum(["last_seen", "count", "visits"]).default("last_seen").describe("visits: page visits in which it happened, which ignores repeats on one page."),
       limit: z.int().min(1).max(100).default(20),
       offset: z.int().min(0).max(999999999).default(0),
     },
@@ -151,10 +151,17 @@ export async function serve(request, parsedBody, store) {
   }, ({ issue_id, fix_ref }) => run(() => store.update(issue_id, { fix_ref }), ({ ok }) => ({ issue_id, ok })));
 
   server.registerTool("resolve_issue", {
-    description: "Mark one issue as resolved. Only use after user approval. Verify the issue ID with get_issue first.",
+    description: "Mark one issue as resolved. Only use after user approval. Verify the issue ID with get_issue first. Use in_next_release when the fix is not live yet.",
     annotations: write,
-    inputSchema: { issue_id: id },
-  }, ({ issue_id }) => run(() => store.update(issue_id, { status: "resolved" }), ({ ok }) => ({ issue_id, ok })));
+    inputSchema: {
+      issue_id: id,
+      in_next_release: z.boolean().default(false).describe("Events from the releases known now do not reopen the issue."),
+    },
+  }, ({ issue_id, in_next_release }) => run(
+    () => store.update(issue_id, { status: "resolved", ...(in_next_release && { next_release: true }) }),
+    ({ ok, resolved_after }) => ({ issue_id, ok, ...(in_next_release && { resolved_after }) }),
+    { 409: "This project has no releases yet. Set a release in its client, or resolve the issue when the fix is live." },
+  ));
 
   server.registerTool("ignore_issue", {
     description: "Mark one issue as ignored: for good, or until its next event after ignore_days, or until ignore_events more events. Only use after user approval. Verify the issue ID with get_issue first.",

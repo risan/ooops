@@ -50,7 +50,7 @@ test("Streamable HTTP handshake exposes only reviewed read tools and explicit wr
 test("filters and pages across projects without leaking project keys", async (t) => {
   const requests = [];
   const call = await toolsFor(t, {
-    projects: () => Response.json({ projects: [{ id: 1, name: "app", address: "app.example.com", public_key: "excluded" }] }),
+    projects: () => Response.json({ projects: [{ id: 1, name: "app", address: "app.example.com", client: "0.2.0", client_outdated: true, public_key: "excluded" }] }),
     list(params) {
       requests.push(params);
 
@@ -58,7 +58,7 @@ test("filters and pages across projects without leaking project keys", async (t)
     },
   });
   const result = await call("list_projects");
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ id: 1, name: "app", address: "app.example.com" }]);
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ id: 1, name: "app", address: "app.example.com", client: "0.2.0", client_outdated: true }]);
   await call("list_issues");
   await call("list_issues", { project_id: 2, status: "all", q: "x&y", offset: 10, level: "error" });
   assert.deepEqual(Object.fromEntries(requests[0]), {
@@ -121,6 +121,26 @@ test("returns complete stored stacks and only resolves the requested ID", async 
   assert.ok((await call("resolve_issue", { issue_id: "../projects" })).isError);
   assert.ok((await call("list_issues", { limit: 101 })).isError);
   assert.equal(requests.length, 2);
+});
+
+test("resolves in the next release, and says what is missing for it", async (t) => {
+  let answer = Response.json({ ok: true, resolved_after: "abc1234" });
+  const changes = [];
+  const call = await toolsFor(t, {
+    update(id, change) {
+      changes.push([id, change]);
+
+      return answer;
+    },
+  });
+  const result = await call("resolve_issue", { issue_id: 7, in_next_release: true });
+  assert.deepEqual(JSON.parse(result.content[0].text), { issue_id: 7, ok: true, resolved_after: "abc1234" });
+  assert.deepEqual(changes, [[7, { status: "resolved", next_release: true }]]);
+
+  answer = Response.json({ error: "no" }, { status: 409 });
+  const refused = await call("resolve_issue", { issue_id: 7, in_next_release: true });
+  assert.ok(refused.isError);
+  assert.match(refused.content[0].text, /no releases yet/);
 });
 
 test("Database failures and unexpected responses never expose raw diagnostics", async (t) => {

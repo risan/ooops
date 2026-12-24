@@ -247,6 +247,12 @@ async function save(action) {
               <span class="min-w-0 text-left leading-tight">
                 <span class="block truncate">{{ p.name }}</span>
                 <span v-if="p.address" class="sub block truncate font-normal">{{ p.address }}</span>
+                <span
+                  v-if="p.client_outdated"
+                  class="block truncate text-xs font-normal text-amber-800"
+                >
+                  Old client {{ p.client }}
+                </span>
               </span>
             </button>
           </td>
@@ -379,7 +385,15 @@ async function save(action) {
           </button>
         </section>
         <section v-else class="space-y-4">
-          <p class="sub">Created {{ when(project.created_at) }}</p>
+          <p class="sub">
+            Created {{ when(project.created_at) }}
+            <template v-if="project.client">· Client {{ project.client }}</template>
+          </p>
+          <p v-if="project.client_outdated" class="sub text-amber-800">
+            Version {{ data.latest_client }} is out. Run
+            <code>npm run export:app -- /path/to/app/src/vendor/ooops</code>
+            in a clean checkout of Ooops, then deploy the app.
+          </p>
           <div>
             <p class="font-medium mb-2">Public ingest key</p>
             <div class="flex gap-2 flex-wrap">

@@ -6,11 +6,25 @@ reflect the project, traffic, level and submitted text search across all pages.
 Select a project row under Projects to manage its limits, ingest key and
 source map upload token.
 
+## Client versions
+
+The project list marks a project whose app sends errors with an old client. The version is
+the newest one that sent something in the last `RETENTION_DAYS` (30), so a tab that is still open
+does not matter. A project without errors in that time shows none.
+
 ## Work through issues
 
 Tick issues in the list, or the box at the top for the whole page, to resolve,
 ignore or reopen them together. **Ignore** offers a time or a number of events,
 after which the issue [opens again](alerts.md#ignored-issues).
+
+**Resolve in next release** is for a fix that is
+[not live yet](alerts.md#resolved-in-the-next-release).
+
+**Page visits** says in how many opened pages an issue happened, so one tab with a loop counts once.
+It counts pages, not people: opening the next page of a site is a new visit. It needs client
+0.5.0, and errors of a server have none. For an older issue the number starts later than its events, and the issue
+page says when.
 
 On an issue page, **Linked fix** holds the pull request, issue or commit that fixes
 it. Paste its GitHub address; the link then opens it.

@@ -123,6 +123,20 @@ has been running, so this needs no release, and a wrong device clock does not
 matter. Only a clock that jumps forward while a page is open can make that page
 look old; the next page that hits the error reopens the issue. Server processes work the same way, by their start time.
 
-**Resolve an issue after its fix is live.** A page opened between the resolve
+**Resolve an issue after its fix is live**, or a page opened between the resolve
 and the deploy gets the old code and reopens the issue. Clients built before
 this feature send no age, so their events always reopen.
+
+## Resolved in the next release
+
+Use **Resolve in next release** when the fix is not live yet. Ooops! then remembers the
+releases that the project has at that moment, at most the 30 newest, and their
+events never reopen the issue. An event from any other release does, except from a page that was
+already open. The issue says after which release it counts as fixed.
+
+- The app must send a `release` that changes with each deploy. In a project without one
+  the choice is not possible. An event without a release reopens the issue.
+- Ooops! knows a release from its [source maps](../SOURCEMAPS.md) or from an error. Without uploaded maps
+  it does not know a live release that had no error yet, so the first error from
+  that release reopens the issue.
+- Maps uploaded in the last 10 minutes do not count, because that deploy may hold your fix.

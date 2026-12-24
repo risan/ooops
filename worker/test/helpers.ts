@@ -119,6 +119,7 @@ export type Item = {
   type?: unknown;
   message?: unknown;
   count?: unknown;
+  visits?: unknown;
   first_ts?: unknown;
   last_ts?: unknown;
   sample?: unknown;

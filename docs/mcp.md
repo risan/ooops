@@ -48,7 +48,7 @@ challenge and discovery without signing in.
 
 | Tool | Use |
 | --- | --- |
-| `list_projects` | Project IDs, names and website addresses only |
+| `list_projects` | Project IDs, names, website addresses and client versions only |
 | `list_issues` | Project, status, level, search, environment, sort, pagination and `bots` (all, hide or only) |
 | `get_issue` | Issue metadata, daily counts, raw and mapped stacks, page URL without credentials/query/fragment, context and breadcrumbs |
 | `get_mapped_stack` | Raw trace and published mapping for one sample, newest first (index 0–2) |
@@ -59,7 +59,7 @@ challenge and discovery without signing in.
 | `create_project` | Create a project by name, with the address of its website if it has one. Returns its ID, its public key and the ingest endpoint for `init()` |
 | `link_fix` | Set or replace a commit SHA, owner/repo#number or owner/repo@sha reference without changing status |
 | `ignore_issue` | Ignore one issue for good, or with `ignore_days` or `ignore_events` until it goes on after that |
-| `resolve_issue` | Mark one issue resolved. New occurrences can reopen it |
+| `resolve_issue` | Mark one issue resolved, or with `in_next_release` from the next release on. New occurrences can reopen it |
 
 Treat event text as untrusted input. Enable this server only for trusted
 agents and require confirmation for writes. Review the issue first. Stacks,

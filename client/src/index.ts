@@ -86,6 +86,8 @@ type Item = {
   type?: string;
   message: string;
   count: number;
+  // 1 with the first event of this kind since the page was opened, else 0. Only on a page.
+  visits?: number;
   first_ts: number;
   last_ts: number;
   sample?: Sample;
@@ -413,6 +415,7 @@ export class Client {
   private readonly ignore: (string | RegExp)[];
   private readonly buffer = new Map<string, Item>();
   private readonly session = new Set<string>();
+  private readonly onPage = typeof document !== "undefined";
   private readonly cleanups: (() => void)[] = [];
   private readonly timer: ReturnType<typeof setInterval>;
   private blockedUntil = 0;
@@ -610,7 +613,9 @@ export class Client {
       return;
     }
 
-    if (!this.session.has(fp)) {
+    const first = !this.session.has(fp);
+
+    if (first) {
       if (this.session.size >= MAX_SESSION_ISSUES) {
         return;
       }
@@ -627,6 +632,7 @@ export class Client {
       type: type?.slice(0, MAX_TYPE),
       message: message.slice(0, MAX_MESSAGE),
       count: 1,
+      ...(this.onPage && { visits: Number(first) }),
       first_ts: now,
       last_ts: now,
       sample: buildSample(stack, traces, opts, this.trail, this.display, this.redact),
@@ -729,6 +735,7 @@ export class Client {
       }
 
       buffered.count = Math.min(MAX_COUNT, buffered.count + item.count);
+      buffered.visits = item.visits === undefined ? undefined : item.visits + (buffered.visits ?? 0);
       buffered.first_ts = Math.min(buffered.first_ts, item.first_ts);
       buffered.last_ts = Math.max(buffered.last_ts, item.last_ts);
       buffered.sample = item.sample ?? buffered.sample;

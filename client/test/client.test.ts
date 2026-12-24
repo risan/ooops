@@ -8,7 +8,7 @@ const ENDPOINT = "https://snag.test/api/ingest";
 const KEY = "0123456789abcdef0123456789abcdef";
 
 type Sent = { url: string; init: RequestInit; body: { age: number; release?: string; environment?: string; sdk: string; items: SentItem[] }; bytes: number };
-type SentItem = { fp: string; level: string; type: string; message: string; count: number; first_ts: number; last_ts: number; sample?: Record<string, unknown> };
+type SentItem = { fp: string; level: string; type: string; message: string; count: number; visits?: number; first_ts: number; last_ts: number; sample?: Record<string, unknown> };
 
 let sent: Sent[];
 let respond: (call: number) => Response | Promise<Response>;
@@ -1107,5 +1107,33 @@ describe("error causes", () => {
     expect(stack).toContain("\n    at render");
     expect(stack).toContain("\n    at connect");
     expect(Math.max(...stack.split("\n").map((line) => line.length))).toBeLessThanOrEqual(1000);
+  });
+});
+
+describe("page visits", () => {
+  it("count the first event of each kind on a page, also after a failed send", async () => {
+    vi.stubGlobal("document", {});
+    const c = client({ breadcrumbs: false, captureDisplay: false });
+    c.captureException(errorAt("render"));
+    c.captureException(errorAt("render"));
+    respond = () => new Response(null, { status: 503 });
+    await c.flush();
+    c.captureException(errorAt("render"));
+    c.captureException(errorAt("paint"));
+    respond = () => new Response("{}", { status: 202 });
+    vi.setSystemTime(NOON + 60_000);
+    await c.flush();
+    c.captureException(errorAt("render"));
+    await c.flush();
+
+    expect(sent.map(({ body }) => body.items.map(({ count, visits }) => [count, visits]))).toEqual([[[2, 1]], [[3, 1], [1, 1]], [[1, 0]]]);
+  });
+
+  it("are not sent by a server", async () => {
+    const c = client();
+    c.captureException(errorAt("render"));
+    await c.flush();
+
+    expect(items()[0]).not.toHaveProperty("visits");
   });
 });
