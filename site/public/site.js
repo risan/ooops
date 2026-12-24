@@ -277,8 +277,8 @@ const stops = all(".tour button:not(.pause)");
 const pause = hero.querySelector(".pause");
 // Where to click for each page, in percent of the picture's width.
 const targets = {
-  wide: [[8.6, 9.2], [35.6, 22.5], [8.6, 16.6], [8.6, 24]],
-  small: [[29.7, 7.7], [38.5, 127], [54.4, 7.7], [79, 7.7]],
+  wide: [[8.6, 9.2], [35.6, 27.5], [8.6, 16.6], [8.6, 24]],
+  small: [[29.7, 7.7], [38.5, 77.4], [54.4, 7.7], [79, 7.7]],
 };
 const small = matchMedia("(max-width: 600px)");
 let current = 0;
