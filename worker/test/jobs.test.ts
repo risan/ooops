@@ -56,7 +56,7 @@ describe("a report of a job", () => {
   it("starts the watch, and a later one moves it", async () => {
     const counted = countingEnv();
     expect(await report(" digest ", DAILY, { envValue: counted })).toEqual({ status: 202, body: { accepted: 1 } });
-    expect(await jobs()).toEqual([{ project_id: web.id, name: "digest", every: DAILY, last_at: NOON, due_at: LATE, quiet_until: 0 }]);
+    expect(await jobs()).toEqual([{ project_id: web.id, name: "digest", every: DAILY, last_at: NOON, due_at: LATE, environment: "production", quiet_until: 0 }]);
     expect(await usage()).toEqual({ rows_written: 2, items: 1, client: 2000 });
     expect(counted.rowsWritten()).toBeLessThanOrEqual(2);
 
@@ -188,7 +188,7 @@ describe("the email about late jobs", () => {
 
   it.each([
     ["the write budget was used up", 0, 50_000, 0],
-    ["the project was at its limit", 1, 10, 4960],
+    ["the project was at its limit", 1, 10, 5000],
   ])("does not come when %s that day or the day before", async (_name, project, rows, items) => {
     await report();
     const day = Math.floor(LATE / DAY_MS);
@@ -196,6 +196,35 @@ describe("the email about late jobs", () => {
     expect(await run(LATE)).toBe(0);
     expect(await run(LATE + DAY_MS - HOUR)).toBe(0);
     expect(await run((day + 2) * DAY_MS)).toBe(1);
+  });
+
+  it("comes for a project that stays below its limit, however close", async () => {
+    await env.DB.prepare("UPDATE projects SET daily_item_cap = 20").run();
+    const items = Array.from({ length: 18 }, (_, n) => item({ fp: `aaaaaaa${n.toString(36)}`.replace(/[^0-9a-f]/g, "0") + n.toString(16).padStart(2, "0") }));
+    await ingest(web.key, items);
+    // Too big for the rest of the day, but a report still fits.
+    expect((await ingest(web.key, items)).status).toBe(429);
+    expect((await report()).status).toBe(202);
+    expect(await run(LATE)).toBe(1);
+  });
+
+  it("does not come for an environment that the project no longer watches", async () => {
+    await report("live");
+    await report("test", DAILY, { environment: "staging" });
+    await report("none", DAILY, { environment: undefined });
+    await env.DB.prepare("UPDATE projects SET alert_environments = '[\"production\"]'").run();
+    expect(await run(LATE)).toBe(2);
+    expect(mails[0]!.text).not.toContain("test\n");
+    const { jobs: list } = await (await call(adminRequest("GET", "/api/admin/jobs", { cookie: await login() }))).json<{ jobs: { name: string; late: boolean }[] }>();
+    expect(list.map(({ name, late }) => [name, late])).toEqual([["live", true], ["none", true], ["test", false]]);
+  });
+
+  it("does not come after the documented restart of all jobs", async () => {
+    await report();
+    setNow(LATE);
+    await env.DB.prepare(`UPDATE jobs SET quiet_until = 0, due_at = ${LATE} + (every + min(60, max(10, every / 10))) * 60000`).run();
+    expect(await run(LATE)).toBe(0);
+    expect(await run(LATE + DAY_MS + HOUR)).toBe(1);
   });
 
   it.each([{ ALERT_EMAIL: "" }, { EMAIL: undefined }, { ALERT_FROM: "" }])("needs the mail settings, and not only %o", async (overrides) => {

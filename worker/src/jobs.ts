@@ -35,16 +35,21 @@ function dueAt(now: number, every: number): number {
 }
 
 // Writes one row. None when the project is gone or has its limit of other jobs.
-export function jobReport(db: D1Database, projectId: number, { name, every }: Job, now: number): D1PreparedStatement {
+export function jobReport(db: D1Database, projectId: number, { name, every }: Job, environment: string | null, now: number): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO jobs (project_id, name, every, last_at, due_at)
-       SELECT id, ?2, ?3, ?4, ?5 FROM projects WHERE id = ?1 AND (
+      `INSERT INTO jobs (project_id, name, every, last_at, due_at, environment)
+       SELECT id, ?2, ?3, ?4, ?5, ?6 FROM projects WHERE id = ?1 AND (
          EXISTS (SELECT 1 FROM jobs WHERE project_id = ?1 AND name = ?2) OR (SELECT COUNT(*) FROM jobs WHERE project_id = ?1) < ${MAX_JOBS})
-       ON CONFLICT (project_id, name) DO UPDATE SET every = excluded.every, last_at = excluded.last_at, due_at = excluded.due_at, quiet_until = 0`,
+       ON CONFLICT (project_id, name) DO UPDATE SET every = excluded.every, last_at = excluded.last_at, due_at = excluded.due_at,
+         environment = excluded.environment, quiet_until = 0`,
     )
-    .bind(projectId, name, every, now, dueAt(now, every));
+    .bind(projectId, name, every, now, dueAt(now, every), environment);
 }
+
+// The same rule as sendsMails in ingest.ts, for a project that changed its
+// environments after the last report.
+const WATCHED = `(p.alert_environments = '[]' OR j.environment IS NULL OR j.environment IN (SELECT value FROM json_each(p.alert_environments)))`;
 
 // Sends one email about the jobs that are late, once for each job until it
 // reports again. Returns how many it named.
@@ -58,15 +63,15 @@ export async function runJobAlerts(env: Env, now: number = clock.now()): Promise
   // Only one of two overlapping runs changes a job. When the send fails, or the
   // Worker stops here, a later run tries again. A report that was refused, because
   // a daily limit was reached, looks like a late job: so none is named on that day
-  // and the next one. 50 is the most items in one batch, which is refused as a whole.
+  // and the next one.
   const claim = await db
     .prepare(
       `UPDATE jobs SET quiet_until = ?2 WHERE (project_id, name) IN (
          SELECT j.project_id, j.name FROM jobs j JOIN projects p ON p.id = j.project_id
-         WHERE j.due_at <= ?1 AND j.quiet_until <= ?1
+         WHERE j.due_at <= ?1 AND j.quiet_until <= ?1 AND ${WATCHED}
            AND NOT EXISTS (SELECT 1 FROM usage_daily WHERE day >= ?3 GROUP BY day HAVING SUM(rows_written) >= ?4)
            AND NOT EXISTS (SELECT 1 FROM usage_daily u WHERE u.day >= ?3 AND u.project_id = p.id
-             AND u.items + u.dropped >= MAX(p.daily_item_cap - 50, p.daily_item_cap / 2))
+             AND u.items + u.dropped >= p.daily_item_cap)
          ORDER BY j.due_at LIMIT ${MAX_LATE})
        RETURNING project_id, name, every, last_at, (SELECT name FROM projects WHERE id = project_id) AS project_name`,
     )
@@ -103,7 +108,7 @@ export async function runJobAlerts(env: Env, now: number = clock.now()): Promise
 
 export async function listJobs(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT j.project_id, p.name AS project_name, j.name, j.every, j.last_at, j.due_at, j.due_at <= ?1 AS late
+    `SELECT j.project_id, p.name AS project_name, j.name, j.every, j.last_at, j.due_at, (j.due_at <= ?1 AND ${WATCHED}) AS late
      FROM jobs j JOIN projects p ON p.id = j.project_id ORDER BY late DESC, p.name, j.name`,
   )
     .bind(clock.now())

@@ -35,10 +35,11 @@ never ran once is not known. **Projects** lists the jobs with their last good ru
 - The next report is late after a tenth of the time between two runs, but after 10 minutes at
   least and after an hour at most. So a daily job is late after 25 hours.
 - You get one email for each job, and no other until it has reported again. It needs
-  [email alerts](alerts.md), and comes with the next check, within 5 minutes. A failed send is
-  tried again after 30 minutes.
-- A job that throws reports no good run. You get the email about its error first, and the one
-  about the late job when its time is over.
+  [email alerts](alerts.md), and comes with one of the next checks, which run every 5 minutes. A failed send is
+  tried again after 30 minutes. When the tracker stops right after a send, the email can come twice.
+- When the job reports before the email is out, there is no email: the job runs again.
+- A job that throws reports no good run. The email about its error is a separate one, with
+  [its own rules](alerts.md).
 - When a job has a new name, or is gone from your code, delete the old one in the dashboard.
   Else you get one email about it.
 
@@ -50,7 +51,8 @@ never ran once is not known. **Projects** lists the jobs with their last good ru
 - A report counts as one of the daily items of the project, and writes 2 rows.
 - When a [daily limit](limits.md) is reached, Ooops! refuses reports too. So it sends no email about
   late jobs on that day and the next one: they may have run. A job with days between
-  its runs can still cause a false alarm after that.
+  its runs can still cause a false alarm after that, and so can another app that uses up the daily
+  limit of your Cloudflare account.
 - The client tries to report up to three times. When the tracker cannot be reached for longer, the job looks late.
 - Everyone who has the public key can send a report, as with errors. So for a job where
   somebody would gain from hiding a stop, use a project whose key is on no website.

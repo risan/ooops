@@ -41,8 +41,8 @@ dashboard. The dashboard provides each project's public key and client setup.
 ## Notes for each migration
 
 `0011_jobs.sql` adds the table of the [scheduled jobs](jobs.md). Older Workers ignore it and refuse
-the reports. So after a rollback, clear it before the new Worker returns, or every job looks late:
-`DELETE FROM jobs`. The next report adds a job again.
+the reports. So after a rollback, let the time of each job start again before the new Worker returns, or every
+job looks late: `UPDATE jobs SET quiet_until = 0, due_at = unixepoch() * 1000 + (every + min(60, max(10, every / 10))) * 60000`.
 
 `0010_issue_facts.sql` adds the [page visits](dashboard.md#work-through-issues) and the known releases of a
 [next release](alerts.md#resolved-in-the-next-release) to `issues`, the releases of each project to `projects`, and the client version to

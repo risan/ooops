@@ -464,7 +464,10 @@ function overLimit(usage: Usage, project: CachedProject, items: number, budget: 
   }
 
   if (usage.project_items + items > project.daily_item_cap) {
-    memory.overCap.set(project.id, { until: nextMidnight(now), cap: project.daily_item_cap });
+    // A smaller batch, or the report of a job, can still fit.
+    if (usage.project_items >= project.daily_item_cap) {
+      memory.overCap.set(project.id, { until: nextMidnight(now), cap: project.daily_item_cap });
+    }
 
     return tooMany("project daily item cap reached", nextMidnight(now), now);
   }
@@ -493,7 +496,7 @@ async function writeJob(env: Env, project: CachedProject, batch: Batch, job: Job
   }
 
   const [written] = await db.batch([
-    jobReport(db, project.id, job, now),
+    jobReport(db, project.id, job, batch.environment, now),
     db.prepare(
       `INSERT INTO usage_daily (day, project_id, rows_written, items, client) SELECT ?1, ?2, 2, 1, ?3 WHERE changes() = 1
        ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + 2, items = items + 1,

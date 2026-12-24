@@ -3,6 +3,8 @@
 CREATE TABLE jobs (
   project_id INTEGER NOT NULL,
   name TEXT NOT NULL,
+  -- Where the last report came from. The project can stop to watch it later.
+  environment TEXT,
   -- Minutes between two runs, as the app says.
   every INTEGER NOT NULL,
   last_at INTEGER NOT NULL,

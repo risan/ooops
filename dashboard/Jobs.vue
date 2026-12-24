@@ -4,7 +4,8 @@ import { Trash2 } from "@lucide/vue";
 import { api } from "./api";
 import { useResource } from "./data";
 import { ago, interval, when } from "./time";
-const { data, error, refresh } = useResource("/api/admin/jobs");
+// Optional, because a failure must not close a dialog that shows a new token.
+const { data, error, refresh } = useResource("/api/admin/jobs", { optional: true });
 const busy = ref(false);
 const message = ref("");
 async function remove(job) {

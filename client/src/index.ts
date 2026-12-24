@@ -529,7 +529,8 @@ export class Client {
         const status = await this.post(body).then((response) => response.status, () => 0);
 
         if (status >= 400 && status < 500) {
-          console.warn(`Ooops! refused the report of the job "${name}" (${status}).`);
+          // Not a warning, which captureConsole would send as an event.
+          console.info(`Ooops! refused the report of the job "${name}" (${status}).`);
         }
 
         if (status !== 0 && status < 500) {

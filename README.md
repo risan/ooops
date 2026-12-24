@@ -173,7 +173,7 @@ captureMessage("Hello from my app", "warning");
 await flush();
 ```
 
-The key is public. It can only send errors, not read them.
+The key is public. It can only send errors and reports of [scheduled jobs](docs/jobs.md), not read them.
 
 ### 6. Turn on what you want
 

@@ -1198,14 +1198,16 @@ describe("reports of a job", () => {
   });
 
   it("are not repeated when they are refused, and say so", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const c = client();
-    c.close();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const c = client({ captureConsole: true });
     respond = () => new Response(null, { status: 400 });
-    await report(c, "digest", 1);
+    const done = c.checkIn("digest", 1);
+    await done;
+    await c.flush();
+    c.close();
     expect(sent).toHaveLength(1);
-    expect(warn).toHaveBeenCalledWith('Ooops! refused the report of the job "digest" (400).');
-    warn.mockRestore();
+    expect(info).toHaveBeenCalledWith('Ooops! refused the report of the job "digest" (400).');
+    info.mockRestore();
   });
 
   it("need an init that sends", async () => {
