@@ -9,9 +9,10 @@ something new breaks.
 ![The issue list, with made-up errors from three apps](site/public/img/issues.webp)
 
 - **One issue, not 10,000 errors.** Repeats are counted inside your app before
-  they are sent, so even a noisy app needs few database writes.
+  they are sent, so even a noisy app needs few database writes. An
+  error normally stays the same issue after a new build, also in minified code.
 - **Readable stack traces.** Upload your source maps to see the original file
-  and line.
+  and line. The cause of an error (`error.cause`) is shown below it.
 - **What led to the error.** Page changes, clicks and failed requests, plus the
   browser, screen size and release.
 - **Email alerts** for new errors, and for resolved ones that come back.
