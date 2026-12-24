@@ -128,6 +128,12 @@ watch(data, () => {
   selected.value.clear();
   message.value = "";
 });
+// "In next release" needs a release in the project of each selected issue.
+const canWait = computed(() =>
+  data.value?.issues
+    .filter(({ id }) => selected.value.has(id))
+    .every(({ project_id: id }) => projects.value.find((item) => item.id === id)?.has_releases),
+);
 function select(id, on) {
   if (on) {
     selected.value.add(id);
@@ -467,7 +473,7 @@ function search() {
           Resolve
         </button>
         <button
-          v-if="filters.status !== 'resolved' && releases.length"
+          v-if="filters.status !== 'resolved' && canWait"
           class="btn"
           title="For a fix that is not live yet: events from the releases known now do not reopen the issues"
           :disabled="busy"

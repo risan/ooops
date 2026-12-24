@@ -140,7 +140,7 @@ async function change(changes) {
             </span>
           </button>
           <button
-            v-if="issue.status !== 'resolved' && issue.last_release"
+            v-if="issue.status !== 'resolved' && issue.has_releases"
             class="btn"
             title="For a fix that is not live yet: events from the releases known now do not reopen the issue"
             :disabled="busy"

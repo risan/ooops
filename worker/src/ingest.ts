@@ -52,6 +52,8 @@ type Item = {
   message: string;
   count: number;
   visits: number | null;
+  // How many of the events came with a number of visits.
+  visitEvents: number;
   firstTs: number;
   lastTs: number;
   sample: string | null;
@@ -237,6 +239,7 @@ function parseItem(raw: unknown, now: number): Item | string {
     message: value.message.slice(0, MAX_MESSAGE),
     count: value.count,
     visits,
+    visitEvents: visits === null ? 0 : value.count,
     firstTs: Math.min(firstTs, lastTs),
     lastTs: Math.max(firstTs, lastTs),
     sample: sampleJson(value.sample),
@@ -284,6 +287,7 @@ function parseBatch(text: string, now: number): Batch | string {
     seen.botCount += parsed.botCount;
     seen.count += parsed.count;
     seen.visits = parsed.visits === null ? seen.visits : (seen.visits ?? 0) + parsed.visits;
+    seen.visitEvents += parsed.visitEvents;
     seen.firstTs = Math.min(seen.firstTs, parsed.firstTs);
     seen.lastTs = Math.max(seen.lastTs, parsed.lastTs);
     seen.sample = seen.sample ?? parsed.sample;
@@ -332,9 +336,10 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 
 // A resolved issue returns, unless the event comes from a client that started
 // before the issue was resolved: a tab still running the old code. After "resolved
-// in the next release", the releases known at that moment are old code too.
-const OLD_RELEASE = "(resolved_releases IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(resolved_releases) WHERE value = ?9))";
-const NEW_CODE = `(resolved_at IS NULL OR ((?13 IS NULL OR ?13 > resolved_at) AND NOT ${OLD_RELEASE}))`;
+// in the next release", the release tells that: the ones known at that moment are old.
+const NEW_CODE = `(resolved_at IS NULL OR CASE
+  WHEN resolved_releases IS NOT NULL AND ?9 IS NOT NULL THEN NOT EXISTS (SELECT 1 FROM json_each(resolved_releases) WHERE value = ?9)
+  ELSE ?13 IS NULL OR ?13 > resolved_at END)`;
 const RETURNS = `(status = 'resolved' AND ${NEW_CODE})`;
 // An ignored issue comes back when its time is over or its number of events is reached.
 const IGNORE_ENDS = "(status = 'ignored' AND (ignore_until <= ?11 OR count + excluded.count >= ignore_count))";
@@ -344,14 +349,17 @@ const OPENS = `(${RETURNS} OR ${IGNORE_ENDS})`;
 const SPEAKS = `(?15 = 1 AND status = 'open' AND quiet = 1 AND ${NEW_CODE})`;
 const NEW_MARK = "hex(randomblob(16))";
 
+// The first event of an issue is at least one page visit, also when the visit was
+// counted in an event that found no room.
 // An issue that opens or speaks without a sample, because batches arrived together or only
 // counts are stored, gets the next one at once: its last sample time becomes 0.
-const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments, quiet, visits, visits_since)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' AND ?15 = 1 THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END, 1 - ?15, ?16, CASE WHEN ?16 IS NOT NULL THEN ?7 END)
+const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert, environments, quiet, visits, visits_since, visit_events)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' AND ?15 = 1 THEN ${NEW_MARK} END, CASE WHEN ?14 IS NULL THEN '[]' ELSE json_array(?14) END, 1 - ?15, MAX(?16, 1), CASE WHEN ?16 IS NOT NULL THEN ?7 END, ?17)
 ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   count = count + excluded.count,
   visits = CASE WHEN ?16 IS NULL THEN visits ELSE COALESCE(visits, 0) + ?16 END,
   visits_since = CASE WHEN ?16 IS NULL THEN visits_since ELSE COALESCE(visits_since, ?11) END,
+  visit_events = visit_events + ?17,
   last_seen = MAX(last_seen, excluded.last_seen),
   last_release = COALESCE(excluded.last_release, last_release),
   bot_count = bot_count + excluded.bot_count,
@@ -385,6 +393,7 @@ ON CONFLICT (issue_id, day) DO UPDATE SET count = count + excluded.count`;
 // together cannot both miss the limit. A new or returned issue just had its own
 // alert, so its first day is left out. A mark that still waits is replaced: the
 // mail then names the growth, also when a mail with the old mark is on its way.
+// A quiet issue got only events of old code here, which send no email.
 const GROWTH_UPDATE = `UPDATE issues SET alert = ${NEW_MARK}, grown_at = ?3, grown_from = c.busiest
 FROM (
   SELECT i.id,
@@ -392,10 +401,16 @@ FROM (
     COALESCE((SELECT MAX(count) FROM issue_daily WHERE issue_id = i.id AND day >= ?4 - ${GROWTH_DAYS} AND day < ?4), 0) AS busiest
   FROM issues i
   WHERE i.project_id = ?1 AND i.fingerprint IN (SELECT value FROM json_each(?2))
-    AND i.status = 'open' AND i.level != 'info' AND COALESCE(i.grown_at, 0) < ?4 * ${DAY_MS}
+    AND i.status = 'open' AND i.quiet = 0 AND i.level != 'info' AND COALESCE(i.grown_at, 0) < ?4 * ${DAY_MS}
     AND MAX(i.first_seen, COALESCE(i.regressed_at, 0), COALESCE(i.ignore_ended_at, 0)) <= ?3 - ${DAY_MS}
 ) c
 WHERE issues.id = c.id AND c.today >= MAX(${GROWTH_MIN_EVENTS}, ${GROWTH_FACTOR} * c.busiest)`;
+
+const MAX_RELEASES = 100;
+
+const RELEASE_ADD = `UPDATE projects SET releases = json_insert(
+  CASE WHEN json_array_length(releases) >= ${MAX_RELEASES} THEN json_remove(releases, '$[0]') ELSE releases END, '$[#]', json_array(?2, ?3))
+WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM json_each(releases) WHERE value ->> 0 = ?2)`;
 
 // The rows for alert marks are counted here, because another batch may have set
 // one since this batch read its issues: one index entry for each marked issue,
@@ -420,7 +435,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const budget = dailyWriteBudget(env);
   const fingerprints = batch.items.map((item) => item.fp);
   const placeholders = fingerprints.map((_, index) => `?${index + 2}`).join(", ");
-  const [usageResult, existingResult, projectResult] = await db.batch<Usage | ExistingIssue | { issue_count: number }>([
+  const [usageResult, existingResult, projectResult] = await db.batch<Usage | ExistingIssue | { issue_count: number; releases: string }>([
     db
       .prepare(
         // Dropped items count toward the cap too, so a flood of new
@@ -435,13 +450,13 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at, resolved_releases, count, ignore_until, ignore_count, quiet FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
       .bind(project.id, ...fingerprints),
     // Not from the 60 s project cache: the count moves with every new issue.
-    db.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id),
+    db.prepare("SELECT issue_count, releases FROM projects WHERE id = ?").bind(project.id),
   ]);
   const usage = usageResult!.results[0] as Usage;
-  const issueCount = (projectResult!.results[0] as { issue_count: number } | undefined)?.issue_count;
+  const stored = projectResult!.results[0] as { issue_count: number; releases: string } | undefined;
 
   // Deleted while this isolate still had its key cached.
-  if (issueCount === undefined) {
+  if (stored === undefined) {
     forgetProject(project.id);
 
     return reply({ error: "unknown key" }, 401);
@@ -465,7 +480,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const countsOnly = storageFull || usage.total >= budget * 0.8;
   const allowedNew = storageFull
     ? 0
-    : Math.max(0, Math.min(project.max_issues - issueCount, project.daily_new_issue_cap - usage.project_new_issues));
+    : Math.max(0, Math.min(project.max_issues - stored.issue_count, project.daily_new_issue_cap - usage.project_new_issues));
 
   // An event without an environment sends emails: nothing says it should not.
   const sendsMail = project.alert_environments.length === 0 || batch.environment === null ||
@@ -509,6 +524,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
           batch.environment,
           sendsMail ? 1 : 0,
           item.visits,
+          item.visitEvents,
         ),
     );
 
@@ -545,7 +561,13 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     statements.push(db.prepare(GROWTH_UPDATE).bind(project.id, fingerprintList, now, today));
   }
 
-  const estimate = estimateWrites(plan);
+  const newRelease = batch.release !== null && !(JSON.parse(stored.releases) as [string, number][]).some(([name]) => name === batch.release);
+
+  if (newRelease) {
+    statements.push(db.prepare(RELEASE_ADD).bind(project.id, batch.release, now));
+  }
+
+  const estimate = estimateWrites(plan) + Number(newRelease);
   statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimate, accepted, dropped, plan.newIssues, fingerprintList, now, batch.client));
   const results = await db.batch(statements);
 
@@ -591,9 +613,11 @@ function runsNewCode(issue: ExistingIssue, { startedAt, release }: Batch): boole
     return true;
   }
 
-  const oldReleases = JSON.parse(issue.resolved_releases ?? "[]") as string[];
+  if (issue.resolved_releases !== null && release !== null) {
+    return !(JSON.parse(issue.resolved_releases) as string[]).includes(release);
+  }
 
-  return (startedAt === null || startedAt > issue.resolved_at) && (release === null || !oldReleases.includes(release));
+  return startedAt === null || startedAt > issue.resolved_at;
 }
 
 // The same as IGNORE_ENDS, on the row as it was read.

@@ -6,7 +6,7 @@ import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
 export { STALE_FILES } from "./noise.js";
 
-export const SDK_NAME = "ooops-js/0.5.0";
+export const SDK_NAME = "ooops-js/0.6.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -401,6 +401,9 @@ function sendTimeout(): AbortSignal | undefined {
   }
 }
 
+// The issues that this page has counted, also when the app starts the client again.
+const visited = new Set<string>();
+
 export class Client {
   private readonly url: string;
   private readonly base: { release?: string; environment?: string; sdk: string };
@@ -612,9 +615,7 @@ export class Client {
       return;
     }
 
-    const first = !this.session.has(fp);
-
-    if (first) {
+    if (!this.session.has(fp)) {
       if (this.session.size >= MAX_SESSION_ISSUES) {
         return;
       }
@@ -631,11 +632,23 @@ export class Client {
       type: type?.slice(0, MAX_TYPE),
       message: message.slice(0, MAX_MESSAGE),
       count: 1,
-      ...(this.onPage && { visits: Number(first) }),
+      ...(this.onPage && { visits: this.countVisit(fp) }),
       first_ts: now,
       last_ts: now,
       sample: buildSample(stack, traces, opts, this.trail, this.display, this.redact),
     });
+  }
+
+  private countVisit(fp: string): number {
+    const issue = `${this.url} ${fp}`;
+
+    if (visited.has(issue)) {
+      return 0;
+    }
+
+    visited.add(issue);
+
+    return 1;
   }
 
   private async send(): Promise<void> {

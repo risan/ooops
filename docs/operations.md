@@ -41,7 +41,7 @@ dashboard. The dashboard provides each project's public key and client setup.
 ## Notes for each migration
 
 `0010_issue_facts.sql` adds the [page visits](dashboard.md#work-through-issues) and the known releases of a
-[next release](alerts.md#resolved-in-the-next-release) to `issues`, and the client version to
+[next release](alerts.md#resolved-in-the-next-release) to `issues`, the releases of each project to `projects`, and the client version to
 `usage_daily`. Older Workers ignore them. With one of them, any event from a page opened after the
 resolve reopens an issue. Before the new Worker returns, clear the releases, which the
 old one does not maintain: `UPDATE issues SET resolved_releases = NULL WHERE resolved_releases IS NOT NULL`.
