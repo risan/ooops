@@ -13,6 +13,7 @@ const run = promisify(execFile);
 const root = fileURLToPath(new URL("..", import.meta.url));
 const MANIFEST = "manifest.json";
 const GENERATOR = "ooops-export";
+const DECLARATIONS = new Set(["index.d.ts", "noise.d.ts", "worker.d.ts"]);
 
 async function cleanCommit(checkout) {
   const { stdout: changes } = await run("git", ["-C", checkout, "status", "--porcelain", "--untracked-files=normal"]);
@@ -36,7 +37,7 @@ async function buildClient() {
 
     for (const name of await readdir(output)) {
       // The other declarations are internal, and need browser types.
-      if (name.endsWith(".d.ts") && name !== "index.d.ts") {
+      if (name.endsWith(".d.ts") && !DECLARATIONS.has(name)) {
         continue;
       }
 

@@ -1,9 +1,12 @@
 import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.js";
 import { fingerprintOf } from "./fingerprint.js";
+import { matchesAny } from "./noise.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
-export const SDK_NAME = "ooops-js/0.4.1";
+export { STALE_FILES } from "./noise.js";
+
+export const SDK_NAME = "ooops-js/0.5.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -54,6 +57,10 @@ export type Options = {
   captureDisplay?: boolean;
   /** Remove quoted text, links, paths, email addresses, numbers and object fields from errors and steps. Default false. */
   redact?: boolean;
+  /** Send nothing for errors and messages with one of these texts, or that match one of these expressions. */
+  ignore?: (string | RegExp)[];
+  /** Also capture unhandled errors of browser extensions, and those that browsers report without any detail. Default false. */
+  captureNoise?: boolean;
 };
 
 export type CaptureOptions = {
@@ -403,6 +410,7 @@ export class Client {
   private readonly display: boolean;
   private readonly collect: boolean;
   private readonly redact: boolean;
+  private readonly ignore: (string | RegExp)[];
   private readonly buffer = new Map<string, Item>();
   private readonly session = new Set<string>();
   private readonly cleanups: (() => void)[] = [];
@@ -426,6 +434,7 @@ export class Client {
     this.display = options.captureDisplay !== false;
     this.collect = options.breadcrumbs !== false;
     this.redact = options.redact === true;
+    this.ignore = Array.isArray(options.ignore) ? options.ignore : [];
 
     if (this.collect) {
       this.cleanups.push(observeBrowser(options.endpoint, (message, category) => {
@@ -435,7 +444,7 @@ export class Client {
     }
 
     if (options.captureUnhandled !== false) {
-      this.cleanups.push(installDefaultHooks(this));
+      this.cleanups.push(installDefaultHooks(this, options.captureNoise === true));
     }
 
     if (options.captureConsole === true) {
@@ -469,6 +478,10 @@ export class Client {
 
   captureException(error: unknown, opts?: CaptureOptions): void {
     try {
+      if (this.ignore.length > 0 && this.ignores(describeError(error))) {
+        return;
+      }
+
       const level = opts?.level && LEVELS.has(opts.level) ? opts.level : "error";
       const { type, message, stack } = this.redact ? describeRedacted(error) : describeError(error);
       this.add(level, type, message, stack, opts, error);
@@ -479,10 +492,21 @@ export class Client {
 
   captureMessage(message: string, level: Level = "info", opts?: CaptureOptions): void {
     try {
-      this.add(LEVELS.has(level) ? level : "info", undefined, this.redact ? redactText(safeString(message)) : safeString(message), undefined, opts);
+      const text = safeString(message);
+
+      if (matchesAny(this.ignore, text)) {
+        return;
+      }
+
+      this.add(LEVELS.has(level) ? level : "info", undefined, this.redact ? redactText(text) : text, undefined, opts);
     } catch {
       // Never throw into the host app.
     }
+  }
+
+  // On the text as it is, because `redact` removes what an expression could look for.
+  private ignores({ type, message }: { type: string; message: string }): boolean {
+    return matchesAny(this.ignore, `${type}: ${message}`);
   }
 
   /** Waits for a send in flight, then sends what is buffered. Never rejects. */
@@ -714,18 +738,27 @@ export class Client {
 
 let current: Client | null = null;
 
+/** Whether these options send nothing. Says so in the console when the environment is the reason. */
+export function isOff(options: Options): boolean {
+  if (!options || typeof options.endpoint !== "string" || options.endpoint === "" || typeof options.key !== "string" || options.key === "") {
+    return true;
+  }
+
+  if (options.environment !== undefined && (options.skipEnvironments ?? SKIP_ENVIRONMENTS).includes(options.environment)) {
+    console.info(`Ooops! sends nothing, because the environment is "${options.environment}".`);
+
+    return true;
+  }
+
+  return false;
+}
+
 export function init(options: Options): Client | null {
   try {
     current?.close();
     current = null;
 
-    if (!options || typeof options.endpoint !== "string" || options.endpoint === "" || typeof options.key !== "string" || options.key === "") {
-      return null;
-    }
-
-    if (options.environment !== undefined && (options.skipEnvironments ?? SKIP_ENVIRONMENTS).includes(options.environment)) {
-      console.info(`Ooops! sends nothing, because the environment is "${options.environment}".`);
-
+    if (isOff(options)) {
       return null;
     }
 

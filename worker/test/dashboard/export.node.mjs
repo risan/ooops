@@ -10,7 +10,7 @@ import { buildRelease, publishMaps } from "../../../scripts/app-maps.mjs";
 import { exportApp } from "../../../scripts/export-app.mjs";
 
 const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
-const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "redact.js", "upload-maps.d.mts", "upload-maps.mjs"];
+const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "noise.d.ts", "noise.js", "platform.js", "redact.js", "upload-maps.d.mts", "upload-maps.mjs", "worker.d.ts", "worker.js"];
 
 // A clean repository in place of this one, which has changes during development.
 async function setup(t) {

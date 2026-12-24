@@ -1,7 +1,7 @@
 # Ooops!
 
 A small error tracker you host yourself, on Cloudflare's free plan. It catches
-errors in your browser and Node.js apps, groups the repeats, and emails you when
+errors in your browser apps, Node.js apps and Cloudflare Workers, groups the repeats, and emails you when
 something new breaks.
 
 [Homepage](https://ooops.risanb.com) · [Set it up](#get-the-code) · [Docs](#docs)
@@ -17,6 +17,8 @@ something new breaks.
   browser, screen size and release.
 - **Your own work stays out.** The client sends nothing from environments that you
   choose, such as development, and the issue list can show one environment.
+- **Less noise.** Errors of browser extensions are left out, and you can ignore more.
+- **Cloudflare Workers too.** One line reports what your Worker throws.
 - **Email alerts** for new errors, for resolved ones that come back, and for known
   ones that suddenly happen much more often, only from the environments you choose.
   You also get one when Ooops! itself reaches a limit and stops recording.

@@ -42,6 +42,8 @@ await flush(); // optional: send now
 | `breadcrumbs` | true | Capture browser activity and enable manual steps via `addBreadcrumb(message, category?)`. Disable for sensitive paths. |
 | `captureDisplay` | true | Include browser viewport and screen dimensions in CSS pixels. |
 | `redact` | `false` | [Hide private text](#private-text) in what is sent. |
+| `ignore` | none | Texts and expressions of [errors to leave out](#errors-that-are-not-yours). |
+| `captureNoise` | `false` | Also send [errors of browser extensions](#errors-that-are-not-yours) and other noise. |
 | `captureConsole` | `false` | Turn `console.error` / `console.warn` into events. |
 
 Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
@@ -77,32 +79,74 @@ addEventListener("astro:hydration-error", ({ detail }) => captureException(detai
 ## Cloudflare Workers
 
 A Worker cannot share timers and requests between its events, so do not call `init()`
-there. Make one client for each error, and let `waitUntil` finish the sending:
+there. Use `worker.js` from the same folder:
 
 ```js
-import { waitUntil } from "cloudflare:workers";
-import { Client } from "./vendor/ooops/index.js";
+import { workerClient } from "./vendor/ooops/worker.js";
 
-export function report(error) {
-  const client = new Client({
-    endpoint: "https://errors.example.com/api/ingest",
-    key: "<public key>",
-    release: "1.4.2",
-    environment: "production",
-    redact: true, // see "Private text"
-    captureUnhandled: false,
-    breadcrumbs: false,
-    captureDisplay: false,
-  });
-  client.captureException(error);
-  waitUntil(client.flush().finally(() => client.close()));
-}
+const errors = workerClient({
+  endpoint: "https://errors.example.com/api/ingest",
+  key: "<public key>",
+  release: "1.4.2",
+  environment: "production",
+  redact: true, // see "Private text"
+});
+
+export default errors.watch({
+  async fetch(request, env, context) {
+    try {
+      await sendMail(env);
+    } catch (error) {
+      errors.captureException(error, context, { tags: { part: "mail" } });
+    }
+
+    return new Response("ok");
+  },
+});
 ```
 
-Call it where the Worker catches its errors, also in `scheduled`. `new Client()` sends
-from every environment, so call it only in the deployed Worker. Each error is sent once:
-when the tracker does not answer, it is lost, so also log it. When the tracker is in
-the same Cloudflare zone, it must use a custom domain, as in the README, and not a route.
+- **`watch(handler)`** reports what `fetch`, `scheduled`, `queue` and `email` throw, and
+  throws it again, so the Worker answers as before. The tags name the handler, and for `fetch`
+  the method and the path. It takes the object that a Worker exports, not a class.
+- **`captureException(error, context, options)`** and
+  **`captureMessage(message, context, level, options)`** report what your code handles itself.
+  They need the third argument of the handler, because it keeps the Worker running until the
+  error is sent. Where you do not have it, pass `{ waitUntil }` from `cloudflare:workers`.
+- **Local runs:** `cf dev` runs the same code. So give `environment` or `key` a value that
+  only the deployed Worker has. With a [skipped environment](#environments) or an empty `key`
+  nothing is sent.
+
+Each error is sent once: when the tracker does not answer, it is lost, so also log it. When
+the tracker is in the same Cloudflare zone, it must use a custom domain, as in the README, and
+not a route.
+
+## Errors that are not yours
+
+The browser client leaves out some errors that nobody handled, because you cannot fix them:
+
+- errors with only code of a browser extension in their stack
+- `Script error.`, which is all that a browser says about a script of another site
+- `ResizeObserver loop` messages, which are harmless
+
+Use `captureNoise: true` to get them too. What your app reports with `captureException` is
+always sent.
+
+Your own list goes into `ignore`. A text must be a part of `<type>: <message>`, and an
+expression must match it. Both see the message before `redact` changes it. The causes are not
+checked:
+
+```js
+import { STALE_FILES, init } from "./vendor/ooops/index.js";
+
+init({
+  // ...
+  ignore: ["NotAllowedError", /^Error: quota/i, STALE_FILES],
+});
+```
+
+`STALE_FILES` matches a file of your app that could not be loaded. A tab from before a deploy
+causes that, because its files are gone. But a broken deploy causes it too, so it is not
+ignored until you add it.
 
 ## Private text
 

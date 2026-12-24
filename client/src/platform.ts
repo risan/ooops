@@ -1,4 +1,5 @@
 import type { Client } from "./index.js";
+import { isNoise } from "./noise.js";
 
 const EXIT_FLUSH_MS = 2000;
 
@@ -28,11 +29,11 @@ export type NodeProcess = {
   stderr: { write(text: string): unknown };
 };
 
-export function installDefaultHooks(client: Client): () => void {
+export function installDefaultHooks(client: Client, captureNoise = false): () => void {
   const scope = globalThis as unknown as { window?: Window; document?: Document; process?: NodeProcess };
 
   if (scope.window && scope.document && typeof scope.window.addEventListener === "function") {
-    return installBrowserHooks(client, scope.window);
+    return installBrowserHooks(client, scope.window, captureNoise);
   }
 
   if (scope.process && typeof scope.process.on === "function") {
@@ -42,13 +43,26 @@ export function installDefaultHooks(client: Client): () => void {
   return () => {};
 }
 
-export function installBrowserHooks(client: Client, win: Window): () => void {
+export function installBrowserHooks(client: Client, win: Window, captureNoise = false): () => void {
+  const capture = (error: unknown, file?: string) => {
+    try {
+      const { message = error, stack } = Object(error) as { message?: unknown; stack?: unknown };
+
+      if (!captureNoise && isNoise(safeString(message), typeof stack === "string" ? stack : "", file)) {
+        return;
+      }
+    } catch {
+      // An error that cannot be read is still an error.
+    }
+
+    client.captureException(error);
+  };
   const onError = (event: Event) => {
     const errorEvent = event as ErrorEvent;
-    client.captureException(errorEvent.error ?? errorEvent.message);
+    capture(errorEvent.error ?? errorEvent.message, errorEvent.filename);
   };
   const onRejection = (event: Event) => {
-    client.captureException((event as PromiseRejectionEvent).reason);
+    capture((event as PromiseRejectionEvent).reason);
   };
   const sendOnHide = () => {
     try {
