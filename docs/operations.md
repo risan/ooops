@@ -40,8 +40,8 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
-`0005_growing.sql` adds one column to `issues` for the time of the last alert
-about [sudden growth](alerts.md#growing-issues). Older Workers ignore it, so a
+`0005_growing.sql` adds two columns to `issues` for the last alert about
+[sudden growth](alerts.md#growing-issues): its time and the events before. Older Workers ignore it, so a
 rollback needs no change. An alert that still waits is then sent as a new or
 returned issue.
 

@@ -277,15 +277,85 @@ describe("growing issues", () => {
     expect((await row()).alert).toBeNull();
   });
 
-  it("get their mail from two batches that arrive together, at the latest with the next event", async () => {
+  // Both batches read their issues before one of them writes.
+  async function together(...counts: number[]) {
+    let reads = 0;
+    let release: () => void;
+    const allRead = new Promise<void>((resolve) => (release = resolve));
+    const DB = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      async batch(statements: D1PreparedStatement[]) {
+        const results = await env.DB.batch(statements);
+        reads += 1;
+
+        if (reads === counts.length) {
+          release();
+        }
+
+        await allRead;
+
+        return results;
+      },
+    } as unknown as D1Database;
+    const counted = counts.map(() => countingEnv({}, DB));
+    const before = await usedRows();
+    await Promise.all(counts.map((count, index) => events(count, counted[index])));
+
+    return { estimate: (await usedRows()) - before, actual: counted.reduce((sum, one) => sum + one.rowsWritten(), 0) };
+  }
+
+  const usedRows = async () => (await env.DB.prepare("SELECT COALESCE(SUM(rows_written), 0) AS n FROM usage_daily").first<number>("n"))!;
+
+  it.each([[60, 60], [100, 1], [1, 100], [500, 500]])("get one mail from batches of %i and %i that arrive together", async (...counts) => {
     await known({});
-    await Promise.all([events(60), events(60)]);
-    await events(1);
+    const { estimate, actual } = await together(...counts);
     await run();
-    await Promise.all([events(500), events(500)]);
     await run(NOON + 31 * MINUTE);
 
     expect(mails.map((mail) => mail.subject)).toEqual(["1 growing issue in web"]);
+    expect(estimate).toBeGreaterThanOrEqual(actual);
+  });
+
+  it("get a mail for the next day too when the first one still waits", async () => {
+    await known({});
+    await events(100);
+    const first = (await row()).alert;
+    setNow(NOON + DAY_MS);
+    const counted = countingEnv();
+    const before = await usedRows();
+    await events(500, counted);
+    expect((await row()).alert).not.toBe(first);
+    expect((await usedRows()) - before).toBeGreaterThanOrEqual(counted.rowsWritten());
+    await run(NOON + DAY_MS);
+
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.text).toContain("500 events in one day, up from 100 |");
+  });
+
+  it("get a second mail when they grow while the first one is sent", async () => {
+    await known({});
+    await events(100);
+    send = async () => {
+      setNow(NOON + DAY_MS);
+      await events(500);
+    };
+    await run();
+    send = async () => {};
+    await run(NOON + DAY_MS + MINUTE);
+
+    expect(mails.map((mail) => mail.text.match(/[\d,]+ events in one day, up from \d+/)![0])).toEqual([
+      "100 events in one day, up from 0",
+      "500 events in one day, up from 100",
+    ]);
+  });
+
+  it("keep the number they were compared with", async () => {
+    const id = await known({ 1: 20 });
+    await events(100);
+    await env.DB.prepare("UPDATE issue_daily SET count = 520 WHERE issue_id = ? AND day = ?").bind(id, today - 1).run();
+    await run();
+
+    expect(mails[0]!.text).toContain("100 events in one day, up from 20 |");
   });
 
   it("wait when only counts are stored", async () => {
@@ -307,16 +377,15 @@ describe("growing issues", () => {
     expect(mails.map((mail) => mail.subject)).toEqual(["1 issue came back in web"]);
   });
 
-  it("cost one row more, which the write estimate includes", async () => {
+  it("cost two rows more, which the write estimate includes", async () => {
     await known({});
-    const before = (await env.DB.prepare("SELECT COALESCE(SUM(rows_written), 0) AS n FROM usage_daily").first<number>("n"))!;
     const counted = countingEnv();
+    const before = await usedRows();
     await events(5000, counted);
-    const estimate = (await env.DB.prepare("SELECT SUM(rows_written) AS n FROM usage_daily").first<number>("n"))! - before;
+    const estimate = (await usedRows()) - before;
 
     expect((await row()).alert).not.toBeNull();
-    expect(counted.rowsWritten()).toBeLessThanOrEqual(estimate);
-    expect(estimate).toBe(4);
+    expect([counted.rowsWritten(), estimate]).toEqual([5, 6]);
   });
 
   it("are checked for a full batch of 50 issues", async () => {

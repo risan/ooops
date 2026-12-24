@@ -329,9 +329,9 @@ describe("D1 limit errors", () => {
 
 describe("write estimate", () => {
   it("adds up statement costs", () => {
-    expect(estimateWrites({ newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0, alerts: 0 })).toBe(1);
-    expect(estimateWrites({ newIssues: 2, existingIssues: 3, samples: 1, dailyRows: 5, alerts: 0 })).toBe(15);
-    expect(estimateWrites({ newIssues: 0, existingIssues: 3, samples: 1, dailyRows: 5, alerts: 0 })).toBe(10);
+    expect(estimateWrites({ newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 })).toBe(1);
+    expect(estimateWrites({ newIssues: 2, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(15);
+    expect(estimateWrites({ newIssues: 0, existingIssues: 3, samples: 1, dailyRows: 5 })).toBe(10);
   });
 
   async function recorded(projectId: number): Promise<number> {

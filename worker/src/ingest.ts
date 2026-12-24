@@ -1,7 +1,6 @@
 import { botName } from "./context";
 import {
   DAY_MS,
-  GROWTH_DAYS,
   type CachedProject,
   clock,
   dailyWriteBudget,
@@ -13,7 +12,6 @@ import {
   memory,
   nextMidnight,
   secondsUntil,
-  startOfDay,
   type WritePlan,
 } from "./budget";
 import { json, readLimitedBody } from "./http";
@@ -34,6 +32,7 @@ const SAMPLE_INTERVAL_MS = 3_600_000;
 // those of its busiest day in the week before.
 const GROWTH_MIN_EVENTS = 100;
 const GROWTH_FACTOR = 5;
+const GROWTH_DAYS = 7;
 const PROJECT_CACHE_MS = 60_000;
 const PROJECT_CACHE_SIZE = 100;
 const CLAMP_MS = 86_400_000;
@@ -69,14 +68,7 @@ type ExistingIssue = {
   status: string;
   sample_seq: number;
   last_sample_at: number;
-  level: string;
   resolved_at: number | null;
-  marked: number;
-  first_seen: number;
-  regressed_at: number | null;
-  grown_at: number | null;
-  events_today: number;
-  busiest_day: number;
 };
 
 function reply(body: unknown, status: number): Response {
@@ -326,9 +318,6 @@ async function findProject(db: D1Database, key: string, now: number): Promise<Ca
 // before the issue was resolved: a tab still running the old code.
 const RETURNS = "(status = 'resolved' AND (resolved_at IS NULL OR ?13 IS NULL OR ?13 > resolved_at))";
 const NEW_MARK = "hex(randomblob(16))";
-// ?14 is the start of today when the issue grows, else NULL. Checked again on
-// the current row: another batch may have marked or resolved it since the read.
-const GROWS = "(status = 'open' AND level != 'info' AND alert IS NULL AND COALESCE(grown_at, 0) < ?14)";
 
 const ISSUE_UPSERT = `INSERT INTO issues (project_id, fingerprint, level, type, message, count, first_seen, last_seen, last_release, sample_seq, last_sample_at, bot_count, first_release, alert)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, CASE WHEN ?10 = 1 THEN ?11 ELSE 0 END, ?12, ?9, CASE WHEN ?3 != 'info' THEN ${NEW_MARK} END)
@@ -339,8 +328,7 @@ ON CONFLICT (project_id, fingerprint) DO UPDATE SET
   bot_count = bot_count + excluded.bot_count,
   first_release = COALESCE(first_release, last_release, excluded.first_release),
   regressed_at = CASE WHEN ${RETURNS} THEN ?11 ELSE regressed_at END,
-  alert = CASE WHEN (${RETURNS} AND level != 'info') OR ${GROWS} THEN ${NEW_MARK} ELSE alert END,
-  grown_at = CASE WHEN ${GROWS} THEN ?11 ELSE grown_at END,
+  alert = CASE WHEN ${RETURNS} AND level != 'info' THEN ${NEW_MARK} ELSE alert END,
   resolved_at = CASE WHEN ${RETURNS} THEN NULL ELSE resolved_at END,
   status = CASE WHEN ${RETURNS} THEN 'open' ELSE status END,
   sample_seq = sample_seq + ?10,
@@ -356,8 +344,30 @@ const DAILY_UPSERT = `INSERT INTO issue_daily (issue_id, day, count)
 SELECT id, ?1, ?2 FROM issues WHERE project_id = ?3 AND fingerprint = ?4
 ON CONFLICT (issue_id, day) DO UPDATE SET count = count + excluded.count`;
 
+// Runs after the daily counts, in the same transaction, so batches that arrive
+// together cannot both miss the limit. A new or returned issue just had its own
+// alert, so its first day is left out. A mark that still waits is replaced: the
+// mail then names the growth, also when a mail with the old mark is on its way.
+const GROWTH_UPDATE = `UPDATE issues SET alert = ${NEW_MARK}, grown_at = ?3, grown_from = c.busiest
+FROM (
+  SELECT i.id,
+    (SELECT count FROM issue_daily WHERE issue_id = i.id AND day = ?4) AS today,
+    COALESCE((SELECT MAX(count) FROM issue_daily WHERE issue_id = i.id AND day >= ?4 - ${GROWTH_DAYS} AND day < ?4), 0) AS busiest
+  FROM issues i
+  WHERE i.project_id = ?1 AND i.fingerprint IN (SELECT value FROM json_each(?2))
+    AND i.status = 'open' AND i.level != 'info' AND COALESCE(i.grown_at, 0) < ?4 * ${DAY_MS}
+    AND MAX(i.first_seen, COALESCE(i.regressed_at, 0)) <= ?3 - ${DAY_MS}
+) c
+WHERE issues.id = c.id AND c.today >= MAX(${GROWTH_MIN_EVENTS}, ${GROWTH_FACTOR} * c.busiest)`;
+
+// The rows for alert marks are counted here, because another batch may have set
+// one since this batch read its issues: one index entry for each marked issue,
+// and for a growing one its row again and the change of its entry.
 const USAGE_UPSERT = `INSERT INTO usage_daily (day, project_id, rows_written, items, dropped, new_issues)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+VALUES (?1, ?2, ?3 + (
+  SELECT COALESCE(SUM((alert IS NOT NULL) + CASE WHEN grown_at = ?8 THEN 2 ELSE 0 END), 0)
+  FROM issues WHERE project_id = ?2 AND fingerprint IN (SELECT value FROM json_each(?7))
+), ?4, ?5, ?6)
 ON CONFLICT (day, project_id) DO UPDATE SET
   rows_written = rows_written + excluded.rows_written,
   items = items + excluded.items,
@@ -371,7 +381,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const today = dayOf(now);
   const budget = dailyWriteBudget(env);
   const fingerprints = batch.items.map((item) => item.fp);
-  const placeholders = fingerprints.map((_, index) => `?${index + 3}`).join(", ");
+  const placeholders = fingerprints.map((_, index) => `?${index + 2}`).join(", ");
   const [usageResult, existingResult, projectResult] = await db.batch<Usage | ExistingIssue | { issue_count: number }>([
     db
       .prepare(
@@ -384,13 +394,8 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       )
       .bind(project.id, today),
     db
-      .prepare(
-        `SELECT fingerprint, status, sample_seq, last_sample_at, level, resolved_at, alert IS NOT NULL AS marked, first_seen, regressed_at, grown_at,
-           COALESCE((SELECT count FROM issue_daily WHERE issue_id = issues.id AND day = ?2), 0) AS events_today,
-           COALESCE((SELECT MAX(count) FROM issue_daily WHERE issue_id = issues.id AND day >= ?2 - ${GROWTH_DAYS} AND day < ?2), 0) AS busiest_day
-         FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`,
-      )
-      .bind(project.id, today, ...fingerprints),
+      .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
+      .bind(project.id, ...fingerprints),
     // Not from the 60 s project cache: the count moves with every new issue.
     db.prepare("SELECT issue_count FROM projects WHERE id = ?").bind(project.id),
   ]);
@@ -424,7 +429,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     ? 0
     : Math.max(0, Math.min(project.max_issues - issueCount, project.daily_new_issue_cap - usage.project_new_issues));
 
-  const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0, alerts: 0 };
+  const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 };
   const statements: D1PreparedStatement[] = [];
   let accepted = 0;
   let dropped = 0;
@@ -438,8 +443,6 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     }
 
     const returns = issue !== undefined && isReturn(issue, batch.startedAt);
-    // Without daily counts there is nothing to compare.
-    const grows = !countsOnly && issue !== undefined && isGrowing(issue, item, now);
     const takeSample = !countsOnly && item.sample !== null && shouldSample(issue, returns, now);
 
     statements.push(
@@ -459,7 +462,6 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
           now,
           item.botCount,
           batch.startedAt,
-          grows ? startOfDay(now) : null,
         ),
     );
 
@@ -467,10 +469,6 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
       plan.existingIssues += 1;
     } else {
       plan.newIssues += 1;
-    }
-
-    if (issue?.marked || grows || ((!issue || returns) && (issue ?? item).level !== "info")) {
-      plan.alerts += 1;
     }
 
     if (takeSample) {
@@ -493,8 +491,15 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     statements.push(db.prepare("UPDATE projects SET issue_count = issue_count + ? WHERE id = ?").bind(plan.newIssues, project.id));
   }
 
+  const fingerprintList = JSON.stringify(fingerprints);
+
+  // Without daily counts there is nothing to compare.
+  if (!countsOnly) {
+    statements.push(db.prepare(GROWTH_UPDATE).bind(project.id, fingerprintList, now, today));
+  }
+
   const estimate = estimateWrites(plan);
-  statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimate, accepted, dropped, plan.newIssues));
+  statements.push(db.prepare(USAGE_UPSERT).bind(today, project.id, estimate, accepted, dropped, plan.newIssues, fingerprintList, now));
   const results = await db.batch(statements);
 
   noteStorageSize(env, results, now);
@@ -527,21 +532,6 @@ function noteStorageSize(env: Env, results: D1Result[], now: number): void {
 // this only chooses the sample and the write estimate.
 function isReturn(issue: ExistingIssue, startedAt: number | null): boolean {
   return issue.status === "resolved" && (issue.resolved_at === null || startedAt === null || startedAt > issue.resolved_at);
-}
-
-// A new or returned issue just had its own alert, so its first day is left out.
-function isGrowing(issue: ExistingIssue, item: Item, now: number): boolean {
-  if (issue.status !== "open" || issue.level === "info" || issue.marked || (issue.grown_at ?? 0) >= startOfDay(now)) {
-    return false;
-  }
-
-  if (now - Math.max(issue.first_seen, issue.regressed_at ?? 0) < DAY_MS) {
-    return false;
-  }
-
-  const events = issue.events_today + (dayOf(item.lastTs) === dayOf(now) ? item.count : 0);
-
-  return events >= Math.max(GROWTH_MIN_EVENTS, GROWTH_FACTOR * issue.busiest_day);
 }
 
 function shouldSample(issue: ExistingIssue | undefined, returns: boolean, now: number): boolean {

@@ -49,11 +49,11 @@ comes as soon as an issue reaches the number.
 - Ignored issues get none.
 - When the daily write budget is over 80% used, daily counts are not stored, so
   the check waits until 00:00 UTC. The next days can then compare with a number
-  that is too low.
+  that is too low. The same happens when `RETENTION_DAYS` is below 8.
 
 The numbers count events, not people: one open tab with a loop can make an issue
 grow. The dashboard marks these issues as **Growing** for 24 hours. The limits are
-constants in `worker/src/ingest.ts` and `worker/src/budget.ts`.
+constants in `worker/src/ingest.ts`.
 
 ## Resolved issues and old tabs
 
