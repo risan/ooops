@@ -22,6 +22,7 @@ something new breaks.
 - **Email alerts** for new errors, for resolved ones that come back, and for known
   ones that suddenly happen much more often, only from the environments you choose.
   You also get one when Ooops! itself reaches a limit and stops recording.
+- **Missed jobs.** You get an email when a scheduled job does not run, or does not end well.
 - **Quick to tidy up.** Resolve or ignore many issues at once, ignore one for a
   week or for its next 100 events, or resolve it in the next release, before the fix is live.
 - **One tab is not a crowd.** An issue shows in how many page visits it happened, not only
@@ -180,12 +181,14 @@ The key is public. It can only send errors, not read them.
 |---|---|
 | Readable stack traces | [SOURCEMAPS.md](SOURCEMAPS.md) |
 | Email alerts | [docs/alerts.md](docs/alerts.md) |
+| Emails about missed jobs | [docs/jobs.md](docs/jobs.md) |
 | MCP for AI agents | [docs/mcp.md](docs/mcp.md) |
 
 ## Docs
 
 - [Client options and behavior](docs/client.md)
 - [Dashboard and analytics](docs/dashboard.md)
+- [Scheduled jobs](docs/jobs.md)
 - [Limits and the Cloudflare free plan](docs/limits.md)
 - [Upgrade, settings and rollback](docs/operations.md)
 - [Security](docs/security.md)

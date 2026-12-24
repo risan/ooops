@@ -40,6 +40,10 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
+`0011_jobs.sql` adds the table of the [scheduled jobs](jobs.md). Older Workers ignore it and refuse
+the reports. So after a rollback, clear it before the new Worker returns, or every job looks late:
+`DELETE FROM jobs`. The next report adds a job again.
+
 `0010_issue_facts.sql` adds the [page visits](dashboard.md#work-through-issues) and the known releases of a
 [next release](alerts.md#resolved-in-the-next-release) to `issues`, and the client version to
 `usage_daily`. Older Workers ignore them. With one of them, any event from a page opened after the

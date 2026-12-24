@@ -315,7 +315,7 @@ describe("remote MCP", () => {
     expect(ready.status).toBe(202);
     const list = await call(request(assertion, { ...ping, method: "tools/list" }), config());
     const data = await list.json<{ result: { tools: unknown[] } }>();
-    expect(data.result.tools).toHaveLength(12);
+    expect(data.result.tools).toHaveLength(13);
   });
 
   it("creates a project that can receive errors, once per name", async () => {

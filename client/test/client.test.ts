@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Client, captureException, flush, init } from "../src/index";
+import { Client, captureException, checkIn, flush, init } from "../src/index";
 import { type NodeProcess, installBrowserHooks, installConsoleCapture, installNodeHooks } from "../src/platform";
 
 const NOON = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -1135,5 +1135,54 @@ describe("page visits", () => {
     await c.flush();
 
     expect(items()[0]).not.toHaveProperty("visits");
+  });
+});
+
+describe("reports of a job", () => {
+  const report = async (c: Client, name = "digest", every = 1440) => {
+    const done = c.checkIn(name, every);
+    await vi.runAllTimersAsync();
+    await done;
+  };
+
+  it("go out at once, without errors that wait", async () => {
+    const c = client();
+    c.captureMessage("waiting");
+    c.close();
+    await report(c);
+
+    expect(sent.map(({ body }) => body)).toEqual([{ release: "1.2.3", environment: "test", sdk: expect.any(String), job: { name: "digest", every: 1440 } }]);
+  });
+
+  it("are tried three times", async () => {
+    const c = client();
+    c.close();
+    respond = (call) => (call === 1 ? new Response(null, { status: 503 }) : call === 2 ? Promise.reject(new Error("offline")) : new Response("{}", { status: 202 }));
+    await report(c);
+    expect(sent).toHaveLength(3);
+
+    respond = () => new Response(null, { status: 503 });
+    await report(c);
+    expect(sent).toHaveLength(6);
+  });
+
+  it("are not repeated when they are refused, and say so", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const c = client();
+    c.close();
+    respond = () => new Response(null, { status: 400 });
+    await report(c, "digest", 1);
+    expect(sent).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith('Ooops! refused the report of the job "digest" (400).');
+    warn.mockRestore();
+  });
+
+  it("need an init that sends", async () => {
+    init({ endpoint: "", key: "" });
+    await checkIn("digest", 1440);
+    expect(sent).toEqual([]);
+    init({ endpoint: ENDPOINT, key: KEY, captureUnhandled: false })!.close();
+    await checkIn("digest", 1440);
+    expect(sent).toHaveLength(1);
   });
 });

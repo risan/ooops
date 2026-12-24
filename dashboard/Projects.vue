@@ -5,6 +5,7 @@ import { api } from "./api";
 import { useResource } from "./data";
 import { environmentNames, useProjectDialog } from "./project-dialog";
 import { when } from "./time";
+import Jobs from "./Jobs.vue";
 const { data, error, refresh } = useResource("/api/admin/projects");
 const { view, project, message, notice, show, close, change } = useProjectDialog(data, refresh);
 const dialog = ref(null);
@@ -276,6 +277,7 @@ async function save(action) {
       </tbody>
     </table>
   </div>
+  <Jobs v-if="data?.projects.length" />
   <dialog
     ref="dialog"
     aria-labelledby="dialog-title"

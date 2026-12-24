@@ -139,6 +139,13 @@ describe("watch keeps the handler as it is", () => {
   });
 });
 
+it("reports a job that ended well", async () => {
+  const context = createExecutionContext();
+  workerClient(OPTIONS).checkIn("digest", 1440, context);
+  await waitOnExecutionContext(context);
+  expect(bodies).toMatchObject([{ environment: "production", job: { name: "digest", every: 1440 } }]);
+});
+
 describe("handled errors", () => {
   it("keeps the Worker running until the error is sent", async () => {
     const answer = Promise.withResolvers<Response>();

@@ -16,6 +16,7 @@ import {
 } from "./budget";
 import { clientNumber } from "./client-version";
 import { json, readLimitedBody } from "./http";
+import { type Job, jobReport, parseJob } from "./jobs";
 
 const KEY_PATTERN = /^[0-9a-f]{32}$/;
 const FP_PATTERN = /^[0-9a-f]{8,64}$/;
@@ -64,6 +65,8 @@ type Batch = {
   // When the page was loaded or the process started, by the server's clock.
   startedAt: number | null;
   client: number | null;
+  // A batch reports either errors or one run of a job.
+  job: Job | null;
   items: Item[];
 };
 
@@ -143,6 +146,10 @@ export async function handleIngest(request: Request, env: Env): Promise<Response
 
     if (overCapUntil > now) {
       return tooMany("project daily item cap reached", overCapUntil, now);
+    }
+
+    if (batch.job) {
+      return await writeJob(env, project, batch, batch.job, now);
     }
 
     return await writeBatch(env, project, batch, now);
@@ -257,7 +264,19 @@ function parseBatch(text: string, now: number): Batch | string {
     return "body must be an object";
   }
 
-  const { items, release, environment, age, sdk } = body as Record<string, unknown>;
+  const { items, release, environment, age, sdk, job } = body as Record<string, unknown>;
+  const sender = {
+    release: optionalLabel(release),
+    environment: optionalLabel(environment),
+    client: clientNumber(sdk),
+    startedAt: typeof age === "number" && Number.isFinite(age) && age >= 0 ? now - age : null,
+  };
+
+  if (job !== undefined) {
+    const parsed = items === undefined ? parseJob(job) : "send a job without items";
+
+    return typeof parsed === "string" ? parsed : { ...sender, job: parsed, items: [] };
+  }
 
   if (!Array.isArray(items) || items.length === 0 || items.length > MAX_ITEMS) {
     return `items must be an array of 1 to ${MAX_ITEMS}`;
@@ -289,13 +308,7 @@ function parseBatch(text: string, now: number): Batch | string {
     seen.sample = seen.sample ?? parsed.sample;
   }
 
-  return {
-    release: optionalLabel(release),
-    environment: optionalLabel(environment),
-    client: clientNumber(sdk),
-    startedAt: typeof age === "number" && Number.isFinite(age) && age >= 0 ? now - age : null,
-    items: [...merged.values()],
-  };
+  return { ...sender, job: null, items: [...merged.values()] };
 }
 
 async function findProject(db: D1Database, key: string, now: number): Promise<CachedProject | null> {
@@ -414,6 +427,68 @@ ON CONFLICT (day, project_id) DO UPDATE SET
 
 type Usage = { total: number; project_items: number; project_new_issues: number };
 
+// Dropped items count toward the cap too, so a flood of new
+// fingerprints past the new-issue caps stays bounded per project.
+function readUsage(db: D1Database, projectId: number, today: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `SELECT COALESCE(SUM(rows_written), 0) AS total,
+         COALESCE(SUM(CASE WHEN project_id = ?1 THEN items + dropped END), 0) AS project_items,
+         COALESCE(SUM(CASE WHEN project_id = ?1 THEN new_issues END), 0) AS project_new_issues
+       FROM usage_daily WHERE day = ?2`,
+    )
+    .bind(projectId, today);
+}
+
+// The answer when a daily limit leaves no room for `items` more items.
+function overLimit(usage: Usage, project: CachedProject, items: number, budget: number, now: number): Response | null {
+  if (usage.total >= budget) {
+    memory.budgetExhaustedUntil = nextMidnight(now);
+
+    return tooMany("daily write budget used up", memory.budgetExhaustedUntil, now);
+  }
+
+  if (usage.project_items + items > project.daily_item_cap) {
+    memory.overCap.set(project.id, { until: nextMidnight(now), cap: project.daily_item_cap });
+
+    return tooMany("project daily item cap reached", nextMidnight(now), now);
+  }
+
+  return null;
+}
+
+// An event without an environment sends emails: nothing says it should not.
+function sendsMails(project: CachedProject, { environment }: Batch): boolean {
+  return project.alert_environments.length === 0 || environment === null || project.alert_environments.includes(environment);
+}
+
+// A run counts as one item. Its two rows are the job and the usage.
+async function writeJob(env: Env, project: CachedProject, batch: Batch, job: Job, now: number): Promise<Response> {
+  // The same job on staging would hide that the real one stopped.
+  if (!sendsMails(project, batch)) {
+    return reply({ accepted: 0 }, 202);
+  }
+
+  const db = env.DB;
+  const usage = (await readUsage(db, project.id, dayOf(now)).first<Usage>())!;
+  const refused = overLimit(usage, project, 1, dailyWriteBudget(env), now);
+
+  if (refused) {
+    return refused;
+  }
+
+  const [written] = await db.batch([
+    jobReport(db, project.id, job, now),
+    db.prepare(
+      `INSERT INTO usage_daily (day, project_id, rows_written, items, client) SELECT ?1, ?2, 2, 1, ?3 WHERE changes() = 1
+       ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + 2, items = items + 1,
+         client = NULLIF(MAX(COALESCE(client, 0), COALESCE(excluded.client, 0)), 0)`,
+    ).bind(dayOf(now), project.id, batch.client),
+  ]);
+
+  return written!.meta.changes === 0 ? reply({ error: "this project has too many jobs, or is gone" }, 409) : reply({ accepted: 1 }, 202);
+}
+
 async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: number): Promise<Response> {
   const db = env.DB;
   const today = dayOf(now);
@@ -421,16 +496,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
   const fingerprints = batch.items.map((item) => item.fp);
   const placeholders = fingerprints.map((_, index) => `?${index + 2}`).join(", ");
   const [usageResult, existingResult, projectResult] = await db.batch<Usage | ExistingIssue | { issue_count: number }>([
-    db
-      .prepare(
-        // Dropped items count toward the cap too, so a flood of new
-        // fingerprints past the new-issue caps stays bounded per project.
-        `SELECT COALESCE(SUM(rows_written), 0) AS total,
-           COALESCE(SUM(CASE WHEN project_id = ?1 THEN items + dropped END), 0) AS project_items,
-           COALESCE(SUM(CASE WHEN project_id = ?1 THEN new_issues END), 0) AS project_new_issues
-         FROM usage_daily WHERE day = ?2`,
-      )
-      .bind(project.id, today),
+    readUsage(db, project.id, today),
     db
       .prepare(`SELECT fingerprint, status, sample_seq, last_sample_at, resolved_at, resolved_releases, count, ignore_until, ignore_count, quiet FROM issues WHERE project_id = ?1 AND fingerprint IN (${placeholders})`)
       .bind(project.id, ...fingerprints),
@@ -449,16 +515,10 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
 
   const existing = new Map((existingResult!.results as ExistingIssue[]).map((row) => [row.fingerprint, row]));
 
-  if (usage.total >= budget) {
-    memory.budgetExhaustedUntil = nextMidnight(now);
+  const refused = overLimit(usage, project, batch.items.length, budget, now);
 
-    return tooMany("daily write budget used up", memory.budgetExhaustedUntil, now);
-  }
-
-  if (usage.project_items + batch.items.length > project.daily_item_cap) {
-    memory.overCap.set(project.id, { until: nextMidnight(now), cap: project.daily_item_cap });
-
-    return tooMany("project daily item cap reached", nextMidnight(now), now);
+  if (refused) {
+    return refused;
   }
 
   const storageFull = memory.storageFullUntil > now;
@@ -467,9 +527,7 @@ async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: n
     ? 0
     : Math.max(0, Math.min(project.max_issues - issueCount, project.daily_new_issue_cap - usage.project_new_issues));
 
-  // An event without an environment sends emails: nothing says it should not.
-  const sendsMail = project.alert_environments.length === 0 || batch.environment === null ||
-    project.alert_environments.includes(batch.environment);
+  const sendsMail = sendsMails(project, batch);
   const plan: WritePlan = { newIssues: 0, existingIssues: 0, samples: 0, dailyRows: 0 };
   const statements: D1PreparedStatement[] = [];
   let accepted = 0;

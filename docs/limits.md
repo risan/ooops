@@ -35,6 +35,7 @@ Rows written by one ingest request with `n` distinct fingerprints:
 | New issue | 4 (issue row + its unique index entry, sample, daily count) |
 | Issue waiting for an alert email | +1 (its alert index entry), and 2 when the email is sent |
 | Known issue that [grows](alerts.md#growing-issues) | +3 at most, once a day |
+| Report of a [scheduled job](jobs.md) | 2 (the job, the usage counter) |
 | Per request | +1 (the usage counter), +1 more when it creates issues (the project's issue count) |
 
 So about **2 to 5 rows per item**, plus one per request. An "item" is one

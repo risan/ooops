@@ -17,6 +17,15 @@ POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
 to `count`: how many page visits had their first event of this kind in this batch. `sdk` tells the
 [client version](dashboard.md#client-versions).
 
+A run of a [scheduled job](jobs.md) goes to the same address, with `job` in place of `items`:
+
+```
+{ "environment": "production", "sdk": "ooops-js/0.5.0", "job": { "name": "daily digest", "every": 1440 } }
+-> 202 {"accepted": 1}   (0 from an environment that sends no emails)
+```
+
+`every` is 5 to 44640 minutes, and a name has 1 to 100 characters. `409` when the project has 20 other jobs.
+
 `401` unknown key, `413` body over 64 KB, `400` bad JSON or fields (more than
 50 items, `fp` not 8 to 64 hex characters, bad `level`, bad `visits`, `count` not an
 integer from 1 to 1,000,000), `429` caps or budget, with `Retry-After`.
@@ -57,6 +66,8 @@ PUT    /api/admin/source-maps {project_id, release, asset, map}
 POST   /api/admin/source-maps {project_id, release, asset} -> {map: string|null}
 DELETE /api/admin/issues/:id
 GET    /api/admin/usage
+GET    /api/admin/jobs                   -> jobs with every, last_at, due_at and late
+DELETE /api/admin/jobs?project_id=&name=
 GET    /api/admin/analytics?days=7|30&project_id=<optional id>
 ```
 
