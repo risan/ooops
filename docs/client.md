@@ -89,6 +89,7 @@ export function report(error) {
     key: "<public key>",
     release: "1.4.2",
     environment: "production",
+    redact: true, // see "Private text"
     captureUnhandled: false,
     breadcrumbs: false,
     captureDisplay: false,
@@ -99,7 +100,8 @@ export function report(error) {
 ```
 
 Call it where the Worker catches its errors, also in `scheduled`. `new Client()` sends
-from every environment, so call it only in the deployed Worker. When the tracker is in
+from every environment, so call it only in the deployed Worker. Each error is sent once:
+when the tracker does not answer, it is lost, so also log it. When the tracker is in
 the same Cloudflare zone, it must use a custom domain, as in the README, and not a route.
 
 ## Private text

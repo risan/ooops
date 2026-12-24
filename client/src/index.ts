@@ -152,9 +152,17 @@ function describeRedacted(error: unknown): { type: string; message: string; stac
   }
 
   // The stack repeats the message in V8.
-  const frames = redactFrames(afterMessage(stack, message));
+  const frames = redactFrames(afterMessage(stack, message), userAgent() === "Cloudflare-Workers" && hasHeader(stack, message));
 
   return { ...clean, stack: [`${clean.type}: ${clean.message.slice(0, MAX_CAUSE_MESSAGE)}`, ...frames].join("\n") };
+}
+
+// Not when the message was changed after the error was made. Then the old one can
+// still be above the frames.
+function hasHeader(stack: string, message: string): boolean {
+  const at = stack.indexOf(`: ${message}\n`);
+
+  return at !== -1 && /^[\w$]+$/.test(stack.slice(0, at));
 }
 
 // V8 repeats the message above the frames, and it can hold any text.
