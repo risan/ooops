@@ -376,10 +376,14 @@ function loadTour() {
 
 still.addEventListener("change", () => setPaused(still.matches));
 
-if (document.readyState === "complete") {
+// The first screenshot loads alone. This does not wait for the whole page, because scripts of other servers can be slow.
+const first = screen.querySelector("img");
+
+if (first.complete) {
   loadTour();
 } else {
-  addEventListener("load", loadTour);
+  first.addEventListener("load", loadTour, { once: true });
+  first.addEventListener("error", loadTour, { once: true });
 }
 
 // Features: point at the part of the dashboard that shows each one.

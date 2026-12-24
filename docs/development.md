@@ -68,7 +68,8 @@ browser session or the database; check those yourself after a deploy.
 `site/public/`, with no build step. `npm run deploy:site` publishes it as its
 own Worker, `ooops-site`. It does not touch the tracker.
 [Pagepulse](https://github.com/risan/pagepulse) counts its visits. A copy of
-the homepage needs its own script tag, and its own address in `_headers`. The next section
+the homepage needs its own script tag, its own address in `_headers`, and its
+domain under **Sites** in Pagepulse. Without the last one, no visit is counted. The next section
 says when it is deployed.
 
 ## Automatic deploys
