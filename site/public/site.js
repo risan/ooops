@@ -52,6 +52,11 @@ for (const code of all("pre code")) {
   const button = document.createElement("button");
   const label = code.className === "prompt" ? "Copy prompt" : "Copy";
   button.type = "button";
+
+  if (label === "Copy prompt") {
+    button.dataset.pagepulseClick = label;
+  }
+
   button.textContent = label;
   button.addEventListener("click", async () => {
     try {
