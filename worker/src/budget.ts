@@ -126,16 +126,15 @@ export type WritePlan = {
   existingIssues: number;
   samples: number;
   dailyRows: number;
-  // Issues with an alert mark: the upsert writes its index entry each time.
-  alerts: number;
 };
 
 // Rows written by one ingest write batch. A new issue costs its row plus its
 // UNIQUE (project_id, fingerprint) index entry; the usage upsert is the +1,
 // and a batch that creates issues also bumps projects.issue_count.
-// It must never be lower than D1's meta.rows_written (see budget tests).
+// The usage upsert adds the rows for alert marks. The sum must never be lower
+// than D1's meta.rows_written (see budget tests).
 export function estimateWrites(plan: WritePlan): number {
   const issueCount = plan.newIssues > 0 ? 1 : 0;
 
-  return plan.newIssues * 2 + plan.existingIssues + plan.samples + plan.dailyRows + plan.alerts + issueCount + 1;
+  return plan.newIssues * 2 + plan.existingIssues + plan.samples + plan.dailyRows + issueCount + 1;
 }

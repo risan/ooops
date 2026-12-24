@@ -34,6 +34,7 @@ Rows written by one ingest request with `n` distinct fingerprints:
 | Known issue, hourly sample | 3 |
 | New issue | 4 (issue row + its unique index entry, sample, daily count) |
 | Issue waiting for an alert email | +1 (its alert index entry), and 2 when the email is sent |
+| Known issue that [grows](alerts.md#growing-issues) | +3 at most, once a day |
 | Per request | +1 (the usage counter), +1 more when it creates issues (the project's issue count) |
 
 So about **2 to 5 rows per item**, plus one per request. An "item" is one
@@ -110,6 +111,8 @@ to try again after 00:00 UTC.
 
 **Reads.** Every ingest batch makes one read batch: the day's usage rows (one
 per project), its issues by key, and the project's row, so tens of rows. The
+write batch reads up to 8 daily rows of each issue to see
+[whether it grows](alerts.md#growing-issues): up to a few hundred rows. The
 new-issue caps need no scan: the day's new issues are counted in the usage
 row (by server time, so a client's timestamps cannot dodge the cap) and the
 project row keeps its issue count. The issue list reads the selected

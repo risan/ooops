@@ -15,7 +15,8 @@ something new breaks.
   and line. The cause of an error (`error.cause`) is shown below it.
 - **What led to the error.** Page changes, clicks and failed requests, plus the
   browser, screen size and release.
-- **Email alerts** for new errors, and for resolved ones that come back.
+- **Email alerts** for new errors, for resolved ones that come back, and for known
+  ones that suddenly happen much more often.
 - **MCP server**, so that Claude Code, Codex or Cursor can look into an issue.
 
 It is made for one person's web apps. It has no team roles, performance tracing

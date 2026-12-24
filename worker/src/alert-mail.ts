@@ -15,7 +15,22 @@ export type Waiting = {
   last_release: string | null;
   regressed_at: number | null;
   traffic: number;
+  grown_at: number | null;
+  // Events on the day it grew, and on the busiest day of the week before.
+  grown_to: number | null;
+  grown_from: number | null;
 };
+
+type State = "new" | "returned" | "growing";
+
+// The latest reason for an alert is the one that the issue waits for.
+function stateOf(issue: Waiting): State {
+  if (issue.grown_at !== null && issue.grown_at > Math.max(issue.first_seen, issue.regressed_at ?? 0)) {
+    return "growing";
+  }
+
+  return issue.regressed_at === null ? "new" : "returned";
+}
 
 function oneLine(text: string): string {
   return text.normalize("NFKC").replace(/[\p{C}\p{Z}]+/gu, " ").trim();
@@ -49,6 +64,11 @@ function time(at: number): string {
   });
 }
 
+const LABELS: Record<State, { name: string; color: string; background: string }> = {
+  new: { name: "New", color: "#c43630", background: "#fdeceb" },
+  returned: { name: "Came back", color: "#92400e", background: "#fef3c7" },
+  growing: { name: "Growing", color: "#5b21b6", background: "#ede9fe" },
+};
 const NO_MESSAGE = "(no message)";
 const ALL_ISSUES = `${ORIGIN}/#/issues/all`;
 
@@ -57,17 +77,35 @@ function link(issue: Waiting): string {
 }
 
 function since(issue: Waiting): string {
-  return issue.regressed_at === null ? `first seen ${time(issue.first_seen)}` : `came back ${time(issue.regressed_at)}`;
+  switch (stateOf(issue)) {
+    case "growing":
+      return `growing since ${time(issue.grown_at!)}`;
+    case "returned":
+      return `came back ${time(issue.regressed_at!)}`;
+    case "new":
+      return `first seen ${time(issue.first_seen)}`;
+  }
+}
+
+function events(issue: Waiting): string {
+  if (stateOf(issue) !== "growing" || issue.grown_to === null) {
+    return quantity(issue.count, "event");
+  }
+
+  return `${quantity(issue.grown_to, "event")} in one day, up from ${(issue.grown_from ?? 0).toLocaleString("en")}`;
 }
 
 // No captured text in here: it also goes into the subject.
 function summary(issues: Waiting[]): { counts: string; place: string; manyProjects: boolean } {
-  const returned = issues.filter((issue) => issue.regressed_at !== null).length;
-  const created = issues.length - returned;
+  const number = (state: State) => issues.filter((issue) => stateOf(issue) === state).length;
+  const created = number("new");
+  const returned = number("returned");
+  const growing = number("growing");
   const projects = [...new Set(issues.map((issue) => issue.project_name))];
   const counts = [
     created > 0 && quantity(created, "new issue"),
     returned > 0 && (created > 0 ? `${returned} came back` : `${quantity(returned, "issue")} came back`),
+    growing > 0 && (growing < issues.length ? `${growing} growing` : quantity(growing, "growing issue")),
   ];
 
   return {
@@ -83,14 +121,14 @@ function textIssue(issue: Waiting): string {
   const facts = [
     issue.project_name,
     issue.level,
-    quantity(issue.count, "event"),
+    events(issue),
     since(issue),
     release && `release ${release}`,
     issue.traffic === 1 && "likely bot",
   ];
 
   return [
-    `${issue.regressed_at === null ? "NEW" : "CAME BACK"}  ${title}`,
+    `${LABELS[stateOf(issue)].name.toUpperCase()}  ${title}`,
     `  ${facts.filter(Boolean).join(" | ")}`,
     `  ${link(issue)}`,
   ].join("\n");
@@ -104,14 +142,14 @@ function htmlLink(url: string, text: string): string {
 }
 
 function row(issue: Waiting, manyProjects: boolean): string {
-  const [state, color, background] = issue.regressed_at === null ? ["New", "#c43630", "#fdeceb"] : ["Came back", "#92400e", "#fef3c7"];
+  const { name, color, background } = LABELS[stateOf(issue)];
   const type = safe(issue.type ?? "", 100);
   const release = safe(issue.last_release ?? "", 60);
   const title = `${type && `<span style="color:#c43630">${type}:</span> `}${safe(issue.message, 200) || NO_MESSAGE}`;
   const facts = [
     manyProjects && `<strong style="color:#19191c">${safe(issue.project_name, 100)}</strong>`,
     issue.level === "warning" && "warning",
-    quantity(issue.count, "event"),
+    events(issue),
     since(issue),
     release && `release ${release}`,
     issue.traffic === 1 && "likely bot",
@@ -119,7 +157,7 @@ function row(issue: Waiting, manyProjects: boolean): string {
   ];
 
   return `<tr><td style="padding:10px 0;border-top:1px solid #e4e4e8;word-break:break-word">
-<div style="font-size:15px;line-height:21px;font-weight:600"><span style="padding:1px 6px;border-radius:4px;background:${background};color:${color};font-size:12px">${state}</span> ${title}</div>
+<div style="font-size:15px;line-height:21px;font-weight:600"><span style="padding:1px 6px;border-radius:4px;background:${background};color:${color};font-size:12px">${name}</span> ${title}</div>
 <div style="padding-top:3px;font-size:13px;line-height:19px;color:#60616b">${facts.filter(Boolean).join(" &middot; ")}</div>
 </td></tr>`;
 }

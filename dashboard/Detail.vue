@@ -195,6 +195,10 @@ async function change(status) {
               <dt class="text-muted">Last regression</dt>
               <dd :title="when(issue.regressed_at)">{{ ago(issue.regressed_at) }}</dd>
             </div>
+            <div v-if="issue.grown_at" class="flex justify-between gap-4">
+              <dt class="text-muted">Last sudden growth</dt>
+              <dd :title="when(issue.grown_at)">{{ ago(issue.grown_at) }}</dd>
+            </div>
             <div v-if="issue.fix_ref" class="flex justify-between gap-4">
               <dt class="text-muted shrink-0">Linked fix</dt>
               <dd class="font-mono">{{ issue.fix_ref }}</dd>

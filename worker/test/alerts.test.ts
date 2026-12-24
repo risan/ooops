@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { compose, plain } from "../src/alert-mail";
 import { runAlerts } from "../src/alerts";
-import { NOON, adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll, setNow } from "./helpers";
+import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, issueRow, item, login, resetAll, setNow } from "./helpers";
 
 const MINUTE = 60_000;
 const FP = "0123456789abcdef";
@@ -193,6 +193,211 @@ describe("alert marks", () => {
     const response = await call(adminRequest("GET", `/api/admin/issues/${(await row()).id}`, { cookie: await login() }));
 
     expect((await response.json<{ issue: object }>()).issue).not.toHaveProperty("alert");
+  });
+});
+
+describe("growing issues", () => {
+  const today = Math.floor(NOON / DAY_MS);
+
+  // An open issue from ten days ago, already alerted, with events on past days.
+  async function known(days: Record<number, number> = { 3: 40, 8: 9000 }, fields = "status = 'open'") {
+    setNow(NOON - 10 * DAY_MS);
+    await ingest(project.key, [item()]);
+    setNow(NOON);
+    await env.DB.prepare(`UPDATE issues SET alert = NULL, ${fields}`).run();
+    const { id } = await row();
+
+    for (const [ago, count] of Object.entries(days)) {
+      await env.DB.prepare("INSERT INTO issue_daily (issue_id, day, count) VALUES (?, ?, ?)").bind(id, today - Number(ago), count).run();
+    }
+
+    return id;
+  }
+
+  const events = (count: number, envValue: Env = env) => ingest(project.key, [item({ count })], envValue);
+
+  it("get one mail at 5 times the busiest day of the last 7", async () => {
+    await known();
+    await events(199);
+    expect(await row()).toMatchObject({ alert: null, grown_at: null });
+    await events(1);
+    expect(await row()).toMatchObject({ alert: expect.any(String), grown_at: NOON });
+    await events(300);
+    await run();
+    expect(mails[0]!.subject).toBe("1 growing issue in web");
+    expect(mails[0]!.text).toContain("500 events in one day, up from 40 | growing since ");
+
+    await events(100_000);
+    expect((await row()).alert).toBeNull();
+  });
+
+  it("need 100 events, also without events in the last 7 days", async () => {
+    await known({ 8: 9000 });
+    await events(99);
+    expect((await row()).alert).toBeNull();
+    await events(1);
+    expect((await row()).alert).not.toBeNull();
+  });
+
+  it("do not get a mail again for a next day with as many events", async () => {
+    await known();
+    await events(5000);
+    await run();
+    setNow(NOON + DAY_MS);
+    await events(24_999);
+    expect((await row()).alert).toBeNull();
+    await events(1);
+    expect(await row()).toMatchObject({ alert: expect.any(String), grown_at: NOON + DAY_MS });
+  });
+
+  it.each([
+    ["ignored", "status = 'ignored'"],
+    ["only info", "level = 'info'"],
+    ["new since less than a day", `first_seen = ${NOON - DAY_MS + 1}`],
+    ["back since less than a day", `regressed_at = ${NOON - DAY_MS + 1}`],
+  ])("get no mail when they are %s", async (_name, fields) => {
+    await known({}, fields);
+    await events(5000);
+
+    expect(await row()).toMatchObject({ alert: null, grown_at: null });
+  });
+
+  it("stay resolved when old tabs send many events", async () => {
+    await known({}, `status = 'resolved', resolved_at = ${NOON - 60_000}`);
+    await ingest(project.key, [item({ count: 5000 })], env, { age: 120_000 });
+
+    expect(await row()).toMatchObject({ status: "resolved", alert: null, grown_at: null });
+  });
+
+  it("do not count late events of yesterday as today", async () => {
+    await known({});
+    setNow(NOON - 12 * 60 * MINUTE + 1000);
+    await ingest(project.key, [item({ count: 5000, first_ts: NOON - DAY_MS, last_ts: NOON - DAY_MS })]);
+
+    expect((await row()).alert).toBeNull();
+  });
+
+  // Both batches read their issues before one of them writes.
+  async function together(...counts: number[]) {
+    let reads = 0;
+    let release: () => void;
+    const allRead = new Promise<void>((resolve) => (release = resolve));
+    const DB = {
+      prepare: (sql: string) => env.DB.prepare(sql),
+      async batch(statements: D1PreparedStatement[]) {
+        const results = await env.DB.batch(statements);
+        reads += 1;
+
+        if (reads === counts.length) {
+          release();
+        }
+
+        await allRead;
+
+        return results;
+      },
+    } as unknown as D1Database;
+    const counted = counts.map(() => countingEnv({}, DB));
+    const before = await usedRows();
+    await Promise.all(counts.map((count, index) => events(count, counted[index])));
+
+    return { estimate: (await usedRows()) - before, actual: counted.reduce((sum, one) => sum + one.rowsWritten(), 0) };
+  }
+
+  const usedRows = async () => (await env.DB.prepare("SELECT COALESCE(SUM(rows_written), 0) AS n FROM usage_daily").first<number>("n"))!;
+
+  it.each([[60, 60], [100, 1], [1, 100], [500, 500]])("get one mail from batches of %i and %i that arrive together", async (...counts) => {
+    await known({});
+    const { estimate, actual } = await together(...counts);
+    await run();
+    await run(NOON + 31 * MINUTE);
+
+    expect(mails.map((mail) => mail.subject)).toEqual(["1 growing issue in web"]);
+    expect(estimate).toBeGreaterThanOrEqual(actual);
+  });
+
+  it("get a mail for the next day too when the first one still waits", async () => {
+    await known({});
+    await events(100);
+    const first = (await row()).alert;
+    setNow(NOON + DAY_MS);
+    const counted = countingEnv();
+    const before = await usedRows();
+    await events(500, counted);
+    expect((await row()).alert).not.toBe(first);
+    expect((await usedRows()) - before).toBeGreaterThanOrEqual(counted.rowsWritten());
+    await run(NOON + DAY_MS);
+
+    expect(mails).toHaveLength(1);
+    expect(mails[0]!.text).toContain("500 events in one day, up from 100 |");
+  });
+
+  it("get a second mail when they grow while the first one is sent", async () => {
+    await known({});
+    await events(100);
+    send = async () => {
+      setNow(NOON + DAY_MS);
+      await events(500);
+    };
+    await run();
+    send = async () => {};
+    await run(NOON + DAY_MS + MINUTE);
+
+    expect(mails.map((mail) => mail.text.match(/[\d,]+ events in one day, up from \d+/)![0])).toEqual([
+      "100 events in one day, up from 0",
+      "500 events in one day, up from 100",
+    ]);
+  });
+
+  it("keep the number they were compared with", async () => {
+    const id = await known({ 1: 20 });
+    await events(100);
+    await env.DB.prepare("UPDATE issue_daily SET count = 520 WHERE issue_id = ? AND day = ?").bind(id, today - 1).run();
+    await run();
+
+    expect(mails[0]!.text).toContain("100 events in one day, up from 20 |");
+  });
+
+  it("wait when only counts are stored", async () => {
+    await known({});
+    await env.DB.prepare("INSERT INTO usage_daily (day, project_id, rows_written) VALUES (?, 0, 8)").bind(today).run();
+    await events(5000, { ...env, DAILY_WRITE_BUDGET: "10" });
+
+    expect(await row()).toMatchObject({ count: 5001, alert: null });
+  });
+
+  it("come back as returned after they were resolved", async () => {
+    const id = await known({});
+    await events(5000);
+    await setStatus(id, "resolved");
+    setNow(NOON + MINUTE);
+    await events(1);
+    await run(NOON + MINUTE);
+
+    expect(mails.map((mail) => mail.subject)).toEqual(["1 issue came back in web"]);
+  });
+
+  it("cost two rows more, which the write estimate includes", async () => {
+    await known({});
+    const counted = countingEnv();
+    const before = await usedRows();
+    await events(5000, counted);
+    const estimate = (await usedRows()) - before;
+
+    expect((await row()).alert).not.toBeNull();
+    expect([counted.rowsWritten(), estimate]).toEqual([5, 6]);
+  });
+
+  it("are checked for a full batch of 50 issues", async () => {
+    const fps = Array.from({ length: 50 }, (_, index) => (index + 1).toString(16).padStart(16, "0"));
+    setNow(NOON - 10 * DAY_MS);
+    await ingest(project.key, fps.map((fp) => item({ fp })));
+    setNow(NOON);
+    await env.DB.prepare("UPDATE issues SET alert = NULL").run();
+    const response = await ingest(project.key, fps.map((fp) => item({ fp, count: 100 })));
+
+    expect(response.status).toBe(202);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM issues WHERE grown_at = ?").bind(NOON).first<number>("n")).toBe(50);
   });
 });
 
@@ -422,6 +627,7 @@ describe("the cron", () => {
 });
 
 describe("mail text", () => {
+  const steady = { grown_at: null, grown_to: null, grown_from: null };
   const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, url, text]) => `${text} ${url}`);
 
   it("cannot hold links, extra lines or hidden characters", () => {
@@ -433,7 +639,7 @@ describe("mail text", () => {
       "\u202Egnp.exe\u200B \u2066x\u2069\u0000",
     ];
     const issue = {
-      id: 7, alert: "x", project_name: "web", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2,
+      id: 7, alert: "x", project_name: "web", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2, ...steady,
     };
     const { subject, text } = compose(hostile.map((message) => ({ ...issue, type: message, message, last_release: message })));
     const captured = text.replaceAll("https://errors.risanb.com/#/issue/7", "").replaceAll("]: ", "] ");
@@ -448,7 +654,7 @@ describe("mail text", () => {
   it("shows captured text in the HTML part as text only", () => {
     const hostile = '</div><img src=x onerror="y"><a href=\'https://evil.test\'>pay</a> &lt; \uFF1Cscript\uFF1E a@evil.test';
     const issue = {
-      id: 7, alert: "x", project_name: "<b>web</b>", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2,
+      id: 7, alert: "x", project_name: "<b>web</b>", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2, ...steady,
     };
     const { html } = compose([{ ...issue, type: hostile, message: hostile, last_release: hostile }]);
 
@@ -468,7 +674,7 @@ describe("mail text", () => {
   it("breaks up phone numbers in the HTML part", () => {
     const numbers = ["+1 (415) 555-0123", "tel:+628123456789", "0812.3456.789", "4155550123"];
     const issue = {
-      id: 7, alert: "x", project_name: "web", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2,
+      id: 7, alert: "x", project_name: "web", level: "error", count: 1, first_seen: NOON, regressed_at: null, traffic: 2, ...steady,
     };
     const { html } = compose(numbers.map((number) => ({ ...issue, type: number, message: number, last_release: number })));
 
@@ -479,7 +685,7 @@ describe("mail text", () => {
   it("names an issue without a message or with an odd project name", () => {
     const issue = {
       id: 7, alert: "x", project_name: "web\r\napp", level: "error", type: null, message: " ", count: 1, first_seen: NOON,
-      last_release: "\u200B ", regressed_at: null, traffic: 2,
+      last_release: "\u200B ", regressed_at: null, traffic: 2, ...steady,
     };
     const { subject, text, html } = compose([issue]);
 
@@ -492,7 +698,7 @@ describe("mail text", () => {
   it("names the projects, the state and the time of each issue", () => {
     const issue = {
       id: 7, alert: "x", project_name: "web", level: "warning", type: null, message: "slow", count: 1482, first_seen: Date.UTC(2026, 11, 22, 16, 52),
-      last_release: null, regressed_at: null, traffic: 1,
+      last_release: null, regressed_at: null, traffic: 1, ...steady,
     };
     const returned = {
       ...issue, id: 8, project_name: "api", level: "error", type: "TypeError", message: "x is <undefined>", count: 3, last_release: "4f2a91c",
@@ -509,6 +715,23 @@ describe("mail text", () => {
       "Came back TypeError: x is &lt;undefined&gt;\napi | 3 events | came back 23 Dec, 00:05 | release 4f2a91c | View issue",
     ]);
     expect(links(html)).toEqual([7, 8].map((id) => `View issue https://errors.risanb.com/#/issue/${id}`));
+  });
+
+  it("names a growing issue, by the latest reason for its alert", () => {
+    const grown = {
+      id: 7, alert: "x", project_name: "web", level: "error", type: "TypeError", message: "x", count: 9000, first_seen: NOON - 9 * DAY_MS,
+      last_release: null, regressed_at: NOON - 5 * DAY_MS, traffic: 2, grown_at: NOON, grown_to: 5012, grown_from: 40,
+    };
+    const { subject, text, html } = compose([grown]);
+
+    expect(subject).toBe("1 growing issue in web");
+    expect(text).toContain("GROWING  TypeError: x\n  web | error | 5,012 events in one day, up from 40 | growing since 20 Dec, 19:00\n");
+    expect(rows(html)).toEqual(["Growing TypeError: x\n5,012 events in one day, up from 40 | growing since 20 Dec, 19:00 | View issue"]);
+    expect(compose([{ ...grown, grown_from: null }]).text).toContain("up from 0 |");
+
+    const others = [{ ...grown, ...steady, regressed_at: null }, { ...grown, regressed_at: NOON + 1 }, { ...grown, regressed_at: null }];
+    expect(compose(others).subject).toBe("1 new issue, 1 came back, 1 growing in web");
+    expect(compose([grown, grown]).subject).toBe("2 growing issues in web");
   });
 
   it("keeps ordinary messages readable and cuts long ones", () => {

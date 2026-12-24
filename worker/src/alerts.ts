@@ -1,5 +1,5 @@
 import { type Waiting, compose } from "./alert-mail";
-import { clock, memory, recordSystemWrites, rowsWrittenBy, writeRoom } from "./budget";
+import { DAY_MS, clock, memory, recordSystemWrites, rowsWrittenBy, writeRoom } from "./budget";
 
 const INTERVAL_MS = 30 * 60_000;
 const MAX_ISSUES = 200;
@@ -21,7 +21,8 @@ export async function runAlerts(env: Env, scheduledTime: number, now: number = c
   // CROSS JOIN makes SQLite check the interval before it reads any issue.
   const { results: waiting } = await db
     .prepare(
-      `SELECT i.id, i.alert, p.name AS project_name, i.level, i.type, i.message, i.count, i.first_seen, i.last_release, i.regressed_at, i.traffic
+      `SELECT i.id, i.alert, p.name AS project_name, i.level, i.type, i.message, i.count, i.first_seen, i.last_release, i.regressed_at, i.traffic, i.grown_at, i.grown_from,
+         (SELECT count FROM issue_daily WHERE issue_id = i.id AND day = i.grown_at / ${DAY_MS}) AS grown_to
        FROM cleanup_state s CROSS JOIN issues i INDEXED BY issues_alert JOIN projects p ON p.id = i.project_id
        WHERE s.id = 1 AND s.last_alert_at <= ?2 AND i.alert IS NOT NULL AND i.status = 'open'
        ORDER BY i.last_seen DESC, i.id DESC LIMIT ?1`,
