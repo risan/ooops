@@ -3,6 +3,7 @@ import { handleMcp } from "./mcp";
 import { handleAdmin } from "./admin";
 import { authMode, handleLogin, handleLogout } from "./auth";
 import { runCleanup } from "./cleanup";
+import { runTrouble } from "./trouble";
 import { clock, isDailyLimitError, nextMidnight, secondsUntil } from "./budget";
 import { json } from "./http";
 import { handleIngest, preflight } from "./ingest";
@@ -71,6 +72,16 @@ export default {
       }
     } catch (error) {
       console.error("alerts failed", error);
+    }
+
+    try {
+      const problems = await runTrouble(env, controller.scheduledTime);
+
+      if (problems.length > 0) {
+        console.log("trouble", problems.join(" "));
+      }
+    } catch (error) {
+      console.error("trouble mail failed", error);
     }
 
     // The cron runs every 5 minutes for alerts; cleanup stays hourly.

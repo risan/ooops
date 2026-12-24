@@ -26,6 +26,8 @@ const MAX_IGNORE_DAYS = 365;
 const MAX_IGNORE_EVENTS = 1_000_000;
 const MAX_NAME = 100;
 const MAX_CAP = 1_000_000;
+const MAX_ALERT_ENVIRONMENTS = 10;
+const MAX_ENVIRONMENT = 200;
 const CAP_FIELDS = ["daily_item_cap", "daily_new_issue_cap", "max_issues"] as const;
 const DEFAULT_PAGE = 50;
 // The names that the list offers for a filter: environments and releases.
@@ -142,18 +144,22 @@ function newPublicKey(): string {
 }
 
 // Never the token hash itself: responses only say whether there is one.
-const PROJECT_COLUMNS = `id, name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at,
+const PROJECT_COLUMNS = `id, name, public_key, daily_item_cap, daily_new_issue_cap, max_issues, created_at, alert_environments,
   upload_token_hash IS NOT NULL AS has_upload_token`;
 
 function projectView(row: unknown) {
   const project = row as Record<string, unknown>;
 
-  return { ...project, has_upload_token: project.has_upload_token === 1 };
+  return {
+    ...project,
+    alert_environments: JSON.parse(String(project.alert_environments)),
+    has_upload_token: project.has_upload_token === 1,
+  };
 }
 
 async function listProjects(env: Env): Promise<Response> {
   const { results } = await env.DB.prepare(
-    `SELECT p.id, p.name, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at,
+    `SELECT p.id, p.name, p.public_key, p.daily_item_cap, p.daily_new_issue_cap, p.max_issues, p.created_at, p.alert_environments,
        p.upload_token_hash IS NOT NULL AS has_upload_token,
        COALESCE(u.items, 0) AS today_items, COALESCE(u.dropped, 0) AS today_dropped,
        COALESCE(u.rows_written, 0) AS today_rows_written
@@ -208,6 +214,16 @@ async function createProject(env: Env, body: Body | null): Promise<Response> {
   }
 }
 
+function environmentNames(value: unknown): string[] | null {
+  if (!Array.isArray(value) || !value.every((name) => typeof name === "string")) {
+    return null;
+  }
+
+  const names = [...new Set(value.map((name) => name.trim()))];
+
+  return names.length <= MAX_ALERT_ENVIRONMENTS && names.every((name) => name !== "" && name.length <= MAX_ENVIRONMENT) ? names : null;
+}
+
 async function updateProject(env: Env, id: number, body: Body | null): Promise<Response> {
   if (!body) {
     return json({ error: "bad body" }, 400);
@@ -227,6 +243,17 @@ async function updateProject(env: Env, id: number, body: Body | null): Promise<R
 
     sets.push(`${field} = ?`);
     values.push(body[field]);
+  }
+
+  if (body.alert_environments !== undefined) {
+    const names = environmentNames(body.alert_environments);
+
+    if (!names) {
+      return json({ error: `alert_environments must be up to ${MAX_ALERT_ENVIRONMENTS} names of 1 to ${MAX_ENVIRONMENT} characters` }, 400);
+    }
+
+    sets.push("alert_environments = ?");
+    values.push(JSON.stringify(names));
   }
 
   if (body.rotate_key === true) {

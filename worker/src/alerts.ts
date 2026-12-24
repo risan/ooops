@@ -1,5 +1,6 @@
 import { type Waiting, compose } from "./alert-mail";
 import { DAY_MS, clock, memory, recordSystemWrites, rowsWrittenBy, writeRoom } from "./budget";
+import { canMail, sendMail } from "./mail";
 
 const INTERVAL_MS = 30 * 60_000;
 const MAX_ISSUES = 200;
@@ -13,7 +14,7 @@ export type AlertResult = { sent: number; rowsWritten: number };
 export async function runAlerts(env: Env, scheduledTime: number, now: number = clock.now()): Promise<AlertResult> {
   const nothing = { sent: 0, rowsWritten: 0 };
 
-  if (!env.EMAIL || !env.ALERT_EMAIL || !env.ALERT_FROM || memory.budgetExhaustedUntil > now) {
+  if (!canMail(env) || memory.budgetExhaustedUntil > now) {
     return nothing;
   }
 
@@ -21,7 +22,7 @@ export async function runAlerts(env: Env, scheduledTime: number, now: number = c
   // CROSS JOIN makes SQLite check the interval before it reads any issue.
   const { results: waiting } = await db
     .prepare(
-      `SELECT i.id, i.alert, p.name AS project_name, i.level, i.type, i.message, i.count, i.first_seen, i.last_release, i.regressed_at, i.ignore_ended_at, i.traffic, i.grown_at, i.grown_from,
+      `SELECT i.id, i.alert, p.name AS project_name, i.level, i.type, i.message, i.count, i.first_seen, i.last_release, i.regressed_at, i.ignore_ended_at, i.environments, i.traffic, i.grown_at, i.grown_from,
          (SELECT count FROM issue_daily WHERE issue_id = i.id AND day = i.grown_at / ${DAY_MS}) AS grown_to
        FROM cleanup_state s CROSS JOIN issues i INDEXED BY issues_alert JOIN projects p ON p.id = i.project_id
        WHERE s.id = 1 AND s.last_alert_at <= ?2 AND i.alert IS NOT NULL AND i.status = 'open'
@@ -55,13 +56,7 @@ export async function runAlerts(env: Env, scheduledTime: number, now: number = c
   let written = rowsWrittenBy([claim]);
 
   try {
-    try {
-      await env.EMAIL.send({ from: { name: "Ooops!", email: env.ALERT_FROM }, to: env.ALERT_EMAIL, ...compose(issues) });
-    } catch (error) {
-      // The name and code only: the message of a mail error can hold the address.
-      const { name, code } = Object(error) as { name?: unknown; code?: unknown };
-      console.error("alert mail failed", name, code);
-
+    if (!(await sendMail(env, compose(issues)))) {
       return { sent: 0, rowsWritten: written };
     }
 

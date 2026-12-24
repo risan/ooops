@@ -43,7 +43,7 @@ mode; writes need a same-origin `Origin`):
 POST   /api/login {password}            POST /api/logout   (local password mode only)
 GET    /api/admin/me
 GET    /api/admin/projects               POST /api/admin/projects {name, daily_item_cap?, daily_new_issue_cap?, max_issues?}
-PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?} or {rotate_key: true}
+PATCH  /api/admin/projects/:id {daily_item_cap?, daily_new_issue_cap?, max_issues?, alert_environments?: [up to 10 names]} or {rotate_key: true}
 PATCH  /api/admin/projects/:id {create_upload_token: true} or {rotate_upload_token: true} -> project with upload_token, shown once; or {revoke_upload_token: true}
        create gives 409 when there is a token already
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up

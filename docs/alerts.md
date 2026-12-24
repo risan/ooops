@@ -36,6 +36,42 @@ Its layout is in `worker/src/alert-mail.ts` and its time zone in
 `instance.mjs`.
 
 
+## Which environments send emails
+
+By default all of them do. To get no emails from staging, open the project in the
+dashboard and enter for example `production` under **Environments that send
+emails**. The names must be the same as the `environment` of the client. A change
+can take a minute.
+
+- An issue that was only seen elsewhere sends no email, and is in the list as usual.
+  Its first event in a chosen environment sends one. The same goes for an issue
+  that came back elsewhere.
+- Events without an environment always send emails.
+- [Growth](#growing-issues) counts the events of all environments, but only an event
+  from a chosen one can send the email.
+
+The email names the environments an issue was seen in.
+
+## When Ooops! itself is in trouble
+
+A tracker that records nothing looks like an app without errors. So you also get
+an email when:
+
+- 80% of the daily [write budget](limits.md) is used, and when all of it is. At 80%
+  Ooops! stops storing details, at 100% it stops recording.
+- the storage is full, which stops new issues.
+- a project has used 90% of its daily items.
+- new errors of a project were dropped, because it reached its limit of new or of
+  stored issues.
+
+Each of these comes once per UTC day, for each project. The Worker checks every 5
+minutes, also when the budget is used up, and tries a failed send again after 30
+minutes. An email writes 4 rows, and a check without news writes none.
+
+When Cloudflare itself refuses the database, because the daily D1 limit of the
+account is used up, Ooops! cannot remember what it sent. It then sends an email at
+07:55, 15:55 and 23:55 UTC while that lasts.
+
 ## Growing issues
 
 An open issue grows when it has at least 100 events today, and at least 5 times

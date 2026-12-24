@@ -40,6 +40,11 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
+`0008_alert_settings.sql` adds the [environments that send emails](alerts.md#which-environments-send-emails)
+to `projects`, a mark on `issues` that had no email yet, and the state of the emails
+about [Ooops! itself](alerts.md#when-ooops-itself-is-in-trouble). Older Workers ignore them, so
+a rollback needs no change: every environment then sends emails again.
+
 `0007_ignore_limits.sql` adds three columns to `issues` for the
 [limits of ignored issues](alerts.md#ignored-issues). Older Workers know no limits.
 With one of them these issues stay ignored, "Ignore for 1 week" in a dashboard that is

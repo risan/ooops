@@ -15,6 +15,8 @@ export type Waiting = {
   last_release: string | null;
   regressed_at: number | null;
   ignore_ended_at: number | null;
+  // A JSON array.
+  environments: string;
   traffic: number;
   grown_at: number | null;
   // Events on the day it grew, and on the busiest day of the week before.
@@ -61,11 +63,11 @@ function safe(text: string, max: number): string {
     .replace(/[&<>"']/g, (character) => ESCAPES[character]!);
 }
 
-function quantity(count: number, noun: string): string {
+export function quantity(count: number, noun: string): string {
   return `${count.toLocaleString("en")} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function time(at: number): string {
+export function time(at: number): string {
   return new Date(at).toLocaleString("en-GB", {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: timeZone,
   });
@@ -105,6 +107,10 @@ function events(issue: Waiting): string {
   return `${quantity(issue.grown_to, "event")} in one day, up from ${(issue.grown_from ?? 0).toLocaleString("en")}`;
 }
 
+function environments(issue: Waiting): string {
+  return (JSON.parse(issue.environments) as string[]).join(", ");
+}
+
 // No captured text in here: it also goes into the subject.
 function summary(issues: Waiting[]): { counts: string; place: string; manyProjects: boolean } {
   const number = (state: State) => issues.filter((issue) => stateOf(issue) === state).length;
@@ -130,11 +136,13 @@ function summary(issues: Waiting[]): { counts: string; place: string; manyProjec
 function textIssue(issue: Waiting): string {
   const title = [plain(issue.type ?? "", 100), plain(issue.message, 200) || NO_MESSAGE].filter(Boolean).join(": ");
   const release = plain(issue.last_release ?? "", 60);
+  const seenIn = plain(environments(issue), 80);
   const facts = [
     issue.project_name,
     issue.level,
     events(issue),
     since(issue),
+    seenIn && `in ${seenIn}`,
     release && `release ${release}`,
     issue.traffic === 1 && "likely bot",
   ];
@@ -157,12 +165,14 @@ function row(issue: Waiting, manyProjects: boolean): string {
   const { name, color, background } = LABELS[stateOf(issue)];
   const type = safe(issue.type ?? "", 100);
   const release = safe(issue.last_release ?? "", 60);
+  const seenIn = safe(environments(issue), 80);
   const title = `${type && `<span style="color:#c43630">${type}:</span> `}${safe(issue.message, 200) || NO_MESSAGE}`;
   const facts = [
     manyProjects && `<strong style="color:#19191c">${safe(issue.project_name, 100)}</strong>`,
     issue.level === "warning" && "warning",
     events(issue),
     since(issue),
+    seenIn && `in ${seenIn}`,
     release && `release ${release}`,
     issue.traffic === 1 && "likely bot",
     htmlLink(link(issue), "View issue"),
@@ -183,16 +193,20 @@ function html(issues: Waiting[]): string {
     ? `<tr><td style="padding:10px 0;border-top:1px solid #e4e4e8;font-size:13px;line-height:19px;color:#60616b">And ${quantity(rest, "more issue")} &middot; ${htmlLink(ALL_ISSUES, "View all issues")}</td></tr>`
     : "";
 
-  // The hidden line is what the inbox shows next to the subject.
+  return page(preview, `<strong>${counts}</strong> in ${safe(place, 100)}`, `${issues.slice(0, MAX_LISTED).map((issue) => row(issue, manyProjects)).join("\n")}
+${more}`);
+}
+
+// The hidden preview is what the inbox shows next to the subject.
+function page(preview: string, heading: string, rows: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ooops!</title></head>
 <body style="margin:0;padding:0;background:#ffffff">
 <div style="display:none;max-height:0;overflow:hidden">${preview}</div>
 <table ${TABLE} style="max-width:680px;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#19191c"><tr><td style="padding:12px 16px">
 <table ${TABLE}>
-<tr><td style="padding-bottom:10px;font-size:15px;line-height:21px;word-break:break-word"><strong>${counts}</strong> in ${safe(place, 100)}</td></tr>
-${issues.slice(0, MAX_LISTED).map((issue) => row(issue, manyProjects)).join("\n")}
-${more}</table>
+<tr><td style="padding-bottom:10px;font-size:15px;line-height:21px;word-break:break-word">${heading}</td></tr>
+${rows}</table>
 </td></tr></table>
 </body></html>`;
 }
@@ -208,4 +222,24 @@ export function compose(waiting: Waiting[]): { subject: string; text: string; ht
   }
 
   return { subject: `${counts} in ${place}`, text: `${parts.join("\n\n")}\n`, html: html(issues) };
+}
+
+// The title can hold a project name. The detail is our own text only.
+export type Problem = { key: string; title: string; detail: string; page: "usage" | "projects" };
+
+// The email about Ooops! itself.
+export function composeTrouble(problems: Problem[]): { subject: string; text: string; html: string } {
+  const [first, ...rest] = problems.map((problem) => ({ ...problem, title: oneLine(problem.title), url: `${ORIGIN}/#/${problem.page}` }));
+  const all = [first!, ...rest];
+  const more = rest.length > 0 ? ` (and ${quantity(rest.length, "more problem")})` : "";
+  const rows = all.map(({ title, detail, page: name, url }) => `<tr><td style="padding:10px 0;border-top:1px solid #e4e4e8;word-break:break-word">
+<div style="font-size:15px;line-height:21px;font-weight:600">${safe(title, 200)}</div>
+<div style="padding-top:3px;font-size:13px;line-height:19px;color:#60616b">${detail} ${htmlLink(url, `Open ${name}`)}</div>
+</td></tr>`);
+
+  return {
+    subject: `${first!.title}${more}`,
+    text: `${all.map(({ title, detail, url }) => `${plain(title, 200)}\n  ${detail}\n  ${url}`).join("\n\n")}\n`,
+    html: page(first!.detail, "<strong>Ooops! needs your attention</strong>", rows.join("\n")),
+  };
 }

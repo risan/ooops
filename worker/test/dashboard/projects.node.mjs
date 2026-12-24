@@ -93,14 +93,19 @@ test("the other actions send only their own fields, and an unknown action sends 
   assert.equal(await dialog.change("limits"), undefined);
   assert.equal(await dialog.change("rotate"), "setup");
   assert.equal(dialog.project.value.public_key, "new");
+  dialog.show("manage", { ...row, alert_environments: ["production", "qa"] });
+  assert.equal(dialog.project.value.alert_text, "production, qa");
+  dialog.project.value.alert_text = " live,production ,,live";
+  await dialog.change("limits");
   dialog.show("create", { name: "blog", daily_item_cap: 5 });
   assert.equal(await dialog.change("create"), "setup");
   assert.deepEqual(dialog.requests, [
-    ["PATCH", "/api/admin/projects/3", { daily_item_cap: 5, daily_new_issue_cap: 6, max_issues: 7 }],
+    ["PATCH", "/api/admin/projects/3", { daily_item_cap: 5, daily_new_issue_cap: 6, max_issues: 7, alert_environments: [] }],
     ["PATCH", "/api/admin/projects/3", { rotate_key: true }],
+    ["PATCH", "/api/admin/projects/3", { daily_item_cap: 5, daily_new_issue_cap: 6, max_issues: 7, alert_environments: ["live", "production"] }],
     ["POST", "/api/admin/projects", { name: "blog", daily_item_cap: 5 }],
   ]);
-  assert.equal(dialog.refresh.mock.callCount(), 3);
+  assert.equal(dialog.refresh.mock.callCount(), 4);
 });
 
 test("the setup code finds the environment, also on a server without a location", async () => {
