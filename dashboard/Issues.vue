@@ -13,10 +13,15 @@ import {
   Tag,
   Search,
   CornerDownLeft,
+  BellOff,
+  Check,
+  X,
 } from "@lucide/vue";
 import { clearFilters, filters, useResource, useProjectFilter } from "./data";
 import { ago, when } from "./time";
 import Level from "./Level.vue";
+import { api } from "./api";
+import { ignoreBody, ignoredUntil, ignoreOptions } from "./triage";
 import Picker from "./Picker.vue";
 import ProjectPicker from "./ProjectPicker.vue";
 const tabs = [
@@ -115,6 +120,42 @@ watch(data, (result) => {
     filters.value.offset = Math.max(0, Math.ceil(result.total / limit) - 1) * limit;
   }
 });
+const selected = ref(new Set());
+const busy = ref(false);
+const message = ref("");
+const allSelected = computed(() => selected.value.size === data.value?.issues.length);
+watch(data, () => {
+  selected.value.clear();
+  message.value = "";
+});
+function select(id, on) {
+  if (on) {
+    selected.value.add(id);
+  } else {
+    selected.value.delete(id);
+  }
+}
+
+function selectAll(on) {
+  data.value.issues.forEach(({ id }) => select(id, on));
+}
+
+async function changeSelected(change) {
+  if (busy.value) {
+    return;
+  }
+
+  busy.value = true;
+  message.value = "";
+  try {
+    await api("PATCH", "/api/admin/issues", { ids: [...selected.value], ...change });
+    refresh();
+  } catch (e) {
+    message.value = e.message;
+  } finally {
+    busy.value = false;
+  }
+}
 const counts = computed(() => {
   if (!data.value) {
     return {};
@@ -269,6 +310,16 @@ function search() {
         <table v-else class="table-fixed">
           <thead>
             <tr>
+              <th class="w-10 pr-0">
+                <input
+                  type="checkbox"
+                  class="block size-4 accent-ink"
+                  aria-label="Select all issues on this page"
+                  :checked="allSelected"
+                  :indeterminate="selected.size > 0 && !allSelected"
+                  @change="selectAll($event.target.checked)"
+                />
+              </th>
               <th>Issue</th>
               <th class="w-24 text-right max-sm:hidden">Events</th>
               <th class="w-32 text-right max-sm:hidden">Last seen</th>
@@ -276,7 +327,23 @@ function search() {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="issue in data.issues" :key="issue.id" class="relative hover:bg-paper/70">
+            <tr
+              v-for="issue in data.issues"
+              :key="issue.id"
+              class="relative hover:bg-paper/70"
+              :class="{ 'bg-paper': selected.has(issue.id) }"
+            >
+              <td class="p-0 align-top">
+                <label class="relative z-10 block cursor-pointer pl-4 pr-2 pt-4.5 pb-4">
+                  <input
+                    type="checkbox"
+                    class="block size-4 accent-ink"
+                    :aria-label="'Select OOOPS-' + issue.id"
+                    :checked="selected.has(issue.id)"
+                    @change="select(issue.id, $event.target.checked)"
+                  />
+                </label>
+              </td>
               <td class="py-3.5">
                 <a
                   :href="'#/issue/' + issue.id"
@@ -301,7 +368,9 @@ function search() {
                     <Folder class="size-3.5" />
                     <span class="truncate">{{ issue.project_name }}</span>
                   </span>
-                  <span class="capitalize">{{ issue.status }}</span>
+                  <span class="first-letter:capitalize">
+                    {{ issue.status }} {{ ignoredUntil(issue) }}
+                  </span>
                   <span
                     v-if="environments.length > 1 && issue.environments.length"
                     class="truncate max-w-44"
@@ -356,6 +425,46 @@ function search() {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div
+        v-if="selected.size"
+        role="group"
+        aria-label="Change selected issues"
+        class="sticky bottom-3 z-20 mt-3 card shadow-lg flex flex-wrap items-center gap-2 px-3 py-2"
+      >
+        <span role="status" class="font-medium mr-auto max-sm:basis-full">
+          {{ selected.size }} selected
+        </span>
+        <button
+          v-if="filters.status !== 'resolved'"
+          class="btn primary"
+          :disabled="busy"
+          @click="changeSelected({ status: 'resolved' })"
+        >
+          <Check />
+          Resolve
+        </button>
+        <Picker
+          model-value=""
+          label="Ignore"
+          class="max-sm:min-w-40"
+          above
+          :options="ignoreOptions"
+          :icon="BellOff"
+          @update:model-value="changeSelected(ignoreBody($event))"
+        />
+        <button
+          v-if="filters.status !== 'open'"
+          class="btn"
+          :disabled="busy"
+          @click="changeSelected({ status: 'open' })"
+        >
+          Reopen
+        </button>
+        <button class="btn icon-btn" aria-label="Clear selection" @click="selected.clear()">
+          <X />
+        </button>
+        <p v-if="message" role="alert" class="error basis-full">{{ message }}</p>
       </div>
       <div v-if="data" class="mt-4 flex justify-between items-center text-muted text-[13px]">
         <span role="status">

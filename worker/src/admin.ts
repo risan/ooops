@@ -2,6 +2,7 @@ import { sourceMap } from "./maps";
 import { diagnostics } from "./context";
 import { hasSession, sameOrigin } from "./auth";
 import {
+  DAY_MS,
   clock,
   dailyWriteBudget,
   dayOf,
@@ -19,6 +20,10 @@ import { hashToken, newUploadToken, randomHex } from "./token";
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const STATUSES = new Set(["open", "resolved", "ignored"]);
 const LEVELS = new Set(["error", "warning", "info"]);
+const FIX_REF = /^(?:[a-f0-9]{7,40}|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+(?:#[1-9]\d{0,9}|@[a-f0-9]{7,40}))$/;
+const MAX_FIX_REF = 200;
+const MAX_IGNORE_DAYS = 365;
+const MAX_IGNORE_EVENTS = 1_000_000;
 const MAX_NAME = 100;
 const MAX_CAP = 1_000_000;
 const CAP_FIELDS = ["daily_item_cap", "daily_new_issue_cap", "max_issues"] as const;
@@ -71,8 +76,14 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
     }
   }
 
-  if (path === "/issues" && method === "GET") {
-    return listIssues(env, new URL(request.url).searchParams);
+  if (path === "/issues") {
+    if (method === "GET") {
+      return listIssues(env, new URL(request.url).searchParams);
+    }
+
+    if (method === "PATCH") {
+      return updateIssues(env, await readBody(request));
+    }
   }
 
   const match = /^\/(projects|issues)\/(\d{1,15})$/.exec(path);
@@ -430,7 +441,8 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
   const [rows, summary, environments, releases] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare(
       `SELECT i.id, project_id, p.name AS project_name, fingerprint, level, type, message, status,
-         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, grown_at, fix_ref, environments
+         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, grown_at, fix_ref, environments,
+         ignore_until, ignore_count
        ${from} ${status ? "WHERE status = ?" : ""} ORDER BY ${sort} DESC, i.id DESC LIMIT ? OFFSET ?`,
     ).bind(...values, ...(status ? [status] : []), limit, offset),
     env.DB.prepare(`SELECT status, COUNT(*) AS n ${from} GROUP BY status`).bind(...values),
@@ -500,30 +512,108 @@ function parseSample(data: unknown): unknown {
   }
 }
 
-export async function updateIssue(env: Env, id: number, body: Body | null): Promise<Response> {
+type StatusChange = { status: string; days: number | null; events: number | null };
+
+function limitField(body: Body, field: string, max: number): number | null | undefined {
+  const value = body[field];
+
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max ? value : undefined;
+}
+
+function parseStatus(body: Body | null): StatusChange | string {
   const status = body?.status;
 
-  const fix = body?.fix_ref;
+  if (!body || typeof status !== "string" || !STATUSES.has(status)) {
+    return "status must be open, resolved or ignored";
+  }
 
-  if (fix !== undefined) {
-    if (status !== undefined || typeof fix !== "string" || !/^(?:[a-f0-9]{7,40}|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+#[1-9]\d{0,9})$/.test(fix) || fix.length > 160) {
-      return json({ error: "Use a commit SHA or owner/repo#123" }, 400);
-    }
-  } else if (typeof status !== "string" || !STATUSES.has(status)) {
-    return json({ error: "status must be open, resolved or ignored" }, 400);
+  const days = limitField(body, "ignore_days", MAX_IGNORE_DAYS);
+  const events = limitField(body, "ignore_events", MAX_IGNORE_EVENTS);
+
+  if (days === undefined) {
+    return `ignore_days must be an integer from 1 to ${MAX_IGNORE_DAYS}`;
+  }
+
+  if (events === undefined) {
+    return `ignore_events must be an integer from 1 to ${MAX_IGNORE_EVENTS}`;
+  }
+
+  if (status !== "ignored" && (days !== null || events !== null)) {
+    return "ignore_days and ignore_events need the status ignored";
+  }
+
+  return { status, days, events };
+}
+
+// A repeated resolve keeps the first time: a page opened in between runs the
+// code that was live then, so its error is a real return.
+async function changeStatus(env: Env, ids: number[], { status, days, events }: StatusChange) {
+  const now = clock.now();
+  const result = await env.DB.prepare(
+    `UPDATE issues SET status = ?1,
+       resolved_at = CASE WHEN ?1 != 'resolved' THEN NULL WHEN status = 'resolved' THEN resolved_at ELSE ?2 END,
+       alert = CASE WHEN ?1 = 'open' THEN alert END,
+       ignore_until = ?4,
+       ignore_count = count + ?5
+     WHERE id IN (SELECT value FROM json_each(?3))
+     RETURNING id, status, ignore_until, ignore_count`,
+  )
+    .bind(status, now, JSON.stringify(ids), days === null ? null : now + days * DAY_MS, events)
+    .run<{ id: number; status: string; ignore_until: number | null; ignore_count: number | null }>();
+  await recordSystemWrites(env.DB, now, rowsWrittenBy([result]));
+
+  return result.results;
+}
+
+async function updateIssues(env: Env, body: Body | null): Promise<Response> {
+  const ids = body?.ids;
+
+  if (
+    !Array.isArray(ids) || ids.length === 0 || ids.length > MAX_PAGE ||
+    !ids.every((id) => Number.isSafeInteger(id) && id > 0)
+  ) {
+    return json({ error: `ids must be 1 to ${MAX_PAGE} issue ids` }, 400);
+  }
+
+  const change = parseStatus(body);
+
+  if (typeof change === "string") {
+    return json({ error: change }, 400);
+  }
+
+  const changed = await changeStatus(env, ids, change);
+
+  return json({ ok: true, changed: changed.length });
+}
+
+export async function updateIssue(env: Env, id: number, body: Body | null): Promise<Response> {
+  if (body?.fix_ref !== undefined) {
+    return updateFix(env, id, body);
+  }
+
+  const change = parseStatus(body);
+
+  if (typeof change === "string") {
+    return json({ error: change }, 400);
+  }
+
+  const [issue] = await changeStatus(env, [id], change);
+
+  return issue ? json({ ok: true, ...issue }) : json({ error: "not found" }, 404);
+}
+
+// null removes the fix.
+async function updateFix(env: Env, id: number, { fix_ref: fix, status }: Body): Promise<Response> {
+  if (status !== undefined || (fix !== null && (typeof fix !== "string" || fix.length > MAX_FIX_REF || !FIX_REF.test(fix)))) {
+    return json({ error: "Use a commit SHA, owner/repo#123 or owner/repo@sha" }, 400);
   }
 
   const now = clock.now();
-  const result = fix !== undefined
-    ? await env.DB.prepare("UPDATE issues SET fix_ref = ? WHERE id = ?").bind(fix, id).run()
-    // A repeated resolve keeps the first time: a page opened in between runs
-    // the code that was live then, so its error is a real return.
-    : await env.DB.prepare(
-      `UPDATE issues SET status = ?1,
-         resolved_at = CASE WHEN ?1 != 'resolved' THEN NULL WHEN status = 'resolved' THEN resolved_at ELSE ?2 END,
-         alert = CASE WHEN ?1 = 'open' THEN alert END
-       WHERE id = ?3`,
-    ).bind(status, now, id).run();
+  const result = await env.DB.prepare("UPDATE issues SET fix_ref = ? WHERE id = ?").bind(fix, id).run();
 
   if (result.meta.changes === 0) {
     return json({ error: "not found" }, 404);

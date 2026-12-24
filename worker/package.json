@@ -7,7 +7,7 @@
     "deploy": "cf deploy",
     "test": "npm run check:dashboard && vitest run && npm run test:sourcemaps",
     "typecheck": "tsc --noEmit",
-    "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs test/dashboard/projects.node.mjs && npm run build:dashboard",
+    "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs test/dashboard/projects.node.mjs test/dashboard/triage.node.mjs && npm run build:dashboard",
     "build:dashboard": "npm run build -w ooops-dashboard",
     "test:sourcemaps": "node --test --test-concurrency=2 test/dashboard/sourcemaps.node.mjs test/dashboard/export.node.mjs test/dashboard/scripts.node.mjs",
     "predev": "npm run build:dashboard",

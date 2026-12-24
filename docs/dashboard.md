@@ -6,6 +6,14 @@ reflect the project, traffic, level and submitted text search across all pages.
 Select a project row under Projects to manage its limits, ingest key and
 source map upload token.
 
+## Work through issues
+
+Tick issues in the list, or the box at the top for the whole page, to resolve,
+ignore or reopen them together. **Ignore** offers a time or a number of events,
+after which the issue [opens again](alerts.md#ignored-issues).
+
+On an issue page, **Linked fix** holds the pull request, issue or commit that fixes
+it. Paste its GitHub address; the link then opens it.
 
 ## Analytics
 

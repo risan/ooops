@@ -7,6 +7,7 @@ const props = defineProps({
   icon: [Function, Object],
   searchable: Boolean,
   alignLeft: Boolean,
+  above: Boolean,
 });
 const model = defineModel({ type: String, required: true });
 const id = useId();
@@ -15,7 +16,9 @@ const search = ref(null);
 const query = ref("");
 const open = ref(false);
 const active = ref(0);
-const caption = computed(() => props.options.find(([key]) => key === model.value)?.[1]);
+// Without a selected option it is a menu, named by its label.
+const selected = computed(() => props.options.find(([key]) => key === model.value)?.[1]);
+const caption = computed(() => selected.value ?? props.label);
 const matches = computed(() =>
   props.options.filter(([, name]) => name.toLowerCase().includes(query.value.trim().toLowerCase())),
 );
@@ -90,7 +93,7 @@ function blur(event) {
       class="btn picker-trigger w-full"
       :class="{ 'pr-10': searchable && model !== 'all' }"
       :title="caption"
-      :aria-label="label + ', ' + caption"
+      :aria-label="selected ? label + ', ' + selected : label"
       :role="searchable ? undefined : 'combobox'"
       :aria-expanded="open"
       aria-haspopup="listbox"
@@ -114,10 +117,11 @@ function blur(event) {
     </button>
     <div
       v-if="open"
-      class="absolute top-full mt-2 z-10 card shadow-lg min-w-full p-1.5"
+      class="absolute z-20 card shadow-lg min-w-full p-1.5"
       :class="[
         searchable ? 'w-64 max-w-[90vw] max-sm:w-full' : 'w-40',
         alignLeft ? 'left-0' : 'right-0',
+        above ? 'bottom-full mb-2' : 'top-full mt-2',
       ]"
     >
       <div

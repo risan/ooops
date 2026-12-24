@@ -162,14 +162,19 @@ test("scopes release/regression and bot filters and restricts mutations", async 
   await call("list_issues", { bots: "hide", environment: "staging & qa" });
   await call("link_fix", { issue_id: 7, fix_ref: "owner/project#35" });
   await call("ignore_issue", { issue_id: 7 });
+  await call("ignore_issue", { issue_id: 7, ignore_days: 7, ignore_events: 100 });
+  await call("link_fix", { issue_id: 7, fix_ref: "owner/project@0123abc" });
+  assert.ok((await call("ignore_issue", { issue_id: 7, ignore_days: 0 })).isError);
   assert.ok((await call("link_fix", { issue_id: 7, fix_ref: "https://evil.test" })).isError);
-  assert.equal(requests.length, 5);
+  assert.equal(requests.length, 7);
   assert.equal(requests[0].get("release"), "build&status=ignored");
   assert.equal(requests[1].get("regressions"), "1");
   assert.equal(requests[2].get("bots"), "hide");
   assert.equal(requests[2].get("environment"), "staging & qa");
   assert.deepEqual(requests[3], { id: 7, changes: { fix_ref: "owner/project#35" } });
   assert.deepEqual(requests[4], { id: 7, changes: { status: "ignored" } });
+  assert.deepEqual(requests[5], { id: 7, changes: { status: "ignored", ignore_days: 7, ignore_events: 100 } });
+  assert.deepEqual(requests[6], { id: 7, changes: { fix_ref: "owner/project@0123abc" } });
 });
 
 test("shares failed map lookups without hiding the failure on repeated samples", async (t) => {

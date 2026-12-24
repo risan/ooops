@@ -49,7 +49,8 @@ PATCH  /api/admin/projects/:id {create_upload_token: true} or {rotate_upload_tok
 DELETE /api/admin/projects/:id           -> {done}; repeat until done is true; {done:false, retry_after} when today's budget is used up
 GET    /api/admin/issues?project_id=<id|all>&status=&level=&bots=all|hide|only&environment=&release=&regressions=1&q=&sort=last_seen|count&limit=1..100&offset=
 GET    /api/admin/issues/:id             -> issue, samples, last 30 days of counts
-PATCH  /api/admin/issues/:id {status: open|resolved|ignored} or {fix_ref: string}
+PATCH  /api/admin/issues/:id {status: open|resolved|ignored, ignore_days?, ignore_events?} or {fix_ref: string|null}
+PATCH  /api/admin/issues     {ids: [1..100 ids], status, ignore_days?, ignore_events?} -> {changed}; unknown ids are skipped
 PUT    /api/admin/source-maps {project_id, release, asset, map}
 POST   /api/admin/source-maps {project_id, release, asset} -> {map: string|null}
 DELETE /api/admin/issues/:id
@@ -64,6 +65,11 @@ For the filters, `environments` holds up to 20 names, the most common first, and
 last time of the issues that show them. `release` matches the first or the latest
 release of an issue. `regressions=1` keeps issues that came back after they were
 resolved.
+
+`ignore_days` (1 to 365) and `ignore_events` (1 to 1,000,000) only go with the
+status `ignored`; without them the issue stays ignored. See
+[ignored issues](alerts.md#ignored-issues). `fix_ref` is a commit SHA,
+`owner/repo#123` or `owner/repo@sha`, and `null` removes it.
 
 Analytics defaults to 30 days. Its response contains `today` (UTC day
 number), `days`, `project_id`, `totals`, zero-filled `daily` counts, `levels`,

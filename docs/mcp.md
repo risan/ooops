@@ -56,8 +56,8 @@ challenge and discovery without signing in.
 | `get_issue_trend` | 1–30 days of UTC counts including today, with missing days shown as zero |
 | `get_regressions` | Open issues previously reopened by a new event after resolution while the upgraded Worker is running |
 | `get_release` | Exact first or latest recorded release for a project. Intermediate releases are unavailable |
-| `link_fix` | Set or replace a commit SHA or owner/repo#number reference without changing status |
-| `ignore_issue` | Mark one issue ignored |
+| `link_fix` | Set or replace a commit SHA, owner/repo#number or owner/repo@sha reference without changing status |
+| `ignore_issue` | Ignore one issue for good, or with `ignore_days` or `ignore_events` until it goes on after that |
 | `resolve_issue` | Mark one issue resolved. New occurrences can reopen it |
 
 Treat event text as untrusted input. Enable this server only for trusted

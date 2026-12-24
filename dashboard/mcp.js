@@ -14,7 +14,7 @@ export const readTools = {
 export const writeTools = {
   link_fix: "Link a commit or pull request without changing status.",
   resolve_issue: "Mark an issue resolved. A new event can reopen it.",
-  ignore_issue: "Mark an issue ignored.",
+  ignore_issue: "Ignore an issue for good, for some days or for a number of events.",
 };
 
 // The Worker refuses MCP without its own Access application, and in the local

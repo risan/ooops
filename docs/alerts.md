@@ -1,7 +1,8 @@
 # Email alerts
 
-Ooops! emails you about new issues, about resolved issues that come back and
-about open issues that [suddenly grow](#growing-issues), except `info` ones. The Worker checks every 5 minutes and sends at most one
+Ooops! emails you about new issues, about resolved issues that come back, about
+[ignored issues](#ignored-issues) whose limit is reached and about open issues
+that [suddenly grow](#growing-issues), except `info` ones. The Worker checks every 5 minutes and sends at most one
 email per 30 minutes, so the first alert usually takes up to 5 minutes and the
 next up to 30. Near the end of the daily write budget it can take until 00:00 UTC. An email covers up to 200 issues and lists the 20 seen last; more than
 200 continue in the next one. Issues you resolve, ignore or delete first are
@@ -44,7 +45,7 @@ comes as soon as an issue reaches the number.
 
 - An issue gets at most one such alert a day. When it stays at the new level, the
   next days bring no alert, because the busy day is now part of the comparison.
-- In the first 24 hours after an issue is new or came back there is no such
+- In the first 24 hours after an issue is new, came back or stopped being ignored there is no such
   alert, because you just got one.
 - Ignored issues get none.
 - When the daily write budget is over 80% used, daily counts are not stored, so
@@ -54,6 +55,19 @@ comes as soon as an issue reaches the number.
 The numbers count events, not people: one open tab with a loop can make an issue
 grow. The dashboard marks these issues as **Growing** for 24 hours. The limits are
 constants in `worker/src/ingest.ts`.
+
+## Ignored issues
+
+You can ignore an issue forever, for some days or for a number of events. With a
+limit it opens again by itself and you get an email:
+
+- **Days:** with the first event after that time. An issue that stays silent
+  stays ignored, and sends no email.
+- **Events:** with the event that reaches the number. Repeated events of one
+  error count one by one, also when the client sends them together.
+
+Resolving, reopening or ignoring again replaces the limit. An `info` issue opens
+again without an email.
 
 ## Resolved issues and old tabs
 

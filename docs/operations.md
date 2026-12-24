@@ -40,6 +40,10 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
+`0007_ignore_limits.sql` adds three columns to `issues` for the
+[limits of ignored issues](alerts.md#ignored-issues). Older Workers ignore them, so a
+rollback needs no change: these issues stay ignored until the new Worker is back.
+
 `0006_environments.sql` adds one column to `issues` for the
 [environments](client.md#environments) it was seen in, and fills it from the
 stored samples: one row written per issue. Older Workers ignore it, so a rollback

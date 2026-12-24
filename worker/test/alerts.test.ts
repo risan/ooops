@@ -627,7 +627,7 @@ describe("the cron", () => {
 });
 
 describe("mail text", () => {
-  const steady = { grown_at: null, grown_to: null, grown_from: null };
+  const steady = { grown_at: null, grown_to: null, grown_from: null, ignore_ended_at: null };
   const links = (html: string) => [...html.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(([, url, text]) => `${text} ${url}`);
 
   it("cannot hold links, extra lines or hidden characters", () => {
@@ -720,7 +720,7 @@ describe("mail text", () => {
   it("names a growing issue, by the latest reason for its alert", () => {
     const grown = {
       id: 7, alert: "x", project_name: "web", level: "error", type: "TypeError", message: "x", count: 9000, first_seen: NOON - 9 * DAY_MS,
-      last_release: null, regressed_at: NOON - 5 * DAY_MS, traffic: 2, grown_at: NOON, grown_to: 5012, grown_from: 40,
+      last_release: null, regressed_at: NOON - 5 * DAY_MS, traffic: 2, ...steady, grown_at: NOON, grown_to: 5012, grown_from: 40,
     };
     const { subject, text, html } = compose([grown]);
 
@@ -732,6 +732,21 @@ describe("mail text", () => {
     const others = [{ ...grown, ...steady, regressed_at: null }, { ...grown, regressed_at: NOON + 1 }, { ...grown, regressed_at: null }];
     expect(compose(others).subject).toBe("1 new issue, 1 came back, 1 growing in web");
     expect(compose([grown, grown]).subject).toBe("2 growing issues in web");
+  });
+
+  it("names an issue that is no longer ignored", () => {
+    const issue = {
+      id: 7, alert: "x", project_name: "web", level: "error", type: "TypeError", message: "x", count: 140, first_seen: NOON - 9 * DAY_MS,
+      last_release: null, regressed_at: NOON - 5 * DAY_MS, traffic: 2, ...steady, ignore_ended_at: NOON,
+    };
+    const { subject, text, html } = compose([issue]);
+
+    expect(subject).toBe("1 issue no longer ignored in web");
+    expect(text).toContain("IGNORE ENDED  TypeError: x\n  web | error | 140 events | ignored until 20 Dec, 19:00\n");
+    expect(rows(html)).toEqual(["Ignore ended TypeError: x\n140 events | ignored until 20 Dec, 19:00 | View issue"]);
+
+    const later = [issue, { ...issue, regressed_at: NOON + 1 }, { ...issue, grown_at: NOON + 1 }];
+    expect(compose(later).subject).toBe("1 issue came back, 1 no longer ignored, 1 growing in web");
   });
 
   it("keeps ordinary messages readable and cuts long ones", () => {
