@@ -107,7 +107,7 @@ async function sendTrouble(env: MailEnv, now: number): Promise<string[]> {
 
     const keys = problems.map(({ key }) => key);
     // The email about 100% makes the one about 80% useless.
-    const implied = keys.filter((key) => key.endsWith(":budget-100")).map((key) => key.replace("100", "80"));
+    const implied = keys.filter((key) => key.endsWith(":budget-100")).map((key) => key.replace(":budget-100", ":budget-80"));
     written += rowsWrittenBy([await change(JSON.stringify(claimed), { sent: [...sent, ...keys, ...implied] })]);
 
     return keys;

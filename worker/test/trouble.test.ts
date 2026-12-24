@@ -71,11 +71,13 @@ describe("the write budget", () => {
     expect(await run(NOON + DAY_MS)).toEqual([`${TODAY + 1}:budget-80`]);
   });
 
-  it("does not send 80% after 100%", async () => {
-    await usage(1000);
-    expect(await run()).toEqual([`${TODAY}:budget-100`]);
-    await usage(900);
-    expect(await run(NOON + 5 * MINUTE)).toEqual([]);
+  // The number of the second day has "100" in it.
+  it.each([TODAY, 21_001])("does not send 80%% after 100%% on day %i", async (day) => {
+    const noon = day * DAY_MS + DAY_MS / 2;
+    await usage(1000, 0, {}, day);
+    expect(await run(noon)).toEqual([`${day}:budget-100`]);
+    await usage(900, 0, {}, day);
+    expect(await run(noon + 5 * MINUTE)).toEqual([]);
   });
 
   it("counts its own writes", async () => {
