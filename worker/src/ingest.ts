@@ -160,11 +160,8 @@ function tooMany(error: string, until: number, now: number): Response {
 }
 
 function optionalLabel(value: unknown): string | null {
-  if (typeof value !== "string" || value === "") {
-    return null;
-  }
-
-  return value.slice(0, MAX_LABEL);
+  // Not cut: two long names would become the same one.
+  return typeof value === "string" && value !== "" && value.length <= MAX_LABEL ? value : null;
 }
 
 function clampTs(value: unknown, now: number): number {
@@ -277,7 +274,7 @@ function parseBatch(text: string, now: number): Batch | string {
   }
 
   return {
-    release: typeof release === "string" && release.length <= MAX_LABEL ? optionalLabel(release) : null,
+    release: optionalLabel(release),
     environment: optionalLabel(environment),
     startedAt: typeof age === "number" && Number.isFinite(age) && age >= 0 ? now - age : null,
     items: [...merged.values()],

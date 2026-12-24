@@ -34,7 +34,7 @@ const snippet = computed(() =>
     '  endpoint: "' + location.origin + '/api/ingest",',
     '  key: "' + project.value.public_key + '",',
     '  release: "1.0.0",',
-    '  environment: location.hostname === "localhost" ? "development" : "production",',
+    '  environment: globalThis.location?.hostname === "localhost" ? "development" : "production",',
     "});",
   ].join("\n"),
 );

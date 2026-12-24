@@ -43,7 +43,8 @@ dashboard. The dashboard provides each project's public key and client setup.
 `0006_environments.sql` adds one column to `issues` for the
 [environments](client.md#environments) it was seen in, and fills it from the
 stored samples: one row written per issue. Older Workers ignore it, so a rollback
-needs no change.
+needs no change. What they receive has no environment in the filter, until the
+issue happens again with the new Worker.
 
 `0005_growing.sql` adds two columns to `issues` for the last alert about
 [sudden growth](alerts.md#growing-issues): its time and the events before. Older Workers ignore it, so a

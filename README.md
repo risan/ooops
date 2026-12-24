@@ -15,8 +15,8 @@ something new breaks.
   and line. The cause of an error (`error.cause`) is shown below it.
 - **What led to the error.** Page changes, clicks and failed requests, plus the
   browser, screen size and release.
-- **Your own work stays out.** Errors from localhost and test runs are not sent, and
-  the issue list can show one environment, such as production.
+- **Your own work stays out.** The client sends nothing from environments that you
+  choose, such as development, and the issue list can show one environment.
 - **Email alerts** for new errors, for resolved ones that come back, and for known
   ones that suddenly happen much more often.
 - **MCP server**, so that Claude Code, Codex or Cursor can look into an issue.
@@ -141,7 +141,7 @@ init({
   endpoint: "https://errors.example.com/api/ingest",
   key: "<project key>",
   release: "1.0.0",
-  environment: location.hostname === "localhost" ? "development" : "production",
+  environment: globalThis.location?.hostname === "localhost" ? "development" : "production",
 });
 
 // Errors that your code does not handle are caught for you. Report the ones that you handle:

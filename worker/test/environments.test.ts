@@ -49,11 +49,18 @@ it("keeps odd names as they are, and at most 10", async () => {
   expect((await list(new URLSearchParams({ environment: odd }).toString())).total).toBe(1);
   expect((await list("environment=b")).total).toBe(0);
 
-  for (let index = 0; index < 12; index += 1) {
+  for (let index = 1; index < 12; index += 1) {
     await send(`preview-${index}`);
   }
 
-  expect(await stored()).toHaveLength(10);
+  expect(await stored()).toEqual([odd, ...Array.from({ length: 9 }, (_, index) => `preview-${index + 1}`)]);
+});
+
+it("ignores a name over 200 characters instead of cutting it", async () => {
+  await send("a".repeat(201));
+  expect(await stored()).toEqual([]);
+  await send("a".repeat(200));
+  expect(await stored()).toEqual(["a".repeat(200)]);
 });
 
 it("filters the list, its total and its counts, and names all environments of the project", async () => {
@@ -70,7 +77,7 @@ it("filters the list, its total and its counts, and names all environments of th
 
   const production = await list("environment=production&status=open");
   expect(production).toMatchObject({ total: 1, counts: { open: 1, resolved: 0, ignored: 0 }, environments: ["staging", "production", "qa"] });
-  expect(production.issues[0]).toMatchObject({ fingerprint: "0123456789abcdef", environments: ["production", "staging"] });
+  expect(production.issues[0]).toMatchObject({ fingerprint: "0123456789abcdef", environments: ["production", "staging"], count: 2 });
 
   expect(await list("environment=qa", web.id)).toMatchObject({ total: 0, environments: ["staging", "production"] });
   expect((await list("environment=", web.id)).total).toBe(3);

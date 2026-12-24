@@ -17,7 +17,7 @@ init({
   endpoint: "https://errors.example.com/api/ingest",
   key: "<project public key>",
   release: "1.4.0",
-  environment: location.hostname === "localhost" ? "development" : "production",
+  environment: globalThis.location?.hostname === "localhost" ? "development" : "production",
 });
 
 try {
@@ -56,15 +56,19 @@ the place where the app runs:
 
 | App | `environment` |
 |---|---|
-| Website, all but localhost | `location.hostname === "localhost" ? "development" : "production"` |
-| Website, only the live address | `location.hostname === "www.example.com" ? "production" : "development"` |
+| Website, skip `localhost` | `globalThis.location?.hostname === "localhost" ? "development" : "production"` |
+| Website, send only from the live address | `globalThis.location?.hostname === "www.example.com" ? "production" : "development"` |
 | Vite | `import.meta.env.MODE` |
 | Node | `process.env.NODE_ENV` |
+
+The first two also work in code that runs on a server too, where there is no
+`location`: the first one then says `production`, the second one `development`.
+Other local addresses, such as `127.0.0.1`, are not `localhost`.
 
 Your own list replaces the default one. This also skips a staging site:
 
 ```js
-skipEnvironments: ["development", "test", "staging"]
+skipEnvironments: ["development", "dev", "local", "test", "staging"]
 ```
 
 Use `skipEnvironments: []` to send from everywhere. An app without an
@@ -72,7 +76,7 @@ Use `skipEnvironments: []` to send from everywhere. An app without an
 
 The dashboard can filter the issue list by environment. It shows the issues that
 were seen there at least once, but their counts include all environments. An issue
-remembers its first 10 environments. Issues without one are only in the list of
+remembers its first 10 environments. A name longer than 200 characters is ignored. Issues without one are only in the list of
 all environments.
 
 ## Diagnostic samples
