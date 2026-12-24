@@ -4,7 +4,7 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
-{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.6.0",
+{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.7.0",
   "age": 30000,
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12, "visits": 1,
@@ -16,6 +16,15 @@ POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
 `age` is optional: milliseconds since the page or process started. `visits` is optional too, from 0
 to `count`: how many page visits had their first event of this kind in this batch. `sdk` tells the
 [client version](dashboard.md#client-versions).
+
+A run of a [scheduled job](jobs.md) goes to the same address, with `job` in place of `items`:
+
+```
+{ "environment": "production", "sdk": "ooops-js/0.7.0", "job": { "name": "daily digest", "every": 1440 } }
+-> 202 {"accepted": 1}   (0 from an environment that sends no emails)
+```
+
+`every` is 5 to 44640 minutes, and a name has 1 to 100 characters. `409` when the project has 20 other jobs.
 
 `401` unknown key, `413` body over 64 KB, `400` bad JSON or fields (more than
 50 items, `fp` not 8 to 64 hex characters, bad `level`, bad `visits`, `count` not an
@@ -57,6 +66,8 @@ PUT    /api/admin/source-maps {project_id, release, asset, map}
 POST   /api/admin/source-maps {project_id, release, asset} -> {map: string|null}
 DELETE /api/admin/issues/:id
 GET    /api/admin/usage
+GET    /api/admin/jobs                   -> jobs with every, last_at, due_at and late
+DELETE /api/admin/jobs?project_id=&name=
 GET    /api/admin/analytics?days=7|30&project_id=<optional id>
 ```
 

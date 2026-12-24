@@ -1,7 +1,7 @@
 import { ref, computed, watch, toValue } from "vue";
 import { api } from "./api.js";
 
-export function useResource(path) {
+export function useResource(path, options) {
   const data = ref(null);
   const error = ref("");
   const loading = ref(false);
@@ -25,7 +25,7 @@ export function useResource(path) {
       }
 
       try {
-        const result = await api("GET", url);
+        const result = await api("GET", url, undefined, options);
         if (!stale) {
           data.value = result;
         }

@@ -7,6 +7,7 @@ import { runTrouble } from "./trouble";
 import { clock, isDailyLimitError, nextMidnight, secondsUntil } from "./budget";
 import { json } from "./http";
 import { handleIngest, preflight } from "./ingest";
+import { runJobAlerts } from "./jobs";
 import { uploadSourceMap } from "./maps";
 
 export default {
@@ -72,6 +73,16 @@ export default {
       }
     } catch (error) {
       console.error("alerts failed", error);
+    }
+
+    try {
+      const late = await runJobAlerts(env);
+
+      if (late > 0) {
+        console.log("late jobs", late);
+      }
+    } catch (error) {
+      console.error("job alerts failed", error);
     }
 
     try {

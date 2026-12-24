@@ -18,6 +18,7 @@ import {
 import { deleteIssues, markBacklog } from "./cleanup";
 import { LATEST_CLIENT, clientView } from "./client-version";
 import { json } from "./http";
+import { deleteJob, listJobs } from "./jobs";
 import { hashToken, newUploadToken, randomHex } from "./token";
 
 const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -94,6 +95,16 @@ export async function handleAdmin(request: Request, env: Env, path: string): Pro
 
     if (method === "POST") {
       return createProject(env, await readBody(request));
+    }
+  }
+
+  if (path === "/jobs") {
+    if (method === "GET") {
+      return listJobs(env);
+    }
+
+    if (method === "DELETE") {
+      return deleteJob(env, new URL(request.url).searchParams);
     }
   }
 
@@ -429,10 +440,11 @@ async function deleteProject(env: Env, id: number): Promise<Response> {
   const bound = await writeRoom(env, now, DELETE_MAX_ROWS);
   // One row is kept for setting the cleanup backlog flag.
   const room = bound.room - 1;
+  const jobs = (await db.prepare("SELECT COUNT(*) AS n FROM jobs WHERE project_id = ?").bind(id).first<number>("n"))!;
   const retryLater = () => json({ done: false, retry_after: secondsUntil(nextMidnight(now), now) });
 
-  // Not enough room even for the project row: nothing is deleted.
-  if (room < PROJECT_ROW_ROWS) {
+  // Not enough room even for the project row and its jobs: nothing is deleted.
+  if (room < PROJECT_ROW_ROWS + jobs) {
     const retryAfter = secondsUntil(nextMidnight(now), now);
 
     return json({ error: "daily write budget used up; nothing deleted", retry_after: retryAfter }, 429, {
@@ -440,9 +452,12 @@ async function deleteProject(env: Env, id: number): Promise<Response> {
     });
   }
 
-  const removed = await db.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
+  const removed = await db.batch([
+    db.prepare("DELETE FROM projects WHERE id = ?").bind(id),
+    db.prepare("DELETE FROM jobs WHERE project_id = ?").bind(id),
+  ]);
   forgetProject(id);
-  let written = rowsWrittenBy([removed]);
+  let written = rowsWrittenBy(removed);
   const result = await deleteIssues(db, "i.project_id = ?1", id, room - written);
   written += result.written;
 

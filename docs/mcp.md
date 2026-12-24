@@ -49,6 +49,7 @@ challenge and discovery without signing in.
 | Tool | Use |
 | --- | --- |
 | `list_projects` | Project IDs, names, website addresses and client versions only |
+| `list_jobs` | [Scheduled jobs](jobs.md) with their last good run, late ones first |
 | `list_issues` | Project, status, level, search, environment, sort, pagination and `bots` (all, hide or only) |
 | `get_issue` | Issue metadata, daily counts, raw and mapped stacks, page URL without credentials/query/fragment, context and breadcrumbs |
 | `get_mapped_stack` | Raw trace and published mapping for one sample, newest first (index 0–2) |

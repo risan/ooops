@@ -6,7 +6,7 @@ import { redactFrames, redactName, redactPath, redactText } from "./redact.js";
 
 export { STALE_FILES } from "./noise.js";
 
-export const SDK_NAME = "ooops-js/0.6.0";
+export const SDK_NAME = "ooops-js/0.7.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -32,6 +32,8 @@ const BACKOFF_START_MS = 5000;
 const BACKOFF_MAX_MS = 300_000;
 const DEFAULT_RETRY_AFTER_S = 60;
 const SEND_TIMEOUT_MS = 10_000;
+const CHECK_IN_TRIES = 3;
+const CHECK_IN_PAUSE_MS = 2000;
 const LEVELS = new Set(["error", "warning", "info"]);
 const SKIP_ENVIRONMENTS = ["development", "dev", "local", "test"];
 const encoder = new TextEncoder();
@@ -514,6 +516,40 @@ export class Client {
     }
   }
 
+  /**
+   * Reports that a scheduled job ended well. When the next report is late, Ooops! sends an email.
+   * `every` is the number of minutes between two runs. Never rejects.
+   */
+  async checkIn(name: string, every: number): Promise<void> {
+    try {
+      const body = JSON.stringify({ ...this.base, job: { name, every } });
+
+      // A lost report is a false alarm, so this tries again, unlike an error in a Worker.
+      for (let tries = 1; tries <= CHECK_IN_TRIES; tries += 1) {
+        const status = await this.post(body).then((response) => response.status, () => 0);
+
+        if (status >= 400 && status < 500) {
+          // Not a warning, which captureConsole would send as an event.
+          console.info(`Ooops! refused the report of the job "${name}" (${status}).`);
+        }
+
+        if (status !== 0 && status < 500) {
+          return;
+        }
+
+        if (tries < CHECK_IN_TRIES) {
+          await new Promise((resolve) => setTimeout(resolve, CHECK_IN_PAUSE_MS));
+        }
+      }
+    } catch {
+      // Never throw into the host app.
+    }
+  }
+
+  private post(body: string): Promise<Response> {
+    return fetch(this.url, { method: "POST", headers: { "Content-Type": "text/plain" }, body, signal: sendTimeout() });
+  }
+
   /** Waits for a send in flight, then sends what is buffered. Never rejects. */
   async flush(): Promise<void> {
     try {
@@ -664,12 +700,7 @@ export class Client {
       let response: Response;
 
       try {
-        response = await fetch(this.url, {
-          method: "POST",
-          headers: { "Content-Type": "text/plain" },
-          body: this.body(chunks[index]!),
-          signal: sendTimeout(),
-        });
+        response = await this.post(this.body(chunks[index]!));
       } catch {
         this.backOff();
         this.restore(unsent);
@@ -799,6 +830,10 @@ export function captureException(error: unknown, opts?: CaptureOptions): void {
 
 export function captureMessage(message: string, level?: Level, opts?: CaptureOptions): void {
   current?.captureMessage(message, level, opts);
+}
+
+export function checkIn(name: string, every: number): Promise<void> {
+  return current ? current.checkIn(name, every) : Promise.resolve();
 }
 
 export function flush(): Promise<void> {

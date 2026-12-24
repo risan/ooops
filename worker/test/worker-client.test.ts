@@ -139,6 +139,29 @@ describe("watch keeps the handler as it is", () => {
   });
 });
 
+it("reports a job that ended well", async () => {
+  const context = createExecutionContext();
+  workerClient(OPTIONS).checkIn("digest", 1440, context);
+  await waitOnExecutionContext(context);
+  expect(bodies).toMatchObject([{ environment: "production", job: { name: "digest", every: 1440 } }]);
+});
+
+it("keeps the Worker running until a job is reported, also on the second try", async () => {
+  const first = Promise.withResolvers<Response>();
+  respond = () => (bodies.length === 1 ? first.promise : new Response("{}", { status: 202 }));
+  const pending: Promise<unknown>[] = [];
+  workerClient(OPTIONS).checkIn("digest", 1440, { waitUntil: (promise) => void pending.push(promise) });
+  let done = false;
+  const finished = pending[0]!.then(() => { done = true; });
+  await scheduler.wait(20);
+  expect([pending.length, done, bodies.length]).toEqual([1, false, 1]);
+  first.resolve(new Response(null, { status: 503 }));
+  await scheduler.wait(20);
+  expect(done).toBe(false);
+  await finished;
+  expect(bodies).toHaveLength(2);
+});
+
 describe("handled errors", () => {
   it("keeps the Worker running until the error is sent", async () => {
     const answer = Promise.withResolvers<Response>();

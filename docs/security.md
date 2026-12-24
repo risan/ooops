@@ -3,7 +3,8 @@
 - **Public keys are public.** They ship in your app's JavaScript. Anyone who
   has one can send events to that project; the per-project caps and the
   account budget bound the damage, and you can rotate a key from the
-  dashboard (the old key stops working within a minute).
+  dashboard (the old key stops working within a minute). The key can also report a
+  [scheduled job](jobs.md), so somebody could hide that a job stopped, or cause a false alarm.
 - **Event text is untrusted.** The dashboard never inserts it as HTML (only
   Vue text interpolation and DOM properties), and a strict `Content-Security-Policy`
   (`script-src 'self'`, no inline script or style) is set through

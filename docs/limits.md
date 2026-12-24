@@ -37,6 +37,8 @@ Rows written by one ingest request with `n` distinct fingerprints:
 | Known issue that [grows](alerts.md#growing-issues) | +3 at most, once a day |
 | Per request | +1 (the usage counter), +1 more when it creates issues (the project's issue count) |
 
+A report of a [scheduled job](jobs.md) is a request of its own, with 2 rows in total.
+
 So about **2 to 5 rows per item**, plus one per request. An "item" is one
 fingerprint in one batch: an error that fires 10,000 times in one open tab is
 still one item per 30-second flush, about 2,880 items a day for that tab.

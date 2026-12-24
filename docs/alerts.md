@@ -9,6 +9,8 @@ next up to 30. Near the end of the daily write budget it can take until 00:00 UT
 left out. Bot traffic is included and marked. An email writes 2 rows, plus up
 to 2 per issue.
 
+You can also get an email when a [scheduled job](jobs.md) does not run.
+
 Cloudflare sends mail to verified addresses in the account for free. To turn
 alerts on:
 

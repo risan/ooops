@@ -41,7 +41,7 @@ test("Streamable HTTP handshake exposes only reviewed read tools and explicit wr
   assert.deepEqual(Object.keys(writeTools).sort(), tools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort());
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
     "create_project", "get_breadcrumbs", "get_issue", "get_issue_trend", "get_mapped_stack", "get_regressions", "get_release",
-    "ignore_issue", "link_fix", "list_issues", "list_projects", "resolve_issue",
+    "ignore_issue", "link_fix", "list_issues", "list_jobs", "list_projects", "resolve_issue",
   ]);
   assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["create_project", "ignore_issue", "link_fix", "resolve_issue"]);
   assert.deepEqual(tools.filter((tool) => tool.annotations.destructiveHint === false).map((tool) => tool.name), ["create_project"]);
@@ -121,6 +121,13 @@ test("returns complete stored stacks and only resolves the requested ID", async 
   assert.ok((await call("resolve_issue", { issue_id: "../projects" })).isError);
   assert.ok((await call("list_issues", { limit: 101 })).isError);
   assert.equal(requests.length, 2);
+});
+
+test("lists jobs with readable times", async (t) => {
+  const job = { project_id: 1, project_name: "app", name: "nightly", every: 1440, late: true };
+  const call = await toolsFor(t, { jobs: () => Response.json({ jobs: [{ ...job, last_at: 0, due_at: 90_000_000 }] }) });
+  const result = await call("list_jobs");
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ ...job, last_at: "1970-01-01T00:00:00.000Z", due_at: "1970-01-02T01:00:00.000Z" }]);
 });
 
 test("resolves in the next release, and says what is missing for it", async (t) => {

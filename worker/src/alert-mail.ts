@@ -230,6 +230,39 @@ export function compose(waiting: Waiting[]): { subject: string; text: string; ht
   return { subject: `${counts} in ${place}`, text: `${parts.join("\n\n")}\n`, html: html(issues) };
 }
 
+export type LateJob = { project_id: number; project_name: string; name: string; every: number; last_at: number };
+
+const UNITS: [number, string][] = [[24 * 60, "day"], [60, "hour"], [1, "minute"]];
+
+function interval(minutes: number): string {
+  const [size, name] = UNITS.find(([unit]) => minutes % unit === 0)!;
+
+  return minutes === size ? `every ${name}` : `every ${quantity(minutes / size, name)}`;
+}
+
+// The name of a job is captured text, so the subject has only their number.
+export function composeJobs(late: LateJob[]): { subject: string; text: string; html: string } {
+  const jobs = late.map((job) => ({
+    ...job,
+    project: oneLine(job.project_name),
+    facts: `last good run ${time(job.last_at)}, runs ${interval(job.every)}`,
+  }));
+  const projects = [...new Set(jobs.map(({ project }) => project))];
+  const place = projects.length === 1 ? projects[0]! : `${projects.length} projects`;
+  const count = quantity(jobs.length, "job");
+  const url = `${ORIGIN}/#/projects`;
+  const rows = jobs.map(({ name, project, facts }) => `<tr><td style="padding:10px 0;border-top:1px solid #e4e4e8;word-break:break-word">
+<div style="font-size:15px;line-height:21px;font-weight:600">${safe(name, 100)}</div>
+<div style="padding-top:3px;font-size:13px;line-height:19px;color:#60616b">${safe(project, 100)} &middot; ${facts} &middot; ${htmlLink(url, "Open projects")}</div>
+</td></tr>`);
+
+  return {
+    subject: `${count} did not run in ${place}`,
+    text: `${jobs.map(({ name, project, facts }) => `${plain(name, 100)}\n  ${project} | ${facts}\n  ${url}`).join("\n\n")}\n`,
+    html: page(`${safe(jobs[0]!.name, 100)}: ${jobs[0]!.facts}`, `<strong>${count} did not run</strong>, or did not end well, in ${safe(place, 100)}`, rows.join("\n")),
+  };
+}
+
 // The title can hold a project name. The detail is our own text only.
 export type Problem = { key: string; title: string; detail: string; page: "usage" | "projects" };
 

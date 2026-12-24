@@ -23,3 +23,15 @@ export function ago(ms) {
 
   return `${Math.round(seconds / 86400)}d ago`;
 }
+
+// Minutes between two runs, in the biggest unit that fits.
+export function interval(minutes) {
+  const [size, name] = [
+    [1440, "day"],
+    [60, "hour"],
+    [1, "minute"],
+  ].find(([unit]) => minutes % unit === 0);
+  const count = minutes / size;
+
+  return count === 1 ? "every " + name : `every ${count} ${name}s`;
+}

@@ -3,6 +3,7 @@ import { MAP_BUDGET } from "../../mcp/samples.mjs";
 import { createProject, getIssue, listIssues, listProjects, updateIssue } from "./admin";
 import { verifyAccess } from "./auth";
 import { ORIGIN, json, readLimitedBody } from "./http";
+import { listJobs } from "./jobs";
 
 async function dispatch(request: Request, env: Env): Promise<Response> {
   const origin = request.headers.get("Origin");
@@ -48,6 +49,7 @@ async function dispatch(request: Request, env: Env): Promise<Response> {
 
   return serve(request, body, {
     projects: () => listProjects(env),
+    jobs: () => listJobs(env),
     create: (fields: { name: string; address?: string }) => createProject(env, fields),
     list: (params: URLSearchParams) => listIssues(env, params),
     issue: (id: number) => getIssue(env, id),

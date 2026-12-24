@@ -113,6 +113,7 @@ export default errors.watch({
   **`captureMessage(message, context, level, options)`** report what your code handles itself.
   They need the third argument of the handler, because it keeps the Worker running until the
   error is sent. Where you do not have it, pass `{ waitUntil }` from `cloudflare:workers`.
+- **`checkIn(name, minutes, context)`** reports that a [scheduled job](jobs.md) ended well.
 - **Local runs:** `cf dev` runs the same code. So give `environment` or `key` a value that
   only the deployed Worker has. With a [skipped environment](#environments) or an empty `key`
   nothing is sent.

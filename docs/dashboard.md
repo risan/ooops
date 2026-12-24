@@ -10,7 +10,7 @@ source map upload token.
 
 The project list marks a project whose app sends errors with an old client. The version is
 the newest one that sent something in the last `RETENTION_DAYS` (30), so a tab that is still open
-does not matter. A project without errors in that time shows none.
+does not matter. A project without errors and [job reports](jobs.md) in that time shows none.
 
 ## Work through issues
 

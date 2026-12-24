@@ -2,6 +2,7 @@ import { hostname, mcpAud } from "../instance.mjs";
 
 export const readTools = {
   list_projects: "List project names, addresses, IDs and client versions.",
+  list_jobs: "See scheduled jobs, and which of them are late.",
   list_issues: "Search, sort and filter issues by project, status, level or bot traffic.",
   get_issue: "Inspect event samples, stack traces and browser context.",
   get_mapped_stack: "See raw and mapped frames for one sample.",

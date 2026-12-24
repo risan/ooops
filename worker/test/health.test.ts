@@ -14,6 +14,6 @@ describe("scaffold", () => {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'd1_%' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
     ).all<{ name: string }>();
 
-    expect(results.map((row) => row.name)).toEqual(["cleanup_state", "issue_daily", "issues", "projects", "samples", "source_maps", "usage_daily"]);
+    expect(results.map((row) => row.name)).toEqual(["cleanup_state", "issue_daily", "issues", "jobs", "projects", "samples", "source_maps", "usage_daily"]);
   });
 });

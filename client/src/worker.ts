@@ -9,6 +9,8 @@ export type WorkerOptions = Pick<Options, "endpoint" | "key" | "release" | "envi
 export type WorkerClient = {
   captureException(error: unknown, context: Context, opts?: CaptureOptions): void;
   captureMessage(message: string, context: Context, level?: Level, opts?: CaptureOptions): void;
+  /** Reports that a scheduled job ended well. `every` is the number of minutes between two runs. */
+  checkIn(name: string, every: number, context: Context): void;
   /** Reports the errors that the handlers throw, and throws them again. */
   watch<Handler extends object>(handler: Handler): Handler;
 };
@@ -49,7 +51,7 @@ function tagsOf(name: string, event: unknown, redact: boolean): Record<string, s
 export function workerClient(options: WorkerOptions): WorkerClient {
   const settings = usable(options);
 
-  const send = (context: Context, capture: (client: Client) => void) => {
+  const send = (context: Context, work: (client: Client) => Promise<void> | void) => {
     if (!settings) {
       return;
     }
@@ -60,8 +62,8 @@ export function workerClient(options: WorkerOptions): WorkerClient {
       // One for each error, because a Worker cannot share timers and requests between its events.
       const own = new Client({ ...settings, captureUnhandled: false, captureConsole: false, breadcrumbs: false, captureDisplay: false });
       client = own;
-      capture(own);
-      context.waitUntil(own.flush().finally(() => own.close()));
+      const working = work(own);
+      context.waitUntil(Promise.resolve(working).then(() => own.flush()).finally(() => own.close()));
     } catch {
       client?.close();
     }
@@ -91,6 +93,9 @@ export function workerClient(options: WorkerOptions): WorkerClient {
     },
     captureMessage(message, context, level, opts) {
       send(context, (client) => client.captureMessage(message, level, opts));
+    },
+    checkIn(name, every, context) {
+      send(context, (client) => client.checkIn(name, every));
     },
     watch(handler) {
       // A class makes its own objects, so there is nothing to wrap here.
