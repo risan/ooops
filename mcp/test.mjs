@@ -40,10 +40,11 @@ test("Streamable HTTP handshake exposes only reviewed read tools and explicit wr
   assert.deepEqual(Object.keys(readTools).sort(), tools.filter(tool => tool.annotations.readOnlyHint).map(tool => tool.name).sort());
   assert.deepEqual(Object.keys(writeTools).sort(), tools.filter(tool => !tool.annotations.readOnlyHint).map(tool => tool.name).sort());
   assert.deepEqual(tools.map((tool) => tool.name).sort(), [
-    "get_breadcrumbs", "get_issue", "get_issue_trend", "get_mapped_stack", "get_regressions", "get_release",
+    "create_project", "get_breadcrumbs", "get_issue", "get_issue_trend", "get_mapped_stack", "get_regressions", "get_release",
     "ignore_issue", "link_fix", "list_issues", "list_projects", "resolve_issue",
   ]);
-  assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["ignore_issue", "link_fix", "resolve_issue"]);
+  assert.deepEqual(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name).sort(), ["create_project", "ignore_issue", "link_fix", "resolve_issue"]);
+  assert.deepEqual(tools.filter((tool) => tool.annotations.destructiveHint === false).map((tool) => tool.name), ["create_project"]);
 });
 
 test("filters and pages across projects without leaking project keys", async (t) => {
@@ -66,6 +67,27 @@ test("filters and pages across projects without leaking project keys", async (t)
   assert.deepEqual(Object.fromEntries(requests[1]), {
     project_id: "2", sort: "last_seen", limit: "20", offset: "10", level: "error", q: "x&y",
   });
+});
+
+test("creates a project and returns only what an app needs", async (t) => {
+  const names = [];
+  const call = await toolsFor(t, {
+    create(name) {
+      names.push(name);
+
+      return name === "taken"
+        ? Response.json({ error: "a project with this name exists" }, { status: 409 })
+        : Response.json({ id: 4, name, public_key: "ab12", daily_item_cap: 5000, has_upload_token: false }, { status: 201 });
+    },
+  });
+  const result = await call("create_project", { name: " shop " });
+  assert.deepEqual(JSON.parse(result.content[0].text), { id: 4, name: "shop", key: "ab12", endpoint: "https://errors.risanb.com/api/ingest" });
+  const taken = await call("create_project", { name: "taken" });
+  assert.ok(taken.isError);
+  assert.match(taken.content[0].text, /name exists/);
+  assert.ok((await call("create_project", { name: "  " })).isError);
+  assert.ok((await call("create_project", { name: "x".repeat(101) })).isError);
+  assert.deepEqual(names, ["shop", "taken"]);
 });
 
 test("returns complete stored stacks and only resolves the requested ID", async (t) => {

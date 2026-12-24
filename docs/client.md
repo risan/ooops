@@ -7,7 +7,7 @@ npm run export:app -- /path/to/app/src/vendor/ooops
 ```
 
 The folder also holds `upload-maps.mjs`, which sends
-[source maps](../SOURCEMAPS.md) from your build. Run the command again to
+[source maps](../SOURCEMAPS.md) from your build and then deletes them. Run the command again to
 update the client, and commit the folder with your app. Keep its `LICENSE` file.
 
 ```js
@@ -45,6 +45,24 @@ await flush(); // optional: send now
 Capture options: `level` (`error`, `warning`, `info`), `fingerprint` (a
 string or array that replaces the computed one, to group or split issues
 yourself), `tags` and `extra` (dropped if their JSON is over 4 KB).
+
+## Vue
+
+In production, Vue catches the errors in your components and only writes them to
+the console, so the client does not see them. Pass them on before you mount the app:
+
+```js
+const app = createApp(App);
+
+app.config.errorHandler = (error) => {
+  console.error(error);
+  captureException(error);
+};
+```
+
+In Astro, do this in the file of the
+[`appEntrypoint`](https://docs.astro.build/en/guides/integrations-guide/vue/#appentrypoint)
+option of `@astrojs/vue`.
 
 ## Environments
 

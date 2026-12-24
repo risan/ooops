@@ -172,7 +172,7 @@ async function listProjects(env: Env): Promise<Response> {
   return json({ projects: results.map(projectView) });
 }
 
-async function createProject(env: Env, body: Body | null): Promise<Response> {
+export async function createProject(env: Env, body: Body | null): Promise<Response> {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
 
   if (name === "" || name.length > MAX_NAME) {

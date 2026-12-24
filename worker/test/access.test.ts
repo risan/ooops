@@ -315,7 +315,23 @@ describe("remote MCP", () => {
     expect(ready.status).toBe(202);
     const list = await call(request(assertion, { ...ping, method: "tools/list" }), config());
     const data = await list.json<{ result: { tools: unknown[] } }>();
-    expect(data.result.tools).toHaveLength(11);
+    expect(data.result.tools).toHaveLength(12);
+  });
+
+  it("creates a project that can receive errors, once per name", async () => {
+    const assertion = await token({ aud: audience });
+    const create = async () => {
+      const response = await call(request(assertion, { ...ping, method: "tools/call", params: { name: "create_project", arguments: { name: "from-agent" } } }), config());
+
+      return (await response.json<{ result: { isError?: boolean; content: { text: string }[] } }>()).result;
+    };
+    const created = JSON.parse((await create()).content[0]!.text);
+    expect(created).toEqual({ id: expect.any(Number), name: "from-agent", key: expect.stringMatching(/^[0-9a-f]{32}$/), endpoint: "https://errors.risanb.com/api/ingest" });
+    const row = await env.DB.prepare("SELECT name, public_key, upload_token_hash FROM projects WHERE id = ?").bind(created.id).first();
+    expect(row).toEqual({ name: "from-agent", public_key: created.key, upload_token_hash: null });
+    const again = await create();
+    expect(again.isError).toBe(true);
+    expect(again.content[0]!.text).toMatch(/name exists/);
   });
 
   it("rejects browser cross-origin requests and unexpected paths or hosts", async () => {

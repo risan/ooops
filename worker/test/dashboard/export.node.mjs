@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { buildRelease, publishMaps } from "../../../scripts/app-maps.mjs";
 import { exportApp } from "../../../scripts/export-app.mjs";
 
 const TOKEN = "ooops_" + "0123456789abcdef".repeat(4);
-const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "upload-maps.mjs"];
+const FILES = ["LICENSE", "breadcrumbs.js", "fingerprint.js", "index.d.ts", "index.js", "platform.js", "upload-maps.d.mts", "upload-maps.mjs"];
 
 // A clean repository in place of this one, which has changes during development.
 async function setup(t) {
@@ -179,7 +180,7 @@ test("the exported uploader works on its own and makes no request on import", as
     throw new Error("Unexpected network request");
   });
   const uploader = await import(pathToFileURL(join(target, "upload-maps.mjs")));
-  assert.deepEqual(Object.keys(uploader), ["uploadMaps"]);
+  assert.deepEqual(Object.keys(uploader).sort(), ["buildRelease", "publishMaps", "uploadMaps"]);
   const code = await readFile(join(target, "upload-maps.mjs"), "utf8");
   assert.doesNotMatch(code, /cloudflared|CF_Authorization|child_process|process\.argv|api\/admin/);
   // Readable: names and lines are kept.
@@ -201,4 +202,73 @@ test("the exported uploader works on its own and makes no request on import", as
   assert.equal(requests[0].init.headers.Authorization, "Bearer " + TOKEN);
   assert.equal(JSON.parse(requests[0].init.body).asset, "/app.js");
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+const MAIN_BUILD = { WORKERS_CI_BRANCH: "main", WORKERS_CI_COMMIT_SHA: "0123456789abcdef", OOOPS_UPLOAD_TOKEN: TOKEN };
+
+// A build of an app, with what publishMaps() prints and sends.
+async function appBuild(t, respond = () => Response.json({ ok: true })) {
+  const directory = await mkdtemp(join(tmpdir(), "ooops-app-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(join(directory, "assets"));
+  await writeFile(join(directory, "assets/app.js"), "run()");
+  await writeFile(join(directory, "assets/app.js.map"), JSON.stringify({ version: 3, sources: ["a.ts"], sourcesContent: ["private"], names: [], mappings: "AAAA" }));
+  await writeFile(join(directory, "style.css.map"), "{}");
+  const output = [];
+  const requests = [];
+
+  for (const method of ["log", "warn"]) {
+    t.mock.method(console, method, (text) => output.push(text));
+  }
+
+  const publish = (env) => publishMaps(directory, {
+    prefix: "/shop/",
+    env,
+    request: async (url, init) => {
+      requests.push(JSON.parse(init.body));
+
+      return respond();
+    },
+  });
+
+  return { directory, output, requests, publish };
+}
+
+const mapsIn = async (directory) => (await readdir(directory, { recursive: true })).filter((name) => name.endsWith(".map"));
+
+test("a build of main uploads its maps under the release of the page, then deletes them", async (t) => {
+  const { directory, output, requests, publish } = await appBuild(t);
+  await publish(MAIN_BUILD);
+  assert.deepEqual(requests.map(({ asset, release }) => [asset, release]), [["/shop/assets/app.js", buildRelease(MAIN_BUILD)]]);
+  assert.equal(buildRelease(MAIN_BUILD), "0123456");
+  assert.equal(buildRelease({}), undefined);
+  assert.doesNotMatch(JSON.stringify(requests), /private/);
+  assert.deepEqual(output, ["Uploaded 1 source maps for release 0123456."]);
+  assert.deepEqual(await mapsIn(directory), []);
+  assert.deepEqual(await readdir(join(directory, "assets")), ["app.js"]);
+});
+
+test("a failed upload only warns, without the token, and the maps are still deleted", async (t) => {
+  const { directory, output, publish } = await appBuild(t, () => new Response(TOKEN, { status: 401 }));
+  await publish(MAIN_BUILD);
+  assert.equal(output.length, 1);
+  assert.match(output[0], /^Warning: source maps are missing.*HTTP 401/);
+  assert.ok(!output[0].includes(TOKEN));
+  assert.deepEqual(await mapsIn(directory), []);
+});
+
+test("other builds upload nothing and delete the maps too", async (t) => {
+  for (const change of [{ WORKERS_CI_BRANCH: "feature" }, { WORKERS_CI_BRANCH: undefined }, { OOOPS_UPLOAD_TOKEN: undefined }]) {
+    const { directory, requests, publish } = await appBuild(t);
+    await publish({ ...MAIN_BUILD, ...change });
+    assert.deepEqual(requests, []);
+    assert.deepEqual(await mapsIn(directory), []);
+  }
+});
+
+test("a map that cannot be deleted stops the build", async (t) => {
+  const { directory, publish } = await appBuild(t);
+  // rm() refuses a directory.
+  await mkdir(join(directory, "stuck.js.map"));
+  await assert.rejects(publish({}));
 });
