@@ -90,7 +90,11 @@ test("the other actions send only their own fields, and an unknown action sends 
   }
 
   assert.deepEqual(dialog.requests, []);
+  // Nothing was edited, so there is nothing to send.
   assert.equal(await dialog.change("limits"), undefined);
+  assert.deepEqual(dialog.requests, []);
+  dialog.project.value.max_issues = 8;
+  await dialog.change("limits");
   assert.equal(await dialog.change("rotate"), "setup");
   assert.equal(dialog.project.value.public_key, "new");
   dialog.show("manage", { ...row, alert_environments: ["production", "qa"] });
@@ -105,10 +109,10 @@ test("the other actions send only their own fields, and an unknown action sends 
   dialog.show("create", { name: "blog", address: "blog.example.com", daily_item_cap: 5 });
   assert.equal(await dialog.change("create"), "setup");
   assert.deepEqual(dialog.requests, [
-    ["PATCH", "/api/admin/projects/3", { daily_item_cap: 5, daily_new_issue_cap: 6, max_issues: 7 }],
+    ["PATCH", "/api/admin/projects/3", { max_issues: 8 }],
     ["PATCH", "/api/admin/projects/3", { rotate_key: true }],
-    ["PATCH", "/api/admin/projects/3", { daily_item_cap: 5, daily_new_issue_cap: 6, max_issues: 7, alert_environments: ["live", "production"] }],
-    ["PATCH", "/api/admin/projects/3", { daily_item_cap: 5, daily_new_issue_cap: 6, max_issues: 7, name: "Shop", address: "" }],
+    ["PATCH", "/api/admin/projects/3", { alert_environments: ["live", "production"] }],
+    ["PATCH", "/api/admin/projects/3", { name: "Shop", address: "" }],
     ["POST", "/api/admin/projects", { name: "blog", address: "blog.example.com", daily_item_cap: 5 }],
   ]);
   assert.equal(dialog.refresh.mock.callCount(), 5);

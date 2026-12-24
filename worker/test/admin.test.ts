@@ -66,6 +66,10 @@ describe("projects", () => {
       [" https://Shop.Example.com/cart?id=1 ", "shop.example.com"],
       ["http://user:secret@example.com/", "example.com"],
       ["localhost:3000", "localhost:3000"],
+      ["shop.example.com/cart?back=https://example.com", "shop.example.com"],
+      ["http://127.0.0.1:8080/", "127.0.0.1:8080"],
+      [`https://example.com/?q=${"x".repeat(1000)}`, "example.com"],
+      ["münchen.example", "xn--mnchen-3ya.example"],
       ["", ""],
     ];
 
@@ -76,14 +80,21 @@ describe("projects", () => {
       expect((await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).body.address).toBe(stored);
     }
 
-    for (const address of ["two words", "https://", "javascript:alert(1)", 5, null, `${"a".repeat(260)}.com`]) {
-      expect((await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).status).toBe(400);
+    const bad = [
+      "two words", "https://", "https:///shop", "https://.", "https:/shop.example.com", "/checkout", "shop..example.com", "-shop.example.com",
+      "ftp://files.example.com/a", "javascript:alert(1)", "javascript://abc", "mailto:a@example.com", 5, null,
+      `${"a".repeat(64)}.com`, `${"a.".repeat(127)}com`,
+    ];
+
+    for (const address of bad) {
+      expect([address, (await admin("PATCH", `/api/admin/projects/${plain.body.id}`, { address })).status]).toEqual([address, 400]);
+      expect([address, (await admin("POST", "/api/admin/projects", { name: "bad", address })).status]).toEqual([address, 400]);
     }
 
-    expect((await admin("POST", "/api/admin/projects", { name: "bad", address: "two words" })).status).toBe(400);
     const listed = await admin("GET", "/api/admin/projects");
     expect(listed.body.projects.map(({ name, address }: { name: string; address: string }) => [name, address])).toEqual([
-      ["plain", ""], ["web 0", "shop.example.com"], ["web 1", "shop.example.com"], ["web 2", "example.com"], ["web 3", "localhost:3000"], ["web 4", ""],
+      ["plain", ""], ["web 0", "shop.example.com"], ["web 1", "shop.example.com"], ["web 2", "example.com"], ["web 3", "localhost:3000"], ["web 4", "shop.example.com"],
+      ["web 5", "127.0.0.1:8080"], ["web 6", "example.com"], ["web 7", "xn--mnchen-3ya.example"], ["web 8", ""],
     ]);
   });
 

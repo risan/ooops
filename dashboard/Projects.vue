@@ -314,7 +314,6 @@ async function save(action) {
               v-model="project.address"
               class="field"
               placeholder="e.g. shop.example.com"
-              maxlength="300"
               autocapitalize="off"
               spellcheck="false"
             />
@@ -452,7 +451,6 @@ async function save(action) {
                   v-model="project.new_address"
                   class="field"
                   placeholder="e.g. shop.example.com"
-                  maxlength="300"
                   autocapitalize="off"
                   spellcheck="false"
                 />

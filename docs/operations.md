@@ -41,7 +41,8 @@ dashboard. The dashboard provides each project's public key and client setup.
 ## Notes for each migration
 
 `0009_project_address.sql` adds one column to `projects` for the address of the website.
-Older Workers ignore it, so a rollback needs no change.
+Older Workers ignore it, so a rollback needs no change. Reload a dashboard that is still
+open then: the older Worker ignores a new name or address without an error.
 
 `0008_alert_settings.sql` adds the [environments that send emails](alerts.md#which-environments-send-emails)
 to `projects`, a mark on `issues` that had no email yet, and the state of the emails

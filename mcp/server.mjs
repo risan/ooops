@@ -172,7 +172,7 @@ export async function serve(request, parsedBody, store) {
     annotations: { ...write, destructiveHint: false },
     inputSchema: {
       name: z.string().trim().min(1).max(100),
-      address: z.string().max(300).optional().describe("Host of the website, such as shop.example.com. Leave it out for an app without one."),
+      address: z.string().max(4000).optional().describe("Host of the website, such as shop.example.com. Leave it out for an app without one."),
     },
   }, (fields) => run(
     () => store.create(fields),

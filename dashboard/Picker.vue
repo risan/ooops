@@ -28,9 +28,13 @@ const highlighted = computed(() =>
   open.value && matches.value.length ? id + "-" + active.value : undefined,
 );
 
-// An option can have a second, muted part.
-function fullName([, name, detail]) {
-  return detail ? name + " - " + detail : name;
+// Only projects have an address there. Other menus keep their own data in it.
+function address(option) {
+  return props.searchable ? option?.[2] : "";
+}
+
+function fullName(option) {
+  return address(option) ? option[1] + " - " + address(option) : option[1];
 }
 
 function highlight(index) {
@@ -112,7 +116,9 @@ function blur(event) {
       <component :is="icon" class="text-muted" />
       <span class="truncate">
         {{ selected ? selected[1] : label }}
-        <span v-if="selected?.[2]" class="font-normal text-muted">- {{ selected[2] }}</span>
+        <span v-if="address(selected)" class="font-normal text-muted">
+          - {{ address(selected) }}
+        </span>
       </span>
       <ChevronDown class="ml-auto text-muted" />
     </button>
@@ -129,7 +135,7 @@ function blur(event) {
       v-if="open"
       class="absolute z-20 card shadow-lg min-w-full p-1.5"
       :class="[
-        searchable ? 'w-96 max-w-[90vw] max-sm:w-full' : 'w-40',
+        searchable ? 'w-full' : 'w-40',
         alignLeft ? 'left-0' : 'right-0',
         above ? 'bottom-full mb-2' : 'top-full mt-2',
       ]"
@@ -162,21 +168,24 @@ function blur(event) {
         @mousedown.prevent
       >
         <div
-          v-for="([value, name, detail], index) in matches"
+          v-for="(option, index) in matches"
           :id="id + '-' + index"
-          :key="value"
+          :key="option[0]"
           role="option"
-          :aria-selected="value === model"
+          :aria-selected="option[0] === model"
           class="flex cursor-pointer gap-2 items-center justify-between rounded-md px-2.5 py-2 max-sm:py-2.5"
           :class="{ 'bg-zinc-100': index === active }"
           @pointermove="active = index"
-          @click="choose(value)"
+          @click="choose(option[0])"
         >
-          <span class="truncate" :title="fullName([value, name, detail])">
-            {{ name }}
-            <span v-if="detail" class="text-muted">- {{ detail }}</span>
+          <span
+            :class="searchable ? 'truncate' : 'wrap-anywhere'"
+            :title="searchable ? fullName(option) : undefined"
+          >
+            {{ option[1] }}
+            <span v-if="address(option)" class="text-muted">- {{ address(option) }}</span>
           </span>
-          <Check v-if="value === model" />
+          <Check v-if="option[0] === model" />
         </div>
         <p v-if="!matches.length" role="status" class="sub p-3">No projects found</p>
       </div>

@@ -385,7 +385,7 @@ describe("managing the token", () => {
     const web = await createProject("web");
     const usage = async () => (await env.DB.prepare("SELECT rows_written FROM usage_daily WHERE project_id = 0").first<number>("rows_written")) ?? 0;
 
-    for (const body of [{ create_upload_token: true }, { max_issues: 9 }, { rotate_key: true, rotate_upload_token: true }, { revoke_upload_token: true }]) {
+    for (const body of [{ create_upload_token: true }, { max_issues: 9 }, { rotate_key: true, rotate_upload_token: true }, { revoke_upload_token: true }, { name: "shop" }, { address: "shop.example.com" }, { name: "store", rotate_key: true }]) {
       const change = countingEnv();
       const before = await usage();
       await call(adminRequest("PATCH", `/api/admin/projects/${web.id}`, { cookie, body }), change);

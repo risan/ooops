@@ -38,8 +38,6 @@ const DAILY_DAYS = 30;
 const DELETE_MAX_ROWS = 5000;
 // The row and its two UNIQUE index entries (name, public_key).
 const PROJECT_ROW_ROWS = 3;
-// The longest host name in DNS, and a port.
-const MAX_ADDRESS = 259;
 const BAD_NAME = `name must be 1 to ${MAX_NAME} characters`;
 const BAD_ADDRESS = "address must be a host such as shop.example.com";
 const NAME_TAKEN = "a project with this name exists";
@@ -196,10 +194,18 @@ function siteAddress(value: unknown): string | null {
     return "";
   }
 
-  try {
-    const { host } = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+  const isLink = /^https?:\/\/[^/]/i.test(text);
 
-    return host.length <= MAX_ADDRESS ? host : null;
+  // Else the scheme of ftp://example.com would become the host.
+  if (!isLink && !/^[^\s/?#@:\\]+(:\d+)?([/?#]|$)/.test(text)) {
+    return null;
+  }
+
+  try {
+    const { host, hostname } = new URL(isLink ? text : `https://${text}`);
+    const isHost = hostname.length <= 253 && hostname.split(".").every((label) => /^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$/.test(label));
+
+    return isHost ? host : null;
   } catch {
     return null;
   }
@@ -211,7 +217,7 @@ function nameTaken(error: unknown): boolean {
 
 export async function createProject(env: Env, body: Body | null): Promise<Response> {
   const name = projectName(body?.name);
-  const address = siteAddress(body?.address ?? "");
+  const address = body?.address === undefined ? "" : siteAddress(body.address);
 
   if (name === null) {
     return json({ error: BAD_NAME }, 400);
