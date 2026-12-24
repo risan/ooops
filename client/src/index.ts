@@ -2,7 +2,7 @@ import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.j
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 
-export const SDK_NAME = "ooops-js/0.1.0";
+export const SDK_NAME = "ooops-js/0.2.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -17,6 +17,13 @@ const MAX_CONTEXT_BYTES = 4096;
 const MAX_MESSAGE = 1000;
 const MAX_TYPE = 200;
 const MAX_COUNT = 1_000_000;
+const MAX_CAUSES = 5;
+const MAX_CAUSE_MESSAGE = 300;
+const MAX_CAUSE_FRAMES = 8;
+const MAX_CAUSE_FIELDS = 10;
+// The MCP server maps no stack with a line over 1,024 characters.
+const MAX_LINE = 1000;
+const MAX_STACK_SCAN = 16_384;
 const BACKOFF_START_MS = 5000;
 const BACKOFF_MAX_MS = 300_000;
 const DEFAULT_RETRY_AFTER_S = 60;
@@ -83,9 +90,9 @@ function read(value: object, key: string): unknown {
   }
 }
 
-function describeError(error: unknown): { type: string; message: string; stack?: string } {
+function describeError(error: unknown, describe = safeString): { type: string; message: string; stack?: string } {
   if (typeof error !== "object" || error === null) {
-    return { type: "Error", message: safeString(error) };
+    return { type: "Error", message: describe(error) };
   }
 
   const name = read(error, "name");
@@ -94,9 +101,110 @@ function describeError(error: unknown): { type: string; message: string; stack?:
 
   return {
     type: typeof name === "string" && name !== "" ? name : "Error",
-    message: typeof message === "string" ? message : safeString(error),
+    message: typeof message === "string" ? message : describe(error),
     stack: typeof stack === "string" ? stack : undefined,
   };
+}
+
+// The simple fields of an object. Not JSON, because a cause can be any object of
+// the app, and a big one would block the page.
+function describeFields(value: unknown): string {
+  if (typeof value !== "object" || value === null) {
+    return safeString(value);
+  }
+
+  const fields: string[] = [];
+
+  for (const key of Object.keys(value).slice(0, MAX_CAUSE_FIELDS)) {
+    const field = read(value, key);
+
+    if (["string", "number", "boolean"].includes(typeof field)) {
+      fields.push(`${key}: ${String(field).slice(0, MAX_CAUSE_MESSAGE)}`);
+    }
+  }
+
+  return fields.join(", ") || "[object]";
+}
+
+// One line for the error and one for each frame, all short enough for the
+// source map lookup.
+function traceLines({ type, message, stack = "" }: { type: string; message: string; stack?: string }): string[] {
+  const title = `${type.slice(0, MAX_TYPE)}: ${message.slice(0, MAX_CAUSE_MESSAGE)}`.replace(/\s+/g, " ").trim();
+  // V8 repeats the message above the frames, and it can hold any text.
+  const header = `: ${message}\n`;
+  const at = stack.indexOf(header);
+  const start = at === -1 ? 0 : at + header.length;
+  const lines = stack.slice(start, start + MAX_STACK_SCAN).split("\n").filter((line) => line.length <= MAX_LINE && !/\s{64}/.test(line));
+  const v8 = lines.filter((line) => /^\s*at\s/.test(line));
+
+  return [title, ...(v8.length > 0 ? v8 : lines.filter((line) => /@|:\d+:\d+\s*$/.test(line)))];
+}
+
+// The errors behind an error: `cause`, and the members of an AggregateError.
+// Other errors can have a field `errors` with data of the app, so it is not read.
+function causesOf(error: unknown): string[][] {
+  const seen = new Set<unknown>([error]);
+  const traces: string[][] = [];
+
+  const visit = (parent: unknown) => {
+    if (typeof parent !== "object" || parent === null) {
+      return;
+    }
+
+    const inner = [read(parent, "cause")];
+    const members = read(parent, "name") === "AggregateError" ? read(parent, "errors") : undefined;
+
+    for (let index = 0; Array.isArray(members) && index < MAX_CAUSES; index += 1) {
+      inner.push(read(members, String(index)));
+    }
+
+    for (const cause of inner) {
+      if (cause === undefined || cause === null || seen.has(cause) || traces.length >= MAX_CAUSES) {
+        continue;
+      }
+
+      if (typeof cause === "object") {
+        seen.add(cause);
+      }
+
+      const [title, ...frames] = traceLines(describeError(cause, describeFields));
+      traces.push([`Caused by: ${title}`, ...frames.slice(0, MAX_CAUSE_FRAMES)]);
+      visit(cause);
+    }
+  };
+
+  try {
+    visit(error);
+  } catch {
+    // An unreadable cause must not lose the error itself.
+  }
+
+  return traces;
+}
+
+// Joins the traces, with whole lines only. Each trace gets its first line, then
+// each its second, and so on, so that a long trace cannot push out the others.
+function fitTraces(traces: string[][], maxBytes: number): string {
+  const kept = traces.map(() => 0);
+  let room = maxBytes;
+
+  for (let line = 0; traces.some((trace) => line < trace.length); line += 1) {
+    for (const [index, trace] of traces.entries()) {
+      // A trace with a gap would be wrong, so it ends at its first long line.
+      if (line >= trace.length || kept[index] !== line) {
+        continue;
+      }
+
+      const bytes = byteLength(JSON.stringify(`${trace[line]}\n`)) - 2;
+
+      if (bytes <= room) {
+        room -= bytes;
+        kept[index] = line + 1;
+      }
+    }
+  }
+
+  return traces.flatMap((trace, index) => trace.slice(0, kept[index])).join("\n");
 }
 
 // A detached copy of tags or extra, or nothing when it is too big or cannot
@@ -139,7 +247,7 @@ function userAgent(): string | undefined {
   }
 }
 
-function buildSample(stack: string | undefined, opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean): Sample | undefined {
+function buildSample(stack: string | undefined, traces: string[][], opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean): Sample | undefined {
   const sample: Sample = {};
   const url = currentUrl();
   const agent = userAgent();
@@ -187,7 +295,10 @@ function buildSample(stack: string | undefined, opts: CaptureOptions | undefined
     sample.breadcrumbs.shift();
   }
 
-  if (stack) {
+  if (traces.length > 0) {
+    sample.stack = "";
+    sample.stack = fitTraces(traces, MAX_SAMPLE_BYTES - byteLength(JSON.stringify(sample)));
+  } else if (stack) {
     sample.stack = stack.slice(0, MAX_SAMPLE_BYTES);
 
     // Escaped and multi-byte characters make the JSON longer than the
@@ -298,7 +409,7 @@ export class Client {
     try {
       const level = opts?.level && LEVELS.has(opts.level) ? opts.level : "error";
       const { type, message, stack } = describeError(error);
-      this.add(level, type, message, stack, opts);
+      this.add(level, type, message, stack, opts, error);
     } catch {
       // Never throw into the host app.
     }
@@ -397,7 +508,7 @@ export class Client {
     }
   }
 
-  private add(level: Level, type: string | undefined, message: string, stack: string | undefined, opts: CaptureOptions | undefined): void {
+  private add(level: Level, type: string | undefined, message: string, stack: string | undefined, opts: CaptureOptions | undefined, error?: unknown): void {
     const fp = fingerprintOf({ level, type: type ?? "", message, stack, fingerprint: opts?.fingerprint });
     const now = Date.now();
     const buffered = this.buffer.get(fp);
@@ -421,6 +532,9 @@ export class Client {
       this.session.add(fp);
     }
 
+    const causes = causesOf(error);
+    const traces = causes.length > 0 ? [traceLines({ type: type ?? "Error", message, stack }), ...causes] : [];
+
     this.buffer.set(fp, {
       fp,
       level,
@@ -429,7 +543,7 @@ export class Client {
       count: 1,
       first_ts: now,
       last_ts: now,
-      sample: buildSample(stack, opts, this.trail, this.display),
+      sample: buildSample(stack, traces, opts, this.trail, this.display),
     });
   }
 

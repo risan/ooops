@@ -4,7 +4,7 @@ Ingest (CORS open, `Access-Control-Allow-Origin: *`):
 
 ```
 POST /api/ingest?key=<32 hex chars>     Content-Type: text/plain
-{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.1.0",
+{ "release": "1.2.3", "environment": "production", "sdk": "ooops-js/0.2.0",
   "age": 30000,
   "items": [{ "fp": "9f2c4a1e0b7d3c55", "level": "error", "type": "TypeError",
               "message": "x is undefined", "count": 12,
