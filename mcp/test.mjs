@@ -132,6 +132,17 @@ test("maps exact releases once per asset and selects only safe context", async (
   assert.deepEqual(await read("get_issue_trend", { days: 2 }), [{ date: "1970-01-05", count: 0 }, { date: "1970-01-06", count: 3 }]);
 });
 
+test("maps the frames of a cause", async (t) => {
+  const stack = "Error: Checkout failed\n    at a (https://site.test/app.js:1:1)\nCaused by: TypeError: fetch failed\n    at b (https://site.test/app.js:1:1)";
+  const payload = JSON.stringify({ version: 3, sources: ["src/cart.ts"], names: [], mappings: "AAAA" });
+  const call = await toolsFor(t, {
+    issue: () => Response.json({ issue: { project_id: 1 }, samples: [{ release: "one", data: { stack } }] }),
+    maps: async () => [{ payload, bytes: payload.length }],
+  });
+  const result = await call("get_mapped_stack", { issue_id: 1 });
+  assert.equal(JSON.parse(result.content[0].text).mapped_stack, stack.replaceAll("https://site.test/app.js", "src/cart.ts"));
+});
+
 test("scopes release/regression and bot filters and restricts mutations", async (t) => {
   const requests = [];
   const call = await toolsFor(t, {

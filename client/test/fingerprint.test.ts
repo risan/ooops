@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanFileName, fingerprintOf, fnv1a64, normalizeMessage, parseStack } from "../src/fingerprint";
+import { cleanFileName, fingerprintOf, fnv1a64, messageShape, normalizeMessage, parseStack, stableName } from "../src/fingerprint";
 
 const V8_STACK = `TypeError: x is undefined
     at render (https://app.test/assets/app.3f2a91c.js:10:5)
@@ -24,11 +24,11 @@ describe("fnv1a64", () => {
 describe("stack parsing", () => {
   it("reads V8 frames with function and file name only", () => {
     expect(parseStack(V8_STACK).slice(0, 5)).toEqual([
-      { fn: "render", file: "app.js" },
-      { fn: "loadUser", file: "user.js" },
-      { fn: "Widget", file: "widget.js" },
-      { fn: "", file: "vendor.js" },
-      { fn: "Array.map", file: "<anonymous>" },
+      { fn: "render", file: "app.js", column: 5 },
+      { fn: "loadUser", file: "user.js", column: 17 },
+      { fn: "Widget", file: "widget.js", column: 1 },
+      { fn: "", file: "vendor.js", column: 999 },
+      { fn: "Array.map", file: "<anonymous>", column: 0 },
     ]);
   });
 
@@ -39,9 +39,9 @@ loadUser/<@https://app.test/assets/user.js:20:1
 [native code]`;
 
     expect(parseStack(stack)).toEqual([
-      { fn: "render", file: "app.js" },
-      { fn: "loadUser/<", file: "user.js" },
-      { fn: "", file: "main.js" },
+      { fn: "render", file: "app.js", column: 5 },
+      { fn: "loadUser/<", file: "user.js", column: 1 },
+      { fn: "", file: "main.js", column: 1 },
     ]);
   });
 
@@ -147,5 +147,85 @@ describe("fingerprintOf", () => {
     expect(a).toBe(b);
     expect(a).toMatch(/^[0-9a-f]{16}$/);
     expect(c).not.toBe(fingerprintOf(base));
+  });
+});
+
+describe("minified builds", () => {
+  // Two real esbuild builds of one app, before and after an unrelated change.
+  const cart = (file: string, [method, receiver, submit]: string[], shift: number) => ({
+    level: "error",
+    type: "TypeError",
+    message: "Cannot read properties of undefined (reading 'amount')",
+    stack: `TypeError: Cannot read properties of undefined (reading 'amount')
+    at https://app.test/assets/${file}:1:${52 + shift}
+    at Array.reduce (<anonymous>)
+    at #${method} (https://app.test/assets/${file}:1:${28 + shift})
+    at ${receiver}.checkout (https://app.test/assets/${file}:1:${88 + shift})
+    at ${submit} (https://app.test/assets/${file}:1:${119 + shift})`,
+  });
+  const dialog = (file: string, [open, call, run, options]: string[], property = "show") => ({
+    level: "error",
+    type: "TypeError",
+    message: `${options}.renderer.${property} is not a function`,
+    stack: `TypeError: ${options}.renderer.${property} is not a function
+    at ${open} (https://app.test/assets/${file}:1:163)
+    at https://app.test/assets/${file}:1:348
+    at ${call} (https://app.test/assets/${file}:1:246)
+    at ${run} (https://app.test/assets/${file}:1:264)
+    at https://app.test/assets/${file}:1:333`,
+  });
+
+  it("keeps one issue when a build renames the functions and variables", () => {
+    expect(fingerprintOf(cart("index-Cq_1x2Zz.js", ["t", "c", "s"], 199))).toBe(
+      fingerprintOf(cart("index-BxQ3k9aZ.js", ["r", "o", "u"], 0)),
+    );
+    expect(fingerprintOf(dialog("index-Cq_1x2Zz.js", ["l", "d", "u", "t"]))).toBe(
+      fingerprintOf(dialog("index-BxQ3k9aZ.js", ["s", "i", "n", "r"])),
+    );
+  });
+
+  it("keeps errors apart that differ only in the message", () => {
+    const names = ["s", "i", "n", "r"];
+
+    expect(fingerprintOf(dialog("index.js", names, "hide"))).not.toBe(fingerprintOf(dialog("index.js", names)));
+  });
+
+  it("ignores a minified class name as the error type", () => {
+    const base = dialog("index.js", ["s", "i", "n", "r"]);
+
+    expect(fingerprintOf({ ...base, type: "Ab" })).toBe(fingerprintOf({ ...base, type: "xe" }));
+    expect(fingerprintOf({ ...base, type: "Ab" })).not.toBe(fingerprintOf(base));
+  });
+
+  // The value of the client before this change: an update must not create the
+  // issues of a readable stack again.
+  it("does not change the fingerprint of a readable stack", () => {
+    expect(fingerprintOf({ level: "error", type: "TypeError", message: "x is undefined", stack: V8_STACK })).toBe("8046867d74a176ce");
+  });
+
+  it("keeps readable names, property names and built-in functions", () => {
+    const name = (fn: string, file = "app.js", column = 5000) => stableName({ fn, file, column });
+
+    expect(name("render")).toBe("render");
+    expect(name("Xe.render")).toBe("_.render");
+    expect(name("Qre")).toBe("_");
+    expect(name("e.map")).toBe("_.map");
+    expect(name("e.#t")).toBe("_._");
+    expect(name("Object.save [as run]")).toBe("Object.save [as run]");
+    expect(name("bt/s.onclick")).toBe("_/_.onclick");
+    expect(name("Array.at", "<anonymous>")).toBe("Array.at");
+    expect(name("at", "[native code]")).toBe("at");
+    expect(name("run", "pool.js", 9)).toBe("run");
+  });
+
+  it("removes variable names and personal values from the message, and keeps property names", () => {
+    expect(messageShape("e.id is not a function")).toBe(messageShape("Qr.id is not a function"));
+    expect(messageShape("Cannot access 'n' before initialization")).toBe(messageShape("Cannot access 'xe' before initialization"));
+    expect(messageShape("undefined is not an object (evaluating 'e.id')")).toBe(messageShape("undefined is not an object (evaluating 't.id')"));
+    expect(messageShape('can\'t access property "id", e is undefined')).toBe(messageShape('can\'t access property "id", t is undefined'));
+    expect(messageShape("Cannot read properties of null (reading 'id')")).not.toBe(messageShape("Cannot read properties of null (reading 'to')"));
+    expect(messageShape('User "bob" (bob@a.test) has order 42 at https://a.test/x?y=1')).toBe(
+      messageShape('User "eve" (eve@b.test) has order 1001 at https://b.test/z'),
+    );
   });
 });

@@ -921,3 +921,81 @@ it("uses the document base at fetch start even after navigation", async () => {
   await c.flush();
   expect(items()[0]!.sample!.breadcrumbs).toMatchObject([{ message: "/cart/" }, { message: "GET /api/order · 500" }]);
 });
+
+describe("error causes", () => {
+  const stackOf = async (error: unknown, options?: Parameters<Client["captureException"]>[1]) => {
+    const c = client();
+    c.captureException(error, options);
+    await c.flush();
+
+    return String(items()[0]!.sample!.stack);
+  };
+  const withCause = (error: Error, cause: unknown) => Object.assign(error, { cause });
+
+  it("adds each cause with its frames below the stack", async () => {
+    const root = errorAt("connect", "connection\n  refused", "SocketError");
+    const stack = await stackOf(withCause(errorAt("checkout", "Checkout failed"), withCause(errorAt("request", "fetch failed", "TypeError"), root)));
+
+    expect(stack.split("\n").map((line) => line.trim().replace(/ \(.*/, ""))).toEqual([
+      "Error: Checkout failed", "at checkout", "at main",
+      "Caused by: TypeError: fetch failed", "at request", "at main",
+      "Caused by: SocketError: connection refused", "at connect", "at main",
+    ]);
+  });
+
+  it("groups by the error itself, not by its cause", async () => {
+    const c = client();
+    c.captureException(errorAt("checkout"));
+    c.captureException(withCause(errorAt("checkout"), errorAt("request")));
+    await c.flush();
+
+    expect(items()).toHaveLength(1);
+    expect(items()[0]!.count).toBe(2);
+  });
+
+  it("adds the errors of an AggregateError, and stops at 5", async () => {
+    const errors = Array.from({ length: 9 }, (_, index) => errorAt(`try${index}`, `attempt ${index}`));
+    const stack = await stackOf(withCause(errorAt("request", "fetch failed"), Object.assign(errorAt("dial", ""), { errors })));
+
+    expect(stack).toContain("Caused by: Error: attempt 0");
+    expect(stack.match(/Caused by: /g)).toHaveLength(5);
+  });
+
+  it("reads causes that are not errors, circular or without a stack", async () => {
+    expect(await stackOf(withCause(errorAt("a"), "timeout"))).toMatch(/\nCaused by: Error: timeout$/);
+    sent = [];
+    expect(await stackOf(withCause(errorAt("b"), { code: "E42" }))).toMatch(/\nCaused by: Error: {"code":"E42"}$/);
+    sent = [];
+    const loop = errorAt("c");
+    expect(await stackOf(withCause(loop, loop))).not.toContain("Caused by");
+    sent = [];
+    expect(await stackOf(withCause(Object.assign(errorAt("d", "no trace"), { stack: undefined }), "timeout"))).toBe("Error: no trace\nCaused by: Error: timeout");
+  });
+
+  it("still sends the error when a cause cannot be read", async () => {
+    const errors = new Proxy([], {
+      get() {
+        throw new Error("no");
+      },
+    });
+
+    expect(await stackOf(Object.assign(errorAt("render"), { errors }))).toContain("at render");
+  });
+
+  it("keeps the cause of a long stack within the sample limit", async () => {
+    const error = errorAt("render");
+    error.stack += "\n    at deep (https://app.test/assets/main.js:1:1)".repeat(400);
+    const stack = await stackOf(withCause(error, errorAt("connect", "refused")), { extra: { text: "\u0001".repeat(600) } });
+
+    expect(new TextEncoder().encode(JSON.stringify(items()[0]!.sample)).byteLength).toBeLessThanOrEqual(8192);
+    expect(stack).toContain("at render");
+    expect(stack).toContain("Caused by: Error: refused\n    at connect");
+  });
+
+  it("stays within the limit when every character is escaped", async () => {
+    const error = errorAt("render", "\u0001".repeat(3000));
+    await stackOf(withCause(error, errorAt("connect", "\u0001".repeat(3000))), { extra: { text: "\u0001".repeat(600) } });
+
+    expect(new TextEncoder().encode(JSON.stringify(items()[0]!.sample)).byteLength).toBeLessThanOrEqual(8192);
+  });
+});

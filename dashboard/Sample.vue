@@ -142,7 +142,10 @@ async function copy() {
         v-for="(line, index) in lines"
         :key="index"
         class="detail-stack-line flex gap-3 py-0.5 px-4 hover:bg-white/5"
-        :class="{ 'text-red-200': index === 0, 'w-max min-w-full': !wrapped }"
+        :class="{
+          'text-red-200': index === 0 || line.text.startsWith('Caused by: '),
+          'w-max min-w-full': !wrapped,
+        }"
       >
         <span class="text-right w-6 shrink-0 text-zinc-400 select-none" aria-hidden="true">
           {{ index + 1 }}

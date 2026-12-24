@@ -2,9 +2,12 @@ const FNV_OFFSET = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x100000001b3n;
 const MASK_64 = 0xffffffffffffffffn;
 const TOP_FRAMES = 5;
+// Unminified lines rarely get this long.
+const MINIFIED_COLUMN = 200;
+const MAX_MESSAGE = 1000;
 const encoder = new TextEncoder();
 
-export type Frame = { fn: string; file: string };
+export type Frame = { fn: string; file: string; column: number };
 
 export function fnv1a64(text: string): string {
   let hash = FNV_OFFSET;
@@ -37,17 +40,18 @@ export function cleanFileName(location: string): string {
     .replace(/[.-]([A-Za-z0-9_-]{8})(?=\.[mc]?js$)/, (match, token: string) => (looksLikeBuildHash(token) ? "" : match));
 }
 
+function frame(fn: string, location: string): Frame {
+  return { fn, file: cleanFileName(location), column: Number(/:\d+:(\d+)$/.exec(location)?.[1] ?? 0) };
+}
+
 function v8Frame(rest: string): Frame {
   const open = rest.lastIndexOf(" (");
 
   if (rest.endsWith(")") && open !== -1) {
-    return {
-      fn: rest.slice(0, open).replace(/^(?:async|new)\s+/, ""),
-      file: cleanFileName(rest.slice(open + 2, -1)),
-    };
+    return frame(rest.slice(0, open).replace(/^(?:async|new)\s+/, ""), rest.slice(open + 2, -1));
   }
 
-  return { fn: "", file: cleanFileName(rest) };
+  return frame("", rest);
 }
 
 export function parseStack(stack: string): Frame[] {
@@ -67,7 +71,7 @@ export function parseStack(stack: string): Frame[] {
       continue;
     }
 
-    frames.push({ fn: line.slice(0, at).trim(), file: cleanFileName(line.slice(at + 1).trim()) });
+    frames.push(frame(line.slice(0, at).trim(), line.slice(at + 1).trim()));
   }
 
   return frames;
@@ -78,6 +82,40 @@ export function normalizeMessage(message: string): string {
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>")
     .replace(/\b[0-9a-f]{8,}\b/gi, "<hex>")
     .replace(/\d+(?:\.\d+)?/g, "<n>");
+}
+
+// A minifier gives functions, classes and private methods new names of 1 to 3
+// characters in each build, but keeps property names. So `Xe.render` becomes
+// `_.render`. Three characters count only far into a line, because names such as
+// `run` are common in code that is not minified.
+export function stableName({ fn, file, column }: Frame): string {
+  // Built-in code: <anonymous>, [native code].
+  if (/^[<[]/.test(file)) {
+    return fn;
+  }
+
+  // No lookbehind here: older Safari versions cannot parse it.
+  return fn.replace(/(\.|\[as )?(#?)([A-Za-z_$][\w$]*)/g, (match, prefix = "", hash: string, name: string) => {
+    const keepsName = prefix !== "" && hash === "";
+    const longest = !keepsName && column > MINIFIED_COLUMN ? 3 : 2;
+
+    return name.length <= longest ? `${prefix}_` : match;
+  });
+}
+
+// The message without the parts that differ between builds (minified variable
+// names) or between users (quoted values, addresses, numbers). Property names
+// stay: they are not minified and they tell errors apart.
+export function messageShape(message: string): string {
+  const text = message
+    .slice(0, MAX_MESSAGE)
+    .replace(/\bhttps?:\/\/[^\s"'`)]+/gi, "<url>")
+    .replace(/[^\s"'`<>@]+@[^\s"'`<>@]+/g, "<email>")
+    .replace(/(reading |property |evaluating |^|\W)(["'`])[^"'`]*\2/g, (match, before: string) => (before.length > 1 ? match : `${before}<text>`))
+    .replace(/(\.|reading '|property ["'])?([\w$]+)/g, (match, property, name: string) =>
+      property || name.length > 3 || /^\d/.test(name) ? match : "_");
+
+  return normalizeMessage(text);
 }
 
 export type FingerprintInput = {
@@ -98,7 +136,18 @@ export function fingerprintOf(input: FingerprintInput): string {
   const frames = parseStack(input.stack ?? "").slice(0, TOP_FRAMES);
 
   if (frames.length > 0) {
-    return fnv1a64(`${input.level}\n${input.type}\n${frames.map((frame) => `${frame.fn} ${frame.file}`).join("\n")}`);
+    // A class name used as the error type is minified too.
+    const type = input.type.length <= 3 ? "_" : input.type;
+    const names = frames.map(stableName);
+    const lines = frames.map((frame, index) => `${names[index]} ${frame.file}`);
+
+    // Without these names, unrelated errors in one bundle look the same, so
+    // the message has to tell them apart.
+    if (type !== input.type || names.some((name, index) => name !== frames[index]!.fn)) {
+      lines.push(messageShape(input.message));
+    }
+
+    return fnv1a64(`${input.level}\n${type}\n${lines.join("\n")}`);
   }
 
   return fnv1a64(`${input.level}\n${normalizeMessage(input.message)}`);

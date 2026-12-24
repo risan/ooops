@@ -2,7 +2,7 @@ import { type Breadcrumb, displayContext, observeBrowser } from "./breadcrumbs.j
 import { fingerprintOf } from "./fingerprint.js";
 import { installConsoleCapture, installDefaultHooks, safeString } from "./platform.js";
 
-export const SDK_NAME = "ooops-js/0.1.0";
+export const SDK_NAME = "ooops-js/0.2.0";
 
 const DEFAULT_FLUSH_MS = 30_000;
 const MAX_BUFFER_ISSUES = 100;
@@ -17,6 +17,13 @@ const MAX_CONTEXT_BYTES = 4096;
 const MAX_MESSAGE = 1000;
 const MAX_TYPE = 200;
 const MAX_COUNT = 1_000_000;
+const MAX_CAUSES = 5;
+const MAX_CAUSE_MESSAGE = 300;
+const MAX_CAUSE_FRAMES = 8;
+const MAX_FRAME_LENGTH = 500;
+const MAX_CAUSES_LENGTH = 3000;
+// What the error's own trace keeps when its causes need the room.
+const MIN_OWN_STACK = 1000;
 const BACKOFF_START_MS = 5000;
 const BACKOFF_MAX_MS = 300_000;
 const DEFAULT_RETRY_AFTER_S = 60;
@@ -99,6 +106,54 @@ function describeError(error: unknown): { type: string; message: string; stack?:
   };
 }
 
+// One bounded line, so that a long message cannot stop the source map lookup.
+function headline(type: string, message: string): string {
+  return `${type.slice(0, MAX_TYPE)}: ${message.slice(0, MAX_CAUSE_MESSAGE)}`.replace(/\s+/g, " ").trim();
+}
+
+function frameLines(stack: string): string[] {
+  const lines = stack.split("\n").filter((line) => line.length <= MAX_FRAME_LENGTH);
+  const v8 = lines.filter((line) => /^\s*at\s/.test(line));
+
+  return v8.length > 0 ? v8 : lines.filter((line) => line.includes("@"));
+}
+
+// The errors behind an error, as extra lines for its stack: `cause`, and the
+// errors in an AggregateError. Their frames get source maps like all others.
+function describeCauses(error: unknown): string {
+  const seen = new Set<unknown>([error]);
+  let text = "";
+
+  const visit = (parent: unknown) => {
+    if (typeof parent !== "object" || parent === null) {
+      return;
+    }
+
+    const errors = read(parent, "errors");
+    const inner = [read(parent, "cause"), ...(Array.isArray(errors) ? errors.slice(0, MAX_CAUSES) : [])];
+
+    for (const cause of inner) {
+      if (cause === undefined || cause === null || seen.has(cause) || seen.size > MAX_CAUSES) {
+        continue;
+      }
+
+      seen.add(cause);
+      const { type, message, stack } = describeError(cause);
+      const lines = [`Caused by: ${headline(type, message)}`, ...frameLines(stack ?? "").slice(0, MAX_CAUSE_FRAMES)];
+      text += lines.map((line) => `\n${line}`).join("");
+      visit(cause);
+    }
+  };
+
+  try {
+    visit(error);
+  } catch {
+    // An unreadable cause must not lose the error itself.
+  }
+
+  return text.slice(0, MAX_CAUSES_LENGTH);
+}
+
 // A detached copy of tags or extra, or nothing when it is too big or cannot
 // be serialized (circular, BigInt).
 function boundedContext(value: unknown): unknown {
@@ -139,7 +194,7 @@ function userAgent(): string | undefined {
   }
 }
 
-function buildSample(stack: string | undefined, opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean): Sample | undefined {
+function buildSample(stack: string | undefined, causes: string, opts: CaptureOptions | undefined, trail: Breadcrumb[], display: boolean): Sample | undefined {
   const sample: Sample = {};
   const url = currentUrl();
   const agent = userAgent();
@@ -188,10 +243,13 @@ function buildSample(stack: string | undefined, opts: CaptureOptions | undefined
   }
 
   if (stack) {
-    sample.stack = stack.slice(0, MAX_SAMPLE_BYTES);
+    let own = stack.slice(0, MAX_SAMPLE_BYTES).trimEnd();
+    let rest = causes;
+    sample.stack = own + rest;
 
     // Escaped and multi-byte characters make the JSON longer than the
-    // string, so trim by the measured overflow until it fits.
+    // string, so trim by the measured overflow until it fits. The start of the
+    // trace and the causes say the most, so the end of the trace goes first.
     for (let tries = 0; tries < 8; tries += 1) {
       const overflow = byteLength(JSON.stringify(sample)) - MAX_SAMPLE_BYTES;
 
@@ -199,7 +257,11 @@ function buildSample(stack: string | undefined, opts: CaptureOptions | undefined
         break;
       }
 
-      sample.stack = sample.stack.slice(0, Math.max(0, sample.stack.length - overflow));
+      const spare = rest === "" ? own.length : Math.max(0, own.length - MIN_OWN_STACK);
+      const cut = Math.min(overflow, spare);
+      own = own.slice(0, own.length - cut);
+      rest = rest.slice(0, Math.max(0, rest.length - (overflow - cut)));
+      sample.stack = own + rest;
     }
   }
 
@@ -298,7 +360,7 @@ export class Client {
     try {
       const level = opts?.level && LEVELS.has(opts.level) ? opts.level : "error";
       const { type, message, stack } = describeError(error);
-      this.add(level, type, message, stack, opts);
+      this.add(level, type, message, stack, opts, () => describeCauses(error));
     } catch {
       // Never throw into the host app.
     }
@@ -397,7 +459,7 @@ export class Client {
     }
   }
 
-  private add(level: Level, type: string | undefined, message: string, stack: string | undefined, opts: CaptureOptions | undefined): void {
+  private add(level: Level, type: string | undefined, message: string, stack: string | undefined, opts: CaptureOptions | undefined, causes = () => ""): void {
     const fp = fingerprintOf({ level, type: type ?? "", message, stack, fingerprint: opts?.fingerprint });
     const now = Date.now();
     const buffered = this.buffer.get(fp);
@@ -421,6 +483,8 @@ export class Client {
       this.session.add(fp);
     }
 
+    const behind = causes();
+
     this.buffer.set(fp, {
       fp,
       level,
@@ -429,7 +493,7 @@ export class Client {
       count: 1,
       first_ts: now,
       last_ts: now,
-      sample: buildSample(stack, opts, this.trail, this.display),
+      sample: buildSample(stack || (behind && headline(type ?? "Error", message)), behind, opts, this.trail, this.display),
     });
   }
 

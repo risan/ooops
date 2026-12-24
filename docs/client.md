@@ -94,10 +94,38 @@ existing sample and issue writes. Samples still fit within 8 KiB.
 Grouping removes recognized hexadecimal, Vite hyphen-separated and Astro
 dot-separated build hashes from JavaScript file names. For example,
 `dividend-setting.zgMZs48Q.js` groups by `dividend-setting.js`; ordinary
-lowercase names such as `vendor.cafebabe.js` stay intact. Minified function
-names can still change between builds and split fingerprints. This change
-applies when the updated client generates new events; stored issues are
-not regrouped.
+lowercase names such as `vendor.cafebabe.js` stay intact.
+
+A minifier gives functions and classes new short names in each build, so grouping
+ignores names of 1 or 2 characters, and names of 3 characters far into a
+line. Property names such as `render` in `Xe.render` stay, because minifiers keep
+them. When a stack has ignored names, the error message also decides the group,
+because without names many errors in one bundle look the same. Variable names,
+quoted values, links, email addresses, numbers and IDs in the message do not count.
+When your own messages hold other changing text, such as a name without quotes,
+each text becomes its own issue: pass a `fingerprint` for that error.
+
+The new rule works for events from an updated client. Stored issues are not
+regrouped, so after an update to client 0.2.0 an error with a minified stack
+appears once more as a new issue, with an alert email. Stacks with readable names
+usually keep their issue.
+
+## Causes
+
+When an error has a [`cause`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/cause),
+the sample shows it below the stack trace as `Caused by:`, with its own frames.
+Source maps work on these frames too. The errors in an `AggregateError` are shown
+the same way. A sample holds at most 5 causes, with 8 frames and 300 characters of
+message each. A cause that is a plain object is sent as JSON, so keep
+personal data out of it. The cause does not change the grouping.
+
+```js
+try {
+  await fetch(paymentUrl);
+} catch (error) {
+  captureException(new Error("Checkout failed", { cause: error }));
+}
+```
 
 For automatic production stacks in the dashboard and MCP, add
 [`publish:maps` to your build](../SOURCEMAPS.md). Local imports remain private
