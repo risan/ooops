@@ -253,6 +253,13 @@ function search() {
                   >
                     Regressed
                   </span>
+                  <span
+                    v-if="issue.grown_at > Date.now() - 86400000 && issue.status === 'open'"
+                    class="text-accent font-medium"
+                    :title="'Many more events than usual since ' + when(issue.grown_at)"
+                  >
+                    Growing
+                  </span>
                   <span :title="when(issue.first_seen)">
                     First seen {{ ago(issue.first_seen) }}
                   </span>

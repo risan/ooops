@@ -1,4 +1,6 @@
 export const DAY_MS = 86_400_000;
+// The days before today that show how often an issue usually happens.
+export const GROWTH_DAYS = 7;
 
 export const clock = { now: () => Date.now() };
 

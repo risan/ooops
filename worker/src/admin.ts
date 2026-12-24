@@ -418,7 +418,7 @@ export async function listIssues(env: Env, params: URLSearchParams): Promise<Res
   const [rows, summary] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare(
       `SELECT i.id, project_id, p.name AS project_name, fingerprint, level, type, message, status,
-         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, fix_ref
+         count, first_seen, last_seen, last_release, first_release, traffic, regressed_at, grown_at, fix_ref
        ${from} ${status ? "WHERE status = ?" : ""} ORDER BY ${sort} DESC, i.id DESC LIMIT ? OFFSET ?`,
     ).bind(...values, ...(status ? [status] : []), limit, offset),
     env.DB.prepare(`SELECT status, COUNT(*) AS n ${from} GROUP BY status`).bind(...values),

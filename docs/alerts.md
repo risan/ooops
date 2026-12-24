@@ -1,7 +1,7 @@
 # Email alerts
 
-Ooops! emails you about new issues and about resolved issues that come back,
-except `info` ones. The Worker checks every 5 minutes and sends at most one
+Ooops! emails you about new issues, about resolved issues that come back and
+about open issues that [suddenly grow](#growing-issues), except `info` ones. The Worker checks every 5 minutes and sends at most one
 email per 30 minutes, so the first alert usually takes up to 5 minutes and the
 next up to 30. Near the end of the daily write budget it can take until 00:00 UTC. An email covers up to 200 issues and lists the 20 seen last; more than
 200 continue in the next one. Issues you resolve, ignore or delete first are
@@ -34,6 +34,26 @@ in the HTML part and with brackets in the text part. The email loads no images.
 Its layout is in `worker/src/alert-mail.ts` and its time zone in
 `instance.mjs`.
 
+
+## Growing issues
+
+An open issue grows when it has at least 100 events today, and at least 5 times
+as many as on its busiest day of the 7 days before. Days are UTC days, and today
+counts as it is so far. The Worker checks this when events arrive, so the alert
+comes as soon as an issue reaches the number.
+
+- An issue gets at most one such alert a day. When it stays at the new level, the
+  next days bring no alert, because the busy day is now part of the comparison.
+- In the first 24 hours after an issue is new or came back there is no such
+  alert, because you just got one.
+- Ignored issues get none.
+- When the daily write budget is over 80% used, daily counts are not stored, so
+  the check waits until 00:00 UTC. The next days can then compare with a number
+  that is too low.
+
+The numbers count events, not people: one open tab with a loop can make an issue
+grow. The dashboard marks these issues as **Growing** for 24 hours. The limits are
+constants in `worker/src/ingest.ts` and `worker/src/budget.ts`.
 
 ## Resolved issues and old tabs
 

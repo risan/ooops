@@ -40,6 +40,11 @@ dashboard. The dashboard provides each project's public key and client setup.
 
 ## Notes for each migration
 
+`0005_growing.sql` adds one column to `issues` for the time of the last alert
+about [sudden growth](alerts.md#growing-issues). Older Workers ignore it, so a
+rollback needs no change. An alert that still waits is then sent as a new or
+returned issue.
+
 `0004_upload_token.sql` adds one column to `projects` for the SHA-256 of the
 source map upload token. Older Workers ignore it, so a rollback needs no change,
 but they delete maps after 30 days again and have no upload endpoint.

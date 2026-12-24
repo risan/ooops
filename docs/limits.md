@@ -109,7 +109,9 @@ is deleted: the call returns `429` with `retry_after`, and the dashboard says
 to try again after 00:00 UTC.
 
 **Reads.** Every ingest batch makes one read batch: the day's usage rows (one
-per project), its issues by key, and the project's row, so tens of rows. The
+per project), its issues by key with up to 8 daily rows each (to see
+[whether they grow](alerts.md#growing-issues)), and the project's row, so tens to
+a few hundred rows. The
 new-issue caps need no scan: the day's new issues are counted in the usage
 row (by server time, so a client's timestamps cannot dodge the cap) and the
 project row keeps its issue count. The issue list reads the selected
