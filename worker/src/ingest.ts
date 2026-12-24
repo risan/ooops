@@ -504,7 +504,7 @@ async function writeJob(env: Env, project: CachedProject, batch: Batch, job: Job
     ).bind(dayOf(now), project.id, batch.client),
   ]);
 
-  return written!.meta.changes === 0 ? reply({ error: "this project has too many jobs, or is gone" }, 409) : reply({ accepted: 1 }, 202);
+  return written!.meta.changes === 0 ? reply({ error: "not stored: this project has too many jobs, is gone or just changed" }, 409) : reply({ accepted: 1 }, 202);
 }
 
 async function writeBatch(env: Env, project: CachedProject, batch: Batch, now: number): Promise<Response> {

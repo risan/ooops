@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { composeJobs } from "../src/alert-mail";
 import worker from "../src/index";
-import { runJobAlerts } from "../src/jobs";
+import { jobReport, runJobAlerts } from "../src/jobs";
 import { DAY_MS, NOON, adminRequest, call, countingEnv, createProject, ingest, ingestRequest, item, login, resetAll, setNow } from "./helpers";
 
 const MINUTE = 60_000;
@@ -96,6 +96,23 @@ describe("a report of a job", () => {
     await report();
     await report("other", DAILY, { environment: undefined });
     expect(await jobs()).toHaveLength(2);
+  });
+
+  it("cannot replace the live job right after the project stopped to watch staging", async () => {
+    await report("digest", DAILY, { environment: "production" });
+    // This copy of the Worker still has the old settings.
+    await env.DB.prepare("UPDATE projects SET alert_environments = '[\"production\"]'").run();
+    setNow(NOON + 1000);
+    expect((await report("digest", 60, { environment: "staging" })).status).toBe(409);
+    expect(await jobs()).toMatchObject([{ environment: "production", every: DAILY, last_at: NOON }]);
+    expect(await usage()).toMatchObject({ items: 1 });
+  });
+
+  it("does not replace a newer one", async () => {
+    const write = (every: number, at: number) => jobReport(env.DB, web.id, { name: "digest", every }, null, at).run();
+    await write(60, NOON + 5);
+    await write(DAILY, NOON);
+    expect(await jobs()).toMatchObject([{ every: 60, last_at: NOON + 5 }]);
   });
 
   it("follows the daily limits", async () => {
@@ -222,9 +239,20 @@ describe("the email about late jobs", () => {
   it("does not come after the documented restart of all jobs", async () => {
     await report();
     setNow(LATE);
-    await env.DB.prepare(`UPDATE jobs SET quiet_until = 0, due_at = ${LATE} + (every + min(60, max(10, every / 10))) * 60000`).run();
+    const { default: operations } = await import("../../docs/operations.md?raw");
+    const statements = /```sql\n(DELETE FROM jobs[^`]+)```/.exec(operations)![1]!.replace("unixepoch() * 1000", String(LATE)).trim().split("\n");
+    const restart = async () => void (await env.DB.batch(statements.map((sql) => env.DB.prepare(sql))));
+    await report("odd", 119);
+    await restart();
+    expect(await jobs()).toMatchObject([{ due_at: LATE + DAY_MS + HOUR }, { due_at: LATE + 130.9 * MINUTE }]);
     expect(await run(LATE)).toBe(0);
-    expect(await run(LATE + DAY_MS + HOUR)).toBe(1);
+    expect(await run(LATE + DAY_MS + HOUR)).toBe(2);
+    // The ones that had their email stay silent, and jobs without a project go.
+    await restart();
+    expect(await run(LATE + 5 * DAY_MS)).toBe(0);
+    await env.DB.prepare("DELETE FROM projects").run();
+    await restart();
+    expect(await jobs()).toEqual([]);
   });
 
   it.each([{ ALERT_EMAIL: "" }, { EMAIL: undefined }, { ALERT_FROM: "" }])("needs the mail settings, and not only %o", async (overrides) => {
