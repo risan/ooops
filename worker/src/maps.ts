@@ -1,5 +1,6 @@
 import { checkMapAsset, publishableAsset, validateMap } from "../../dashboard/map-validation.js";
-import { clock, dailyWriteBudget, dayOf, intVar, memory } from "./budget";
+import { clock, dailyWriteBudget, dayOf, intVar, memory, recordSystemWrites } from "./budget";
+import { ensureBacklog } from "./cleanup";
 import { json, readLimitedBody } from "./http";
 import { type Uploader, findUploader } from "./token";
 
@@ -156,6 +157,9 @@ export async function sourceMap(request: Request, env: Env, uploader?: Uploader)
     if (uploader && !(await projectLookup.first())) {
       return unauthorized();
     }
+
+    // The next hourly cleanup makes room, so that the builds of a busy day do not all wait for the daily one.
+    await recordSystemWrites(db, now, await ensureBacklog(db));
 
     return json({ error: "map quota reached or project removed" }, 429);
   }

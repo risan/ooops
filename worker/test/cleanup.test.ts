@@ -598,7 +598,7 @@ describe("source map cleanup", () => {
     return Array.from({ length: to - from + 1 }, (_, index) => `r${String(from + index).padStart(2, "0")}`);
   }
 
-  it("keeps the newest 20 releases of a site with no deploys for 90 days", async () => {
+  it("keeps the newest 3 releases of a site with no deploys for 90 days", async () => {
     const quiet = await createProject("quiet");
     const busy = await createProject("busy");
 
@@ -615,9 +615,9 @@ describe("source map cleanup", () => {
     const counted = countingEnv();
     await runCron(counted);
 
-    expect(await releases(quiet.id)).toEqual(names(4, 23));
-    expect(await releases(busy.id)).toEqual(names(4, 23));
-    expect(await count("SELECT COUNT(*) AS n FROM source_maps WHERE project_id = ?", quiet.id)).toBe(40);
+    expect(await releases(quiet.id)).toEqual(names(21, 23));
+    expect(await releases(busy.id)).toEqual(names(21, 23));
+    expect(await count("SELECT COUNT(*) AS n FROM source_maps WHERE project_id = ?", quiet.id)).toBe(6);
     expect(counted.sqls.filter((sql) => sql.includes("payload"))).toEqual([]);
     expect(await backlog()).toBe(0);
   });
@@ -631,7 +631,7 @@ describe("source map cleanup", () => {
 
     await runCron();
 
-    expect(await releases(web.id)).toEqual(names(3, 22));
+    expect(await releases(web.id)).toEqual(names(20, 22));
   });
 
   it("deletes the oldest releases of all projects over 24 MiB, but never a project's newest", async () => {
@@ -649,7 +649,7 @@ describe("source map cleanup", () => {
 
     await runCron();
 
-    // 32 MiB: the two oldest go, and exactly 24 MiB may stay.
+    // r02 is the fourth release of its project. Without r01, exactly 24 MiB stay.
     expect(await releases(quiet.id)).toEqual(["only"]);
     expect(await releases(web.id)).toEqual(["r03", "r05"]);
     expect(await releases(api.id)).toEqual(["r04", "r06", "r07"]);
@@ -696,7 +696,7 @@ describe("source map cleanup", () => {
   it("stays in its room and goes on in the hourly runs without changing the ranks", async () => {
     const web = await createProject("web");
 
-    for (const [index, release] of names(1, 22).entries()) {
+    for (const [index, release] of names(1, 5).entries()) {
       await addRelease(web.id, release, NOON - (30 - index) * 3600_000, release === "r01" ? 9 : 1);
     }
 
@@ -711,7 +711,7 @@ describe("source map cleanup", () => {
 
     await runCron({ ...env, CLEANUP_MAX_ROWS: "10" }, NOON);
 
-    expect(await releases(web.id)).toEqual(names(3, 22));
+    expect(await releases(web.id)).toEqual(names(3, 5));
     expect(await backlog()).toBe(2);
   });
 });

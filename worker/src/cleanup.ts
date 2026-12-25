@@ -11,7 +11,7 @@ import {
   writeRoom,
 } from "./budget";
 
-const KEEP_RELEASES = 20;
+const KEEP_RELEASES = 3;
 // Room for new maps under the caps in maps.ts: 8 of 32 MiB, 400 of 1,500 files.
 const MAP_BYTES_TARGET = 24 * 1024 * 1024;
 const MAP_FILES_TARGET = 1100;
@@ -131,7 +131,8 @@ export async function markBacklog(db: D1Database): Promise<number> {
   return rowsWrittenBy([result]);
 }
 
-async function ensureBacklog(db: D1Database): Promise<number> {
+// Lets the next hourly run work, unless it already does.
+export async function ensureBacklog(db: D1Database): Promise<number> {
   const result = await db
     .prepare("UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1 AND backlog % 2 = 0")
     .run();

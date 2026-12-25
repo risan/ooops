@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, adminRequest, call, countingEnv, createProject, ingest, ingestRequest, item, login, resetAll } from "./helpers";
+import { runCleanup } from "../src/cleanup";
 
 const PATH = "/api/source-maps";
 const map = { version: 3, sources: ["src/app.ts"], names: [], mappings: "AAAA", file: "app.js" };
@@ -117,6 +118,30 @@ describe("uploading maps with a token", () => {
 
     expect((await call(put(token, { ...body, release: "next" }))).status).toBe(200);
     expect((await call(put(await newToken(other.id), { ...body, release: "files" }))).status).toBe(200);
+  });
+
+  it("asks for a cleanup in the next hour when the store is full", async () => {
+    const web = await createProject("web");
+    const token = await newToken(web.id);
+    // 33 MiB in 11 old releases.
+    await env.DB.prepare(
+      `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 11)
+       INSERT INTO source_maps (project_id, release, asset, created_at, bytes, payload) SELECT ?1, 'old' || i, '/app.js', i, 3 * 1024 * 1024, '{}' FROM n`,
+    ).bind(web.id).run();
+
+    const first = countingEnv();
+    expect((await call(put(token), first)).status).toBe(429);
+    // The flag, and the record of its write.
+    expect(first.rowsWritten()).toBe(2);
+
+    const second = countingEnv();
+    expect((await call(put(token), second)).status).toBe(429);
+    expect(second.rowsWritten()).toBe(0);
+
+    await runCleanup(env, Date.UTC(2026, 11, 20, 13));
+
+    expect((await stored()).map(({ release }) => release).sort()).toEqual(["old10", "old11", "old9"]);
+    expect((await call(put(token))).status).toBe(200);
   });
 
   it("gives the same 401 to every bad token before it reads the body", async () => {
