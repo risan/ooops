@@ -158,8 +158,14 @@ export async function sourceMap(request: Request, env: Env, uploader?: Uploader)
       return unauthorized();
     }
 
+    const store = await db
+      .prepare("SELECT COALESCE(SUM(bytes), 0) AS bytes, COUNT(*) AS files FROM source_maps")
+      .first<{ bytes: number; files: number }>();
+
     // The next hourly cleanup makes room, so that the builds of a busy day do not all wait for the daily one.
-    await recordSystemWrites(db, now, await ensureBacklog(db));
+    if (store!.bytes + bytes > STORAGE_LIMIT || store!.files >= MAX_FILES) {
+      await recordSystemWrites(db, now, await ensureBacklog(db));
+    }
 
     return json({ error: "map quota reached or project removed" }, 429);
   }

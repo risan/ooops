@@ -115,8 +115,8 @@ A repeat upload of identical metadata succeeds. A conflicting upload fails.
 The serialized metadata limit is 1,500,000 bytes per file, with an aggregate
 32 MiB payload cap and 1,500 files across projects. One release can hold at
 most 6 MiB and 300 files, so that it cannot take the room of other projects. An
-upload over a cap gets `429` and stores nothing, and the cleanup then runs at the
-next full hour to make room.
+upload over a cap gets `429` and stores nothing. When the whole store is full, the
+cleanup then runs at the next full hour to make room.
 
 The daily cleanup keeps the maps of the newest 3 releases of each project,
 whatever their age. A release is as old as its first map. While more than
