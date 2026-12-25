@@ -178,6 +178,7 @@ it("holds back the last 20 percent and keeps retries free at both aggregate map 
   expect(await usage()).toBe(2);
   await env.DB.prepare("UPDATE usage_daily SET rows_written = 80").run();
   expect((await maps("PUT", next, { ...env, DAILY_WRITE_BUDGET: "100" })).status).toBe(429);
+  expect(await usage()).toBe(80);
   await env.DB.prepare("UPDATE source_maps SET bytes = 33554432").run();
   expect((await maps("PUT", next)).status).toBe(429);
   expect((await maps("PUT", body)).status).toBe(200);

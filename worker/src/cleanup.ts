@@ -131,8 +131,7 @@ export async function markBacklog(db: D1Database): Promise<number> {
   return rowsWrittenBy([result]);
 }
 
-// Lets the next hourly run work, unless it already does.
-export async function ensureBacklog(db: D1Database): Promise<number> {
+async function ensureBacklog(db: D1Database): Promise<number> {
   const result = await db
     .prepare("UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1 AND backlog % 2 = 0")
     .run();

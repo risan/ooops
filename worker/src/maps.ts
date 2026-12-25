@@ -1,6 +1,5 @@
 import { checkMapAsset, publishableAsset, validateMap } from "../../dashboard/map-validation.js";
-import { clock, dailyWriteBudget, dayOf, intVar, memory, recordSystemWrites } from "./budget";
-import { ensureBacklog } from "./cleanup";
+import { clock, dailyWriteBudget, dayOf, intVar, memory } from "./budget";
 import { json, readLimitedBody } from "./http";
 import { type Uploader, findUploader } from "./token";
 
@@ -132,6 +131,11 @@ export async function sourceMap(request: Request, env: Env, uploader?: Uploader)
   // the counter if another publisher won the key or exhausted the budget.
   const today = dayOf(now);
   const limit = Math.floor(dailyWriteBudget(env) * 0.8);
+  const countWrite = db.prepare(
+    `INSERT INTO usage_daily (day, project_id, rows_written)
+     SELECT ?, 0, 2 WHERE changes() = 1
+     ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + 2`,
+  ).bind(today);
   const [result] = await db.batch([
     db.prepare(
       `INSERT OR IGNORE INTO source_maps (project_id, release, asset, created_at, bytes, payload)
@@ -140,11 +144,7 @@ export async function sourceMap(request: Request, env: Env, uploader?: Uploader)
          AND (SELECT COALESCE(SUM(rows_written), 0) + 2 <= ?10 FROM usage_daily WHERE day = ?11)
          AND (SELECT COALESCE(SUM(bytes), 0) + ?6 <= ?12 AND count(*) < ?13 FROM source_maps WHERE project_id = ?1 AND release = ?3)`,
     ).bind(id, tokenHash, release, asset, now, bytes, payload, STORAGE_LIMIT, MAX_FILES, limit, today, RELEASE_BYTES, RELEASE_FILES),
-    db.prepare(
-      `INSERT INTO usage_daily (day, project_id, rows_written)
-       SELECT ?, 0, 2 WHERE changes() = 1
-       ON CONFLICT (day, project_id) DO UPDATE SET rows_written = rows_written + 2`,
-    ).bind(today),
+    countWrite,
   ]);
 
   if (!result!.meta.changes) {
@@ -158,14 +158,18 @@ export async function sourceMap(request: Request, env: Env, uploader?: Uploader)
       return unauthorized();
     }
 
-    const store = await db
-      .prepare("SELECT COALESCE(SUM(bytes), 0) AS bytes, COUNT(*) AS files FROM source_maps")
-      .first<{ bytes: number; files: number }>();
-
-    // The next hourly cleanup makes room, so that the builds of a busy day do not all wait for the daily one.
-    if (store!.bytes + bytes > STORAGE_LIMIT || store!.files >= MAX_FILES) {
-      await recordSystemWrites(db, now, await ensureBacklog(db));
-    }
+    // Only when the full store is the one reason: the next hourly cleanup makes room, so that the builds of a
+    // busy day do not all wait for the daily one.
+    await db.batch([
+      db.prepare(
+        `UPDATE cleanup_state SET backlog = backlog + 1 WHERE id = 1 AND backlog % 2 = 0
+           AND EXISTS (SELECT 1 FROM projects WHERE ${PROJECT})
+           AND (SELECT COALESCE(SUM(bytes), 0) + ?3 > ?4 OR count(*) >= ?5 FROM source_maps)
+           AND (SELECT COALESCE(SUM(rows_written), 0) + 2 <= ?6 FROM usage_daily WHERE day = ?7)
+           AND (SELECT COALESCE(SUM(bytes), 0) + ?3 <= ?8 AND count(*) < ?9 FROM source_maps WHERE project_id = ?1 AND release = ?10)`,
+      ).bind(id, tokenHash, bytes, STORAGE_LIMIT, MAX_FILES, limit, today, RELEASE_BYTES, RELEASE_FILES, release),
+      countWrite,
+    ]);
 
     return json({ error: "map quota reached or project removed" }, 429);
   }
