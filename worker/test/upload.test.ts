@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, adminRequest, call, countingEnv, createProject, ingest, ingestRequest, item, login, resetAll } from "./helpers";
+import { runCleanup } from "../src/cleanup";
 
 const PATH = "/api/source-maps";
 const map = { version: 3, sources: ["src/app.ts"], names: [], mappings: "AAAA", file: "app.js" };
@@ -117,6 +118,60 @@ describe("uploading maps with a token", () => {
 
     expect((await call(put(token, { ...body, release: "next" }))).status).toBe(200);
     expect((await call(put(await newToken(other.id), { ...body, release: "files" }))).status).toBe(200);
+  });
+
+  describe("when the store is full", () => {
+    let web: { id: number; key: string };
+    let token: string;
+
+    // Old releases with `files` maps each, the first one the oldest.
+    const fill = (releases: number, files: number, bytes: number) =>
+      env.DB.prepare(
+        `WITH RECURSIVE r(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM r WHERE i < ?2),
+           f(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM f WHERE i < ?3)
+         INSERT INTO source_maps (project_id, release, asset, created_at, bytes, payload)
+         SELECT ?1, 'old' || r.i, '/' || f.i, r.i, ?4, '{}' FROM r, f`,
+      ).bind(web.id, releases, files, bytes).run();
+
+    async function refused(upload: object, base: Env = env): Promise<number> {
+      const counted = countingEnv(base);
+
+      expect((await call(put(token, upload), counted)).status).toBe(429);
+
+      return counted.rowsWritten();
+    }
+
+    beforeEach(async () => {
+      web = await createProject("web");
+      token = await newToken(web.id);
+    });
+
+    it.each([
+      ["32 MiB", 8, 1, 4 * 1024 * 1024],
+      ["1,500 files", 6, 250, 100],
+    ])("makes room in the next hour at %s", async (_name, releases, files, bytes) => {
+      await fill(releases, files, bytes);
+
+      // The flag and the record of its write, once.
+      expect(await refused(body)).toBe(2);
+      expect(await refused(body)).toBe(0);
+
+      await runCleanup(env, Date.UTC(2026, 11, 20, 13));
+
+      const left = new Set((await stored()).map(({ release }) => release));
+
+      expect([...left]).toEqual([releases - 2, releases - 1, releases].map((n) => `old${n}`));
+      expect((await call(put(token))).status).toBe(200);
+    });
+
+    it("writes nothing when the upload is also refused for another reason", async () => {
+      await fill(8, 1, 4 * 1024 * 1024);
+      await env.DB.prepare("UPDATE source_maps SET bytes = 6 * 1024 * 1024 WHERE release = 'old8'").run();
+
+      expect(await refused({ ...body, release: "old8" })).toBe(0);
+      expect(await refused(body, { ...env, DAILY_WRITE_BUDGET: "2" })).toBe(0);
+      expect(await refused(body)).toBe(2);
+    });
   });
 
   it("gives the same 401 to every bad token before it reads the body", async () => {

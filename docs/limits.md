@@ -93,8 +93,8 @@ the reserve is left. Its writes count toward the budget.
   issues left behind by deleted projects, the per-project issue count
   recompute, daily and usage rows past `RETENTION_DAYS`, and
   [old source maps](../SOURCEMAPS.md).
-- If a run or a project delete runs out of room, it sets a one-row
-  **backlog** flag. The **other hourly runs** read only that flag (1 row read)
+- If a run or a project delete runs out of room, or a source map is refused
+  because the store is full, it sets a one-row **backlog** flag. The **other hourly runs** read only that flag (1 row read)
   and stop when it is clear. While it is set they remove issues of deleted
   projects, old daily rows and old source maps within their room, and they
   clear it once nothing is left.

@@ -178,6 +178,7 @@ it("holds back the last 20 percent and keeps retries free at both aggregate map 
   expect(await usage()).toBe(2);
   await env.DB.prepare("UPDATE usage_daily SET rows_written = 80").run();
   expect((await maps("PUT", next, { ...env, DAILY_WRITE_BUDGET: "100" })).status).toBe(429);
+  expect(await usage()).toBe(80);
   await env.DB.prepare("UPDATE source_maps SET bytes = 33554432").run();
   expect((await maps("PUT", next)).status).toBe(429);
   expect((await maps("PUT", body)).status).toBe(200);
@@ -189,7 +190,8 @@ it("holds back the last 20 percent and keeps retries free at both aggregate map 
   expect((await maps("PUT", next)).status).toBe(429);
   expect((await maps("PUT", body)).status).toBe(200);
   expect((await maps("PUT", { ...body, map: { ...map, mappings: "CAAA" } })).status).toBe(409);
-  expect(await usage()).toBe(80);
+  // Only the first refusal by a full store writes: the backlog flag and its record.
+  expect(await usage()).toBe(82);
 
   await env.DB.prepare("DELETE FROM projects WHERE id = ?").bind(id).run();
   expect(await (await maps("POST", body)).json()).toEqual({ map: null });
