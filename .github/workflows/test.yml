@@ -38,3 +38,20 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      # A merge is a deploy, so this packs the Worker and runs that package here,
+      # with local tables. It needs no login and reaches nothing outside.
+      - name: Pack the Worker and run it
+        timeout-minutes: 3
+        env:
+          CF_SEND_TELEMETRY: "false"
+        run: |
+          npm run build:dashboard -w worker
+          npm run build -w client
+          (cd worker && npx cf deploy --dry-run)
+          password=$(openssl rand -hex 12)
+          printf 'AUTH_MODE=password\nADMIN_PASSWORD=%s\n' "$password" > worker/.dev.vars
+          printf %s "$password" > "$RUNNER_TEMP/password"
+          npm run migrate -- --local
+          node worker/dev.mjs > "$RUNNER_TEMP/dev.log" 2>&1 &
+          timeout 60 sh -c "until grep -q Ready '$RUNNER_TEMP/dev.log'; do sleep 1; done" || { cat "$RUNNER_TEMP/dev.log"; exit 1; }
+          SNAG_PASSWORD_FILE="$RUNNER_TEMP/password" node scripts/smoke.mjs

@@ -2,7 +2,8 @@
 // `npm run migrate -- --local`. `cf dev` is no option: it leaves out _headers and
 // does not let .dev.vars replace a setting such as AUTH_MODE.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, watch } from "node:fs";
+import { existsSync, readdirSync, readFileSync, watch } from "node:fs";
+import { join } from "node:path";
 import { parseEnv } from "node:util";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
@@ -17,10 +18,13 @@ function pack() {
 function options() {
   const { assets, compatibilityDate, env, manifest } = JSON.parse(readFileSync(`${output}/worker.config.json`, "utf8"));
   const texts = Object.entries(env).filter(([, { type }]) => type === "text").map(([name, { value }]) => [name, value]);
+  const modules = readdirSync(`${output}/bundle`, { recursive: true }).filter((name) => name.endsWith(".js"));
+  // Miniflare starts the first module.
+  modules.sort((a, b) => (b === manifest.mainModule) - (a === manifest.mainModule));
   const local = existsSync(".dev.vars") ? parseEnv(readFileSync(".dev.vars", "utf8")) : {};
 
   return convertV4MiniflareOptions({
-    modules: [{ type: "ESModule", path: `${output}/bundle/${manifest.mainModule}` }],
+    modules: modules.map((name) => ({ type: "ESModule", path: join(output, "bundle", name) })),
     modulesRoot: `${output}/bundle`,
     compatibilityDate,
     bindings: { ...Object.fromEntries(texts), ...local },
@@ -29,7 +33,8 @@ function options() {
     // Writes each mail to the terminal and sends nothing.
     email: { send_email: env.EMAIL ? [{ name: "EMAIL" }] : [] },
     assets: {
-      directory: `${output}/assets`,
+      // Not the copy in the package: a failed build removes that one.
+      directory: "dist",
       binding: "ASSETS",
       routerConfig: { has_user_worker: true },
       run_worker_first: assets.runWorkerFirst,
@@ -49,16 +54,29 @@ console.log(`Ready on ${(await server.ready).origin}`);
 
 let timer;
 
-// An editor can write a file in several steps, so this waits a moment.
-watch("src", { recursive: true }, () => {
-  clearTimeout(timer);
-  timer = setTimeout(async () => {
-    if (pack()) {
-      await server.setOptions(options());
-      console.log("Reloaded");
+async function reload() {
+  if (!pack()) {
+    return;
+  }
+
+  try {
+    await server.setOptions(options());
+    console.log("Reloaded");
+  } catch (error) {
+    console.error("Not reloaded. Correct the error and save again.\n", error);
+  }
+}
+
+// The Worker also imports files of these other folders.
+for (const folder of ["src", ".", "..", "../mcp", "../client", "../dashboard"]) {
+  watch(folder, { recursive: folder === "src" }, (_, name) => {
+    if (/\.(m?js|ts|json|vars)$/.test(name)) {
+      clearTimeout(timer);
+      // An editor can write a file in several steps, so this waits a moment.
+      timer = setTimeout(reload, 100);
     }
-  }, 100);
-});
+  });
+}
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, async () => {

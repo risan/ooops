@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node dev.mjs",
     "deploy": "cf deploy",
-    "pretest": "cf workers types",
+    "pretest:sourcemaps": "cf workers types",
     "test": "npm run check:dashboard && vitest run && npm run test:sourcemaps",
     "typecheck": "cf workers types && tsc --noEmit",
     "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs test/dashboard/projects.node.mjs test/dashboard/triage.node.mjs && npm run build:dashboard",
