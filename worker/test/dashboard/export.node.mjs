@@ -58,13 +58,13 @@ workerClient({ endpoint: "", key: "", breadcrumbs: true });
 // @ts-expect-error The context is missing.
 errors.captureException(new Error("x"));
 `);
-  const types = join(import.meta.dirname, "../../worker-configuration.d.ts");
+  const types = join(import.meta.dirname, "../../.cloudflare/types/index.d.ts");
   const flags = ["--ignoreConfig", "--noEmit", "--strict", "--target", "ES2024", "--lib", "ES2024", "--module", "ESNext", "--moduleResolution", "bundler", "--types", ""];
   const worker = join(import.meta.dirname, "../..");
   const { stdout, error } = spawnSync(join(worker, "../node_modules/.bin/tsc"), [...flags, app, types], { cwd: worker, encoding: "utf8" });
   assert.equal(error, undefined);
-  // The types of the Worker also load its source, which needs its own settings.
-  assert.deepEqual(stdout.split("\n").filter((line) => line.includes("error TS") && !line.startsWith("src/")), []);
+  // The types of the Worker also load its source and settings, which need their own options.
+  assert.deepEqual(stdout.split("\n").filter((line) => line.includes("error TS") && !/^(src\/|cloudflare\.config\.ts)/.test(line)), []);
 });
 
 test("an export matches its manifest, and a second one is identical", async (t) => {

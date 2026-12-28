@@ -20,18 +20,18 @@ export default defineConfig({
 			}),
 		],
 		env: {
-			DAILY_WRITE_BUDGET: bindings.text("50000"),
-			STORAGE_SOFT_BYTES: bindings.text("400000000"),
-			RETENTION_DAYS: bindings.text("30"),
-			ISSUE_RETENTION_DAYS: bindings.text("90"),
-			CLEANUP_MAX_ROWS: bindings.text("5000"),
-			AUTH_MODE: bindings.text("access"),
-			ACCESS_TEAM_DOMAIN: bindings.text(instance.accessTeam),
-			ACCESS_MCP_AUD: bindings.text(instance.mcpAud),
-			ACCESS_AUD: bindings.text(instance.accessAud),
+			DAILY_WRITE_BUDGET: bindings.text<string>("50000"),
+			STORAGE_SOFT_BYTES: bindings.text<string>("400000000"),
+			RETENTION_DAYS: bindings.text<string>("30"),
+			ISSUE_RETENTION_DAYS: bindings.text<string>("90"),
+			CLEANUP_MAX_ROWS: bindings.text<string>("5000"),
+			AUTH_MODE: bindings.text<string>("access"),
+			ACCESS_TEAM_DOMAIN: bindings.text<string>(instance.accessTeam),
+			ACCESS_MCP_AUD: bindings.text<string>(instance.mcpAud),
+			ACCESS_AUD: bindings.text<string>(instance.accessAud),
 			// The recipient is the ALERT_EMAIL secret. Without it no mail is sent.
 			...(instance.alertFrom && {
-				ALERT_FROM: bindings.text(instance.alertFrom),
+				ALERT_FROM: bindings.text<string>(instance.alertFrom),
 				EMAIL: bindings.sendEmail({ allowedSenderAddresses: [instance.alertFrom] }),
 			}),
 			DB: bindings.d1({
