@@ -25,7 +25,8 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const address = `https://${hostname}`;
 
 // `cf deploy` also ends without an error when someone answers no to a question,
-// so only the version that it writes to this file proves a deploy.
+// so only the version that it writes to this file proves a deploy. cf has kept
+// the old name of the variable.
 function deploy() {
   try {
     const output = join(mkdtempSync(join(tmpdir(), "ooops-deploy-")), "output");

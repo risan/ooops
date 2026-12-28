@@ -35,17 +35,17 @@ mode, verifies safe rendering, and builds production assets with Vite.
 The npm dev and deploy commands rebuild `worker/dist/` automatically.
 Run `npm run build:dashboard -w worker` before invoking `cf deploy` directly.
 
-Use `http://localhost:8787` for both the browser and smoke script. The dev
-command pins the local upstream hostname and HTTP scheme so the Worker's
-Origin check sees the same origin; using `127.0.0.1` instead causes an Origin
-mismatch. If changing the port, update the local upstream to match.
+Use `http://localhost:8787` for both the browser and smoke script. `worker/dev.mjs`
+runs the same package as a deploy, and packs it again when you edit `worker/src/`.
+Use `npm run dev` and not `cf dev`, which leaves out the security headers and
+`.dev.vars`.
 `.dev.vars` must override `AUTH_MODE=password` for this local session.
 
 Use a private password file with `SNAG_PASSWORD_FILE=/path/to/password`
 instead of putting a password in shell history. Never print its contents.
 The local smoke script checks password mode and security headers, logs in,
 creates a project, sends events with the built client, checks grouping,
-samples, counts and usage, then deletes the project. Stop `cf dev` with
+samples, counts and usage, then deletes the project. Stop the server with
 Ctrl+C when done.
 
 For the public instance, run:

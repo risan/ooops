@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "cf dev -- --local-upstream localhost:8787 --upstream-protocol http",
+    "dev": "node dev.mjs",
     "deploy": "cf deploy",
+    "pretest:sourcemaps": "cf workers types",
     "test": "npm run check:dashboard && vitest run && npm run test:sourcemaps",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "cf workers types && tsc --noEmit",
     "check:dashboard": "npm run check -w ooops-dashboard && node --test --test-concurrency=2 test/dashboard/rendering.node.mjs test/dashboard/projects.node.mjs test/dashboard/triage.node.mjs && npm run build:dashboard",
     "build:dashboard": "npm run build -w ooops-dashboard",
     "test:sourcemaps": "node --test --test-concurrency=2 test/dashboard/sourcemaps.node.mjs test/dashboard/export.node.mjs test/dashboard/scripts.node.mjs",
@@ -14,13 +15,15 @@
     "predeploy": "npm run build:dashboard"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "^1.13.0",
-    "cf": "^1.2.0",
+    "@cloudflare/vite-plugin": "^2.2.3",
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "cf": "^1.4.0",
     "esbuild": "0.28.2",
     "fake-indexeddb": "6.2.9",
+    "miniflare": "^5.20261217.1",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.176.0"
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "jose": "^6.3.1"

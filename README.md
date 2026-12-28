@@ -210,8 +210,5 @@ One Cloudflare Worker, one D1 database and one cron trigger.
 
 ## License
 
-[MIT](LICENSE), except for two parts made by others:
-
-- The Inter and IBM Plex Mono fonts: [SIL Open Font License](site/public/fonts/).
-- The Cloudflare types in `worker/worker-configuration.d.ts`:
-  [Apache License 2.0](worker/worker-configuration.LICENSE.txt).
+[MIT](LICENSE), except for the Inter and IBM Plex Mono fonts, which others made:
+[SIL Open Font License](site/public/fonts/).
